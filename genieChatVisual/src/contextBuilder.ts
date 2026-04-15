@@ -1,0 +1,165 @@
+/**
+ * contextBuilder.ts
+ * Converts Power BI DataView categories + highlights into a Genie context string
+ */
+
+import powerbi from "powerbi-visuals-api";
+import DataView = powerbi.DataView;
+import PrimitiveValue = powerbi.PrimitiveValue;
+
+export interface FilterTarget {
+    table: string;
+    column: string;
+}
+
+export interface FilterDimension {
+    key: string;
+    displayName: string;
+    values: string[];
+    target?: FilterTarget;
+    kind: "region" | "time" | "segment" | "dimension";
+}
+
+export interface ContextSummary {
+    hasSelection: boolean;
+    contextText: string;
+    dimensions: Record<string, PrimitiveValue[]>;
+    measures: Record<string, number>;
+    availableFilters: FilterDimension[];
+    filterCount: number;
+}
+
+export function buildContext(dataView: DataView | undefined, highlights: PrimitiveValue[] | null): ContextSummary {
+    const summary: ContextSummary = {
+        hasSelection: false,
+        contextText: "",
+        dimensions: {},
+        measures: {},
+        availableFilters: [],
+        filterCount: 0
+    };
+
+    if (!dataView?.categorical) return summary;
+
+    const cat = dataView.categorical;
+
+    // Dimensions
+    if (cat.categories) {
+        for (const category of cat.categories) {
+            const colName = category.source?.displayName ?? "Dimension";
+            const values  = category.values ?? [];
+
+            if (highlights && highlights.length > 0) {
+                // Only capture values that have highlights (selected data points)
+                const selectedVals = values.filter((_, i) =>
+                    highlights[i] !== null && highlights[i] !== undefined
+                );
+                if (selectedVals.length > 0) {
+                    summary.dimensions[colName] = [...new Set(selectedVals)];
+                    summary.hasSelection = true;
+                }
+            } else {
+                // All visible values (respects slicer/filters already applied)
+                const uniqueVals = [...new Set(values.filter(v => v != null))];
+                if (uniqueVals.length > 0 && uniqueVals.length <= 20) {
+                    summary.dimensions[colName] = uniqueVals;
+                }
+            }
+
+            const filterValues = [...new Set(values.filter(v => v != null))]
+                .map(value => String(value))
+                .slice(0, 25);
+            if (filterValues.length > 0) {
+                summary.availableFilters.push({
+                    key: normalizeKey(category.source?.queryName ?? colName),
+                    displayName: colName,
+                    values: filterValues,
+                    target: parseFilterTarget(category.source?.queryName),
+                    kind: detectDimensionKind(colName)
+                });
+            }
+        }
+    }
+
+    // Measures
+    if (cat.values) {
+        for (const series of cat.values) {
+            const colName = series.source?.displayName ?? "Measure";
+            const vals    = (highlights && highlights.length > 0 ? highlights : series.values)
+                              .filter(v => typeof v === "number") as number[];
+            if (vals.length > 0) {
+                const total  = vals.reduce((a, b) => a + b, 0);
+                summary.measures[colName] = Math.round(total * 100) / 100;
+            }
+        }
+    }
+
+    // Build human-readable context string
+    const lines: string[] = ["[Power BI Context]"];
+
+    for (const [dim, vals] of Object.entries(summary.dimensions)) {
+        const display = vals
+            .slice(0, 5)
+            .map(v => String(v))
+            .join(", ");
+        lines.push(`- ${dim}: ${display}${vals.length > 5 ? ` (+${vals.length - 5} more)` : ""}`);
+    }
+
+    for (const [measure, total] of Object.entries(summary.measures)) {
+        lines.push(`- ${measure}: ${formatNumber(total)}`);
+    }
+
+    if (lines.length === 1) {
+        lines.push("(No selection - answering across full dataset)");
+    }
+
+    summary.filterCount = Object.keys(summary.dimensions).length;
+    summary.contextText = lines.join("\n");
+    return summary;
+}
+
+function formatNumber(n: number): string {
+    if (Math.abs(n) >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
+    if (Math.abs(n) >= 1_000)     return `${(n / 1_000).toFixed(1)}K`;
+    return n.toFixed(2);
+}
+
+function parseFilterTarget(queryName: string | undefined): FilterTarget | undefined {
+    if (!queryName) {
+        return undefined;
+    }
+
+    const cleaned = queryName
+        .replace(/\]\.\[/g, ".")
+        .replace(/\[|\]/g, "");
+    const parts = cleaned
+        .split(".")
+        .map(part => part.trim())
+        .filter(Boolean);
+    if (parts.length < 2) {
+        return undefined;
+    }
+
+    return {
+        table: parts[parts.length - 2],
+        column: parts[parts.length - 1]
+    };
+}
+
+function detectDimensionKind(name: string): FilterDimension["kind"] {
+    const normalized = name.toLowerCase();
+    if (/(region|country|market|territory|area|state)/i.test(normalized)) {
+        return "region";
+    }
+    if (/(year|quarter|month|week|date|time|fiscal)/i.test(normalized)) {
+        return "time";
+    }
+    if (/(segment|channel|product|category|sku|customer|group)/i.test(normalized)) {
+        return "segment";
+    }
+    return "dimension";
+}
+
+function normalizeKey(value: string): string {
+    return value.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+}

@@ -1,0 +1,125 @@
+{
+    "dataRoles": [
+        {
+            "displayName": "Dimension (for context)",
+            "name": "category",
+            "kind": "Grouping",
+            "description": "Optional. Bind one or more business dimensions so the assistant can explain answers in the context of selected categories or filtered report slices."
+        },
+        {
+            "displayName": "Measure (for context)",
+            "name": "measure",
+            "kind": "Measure",
+            "description": "Optional. Bind one or more measures so the assistant can summarize totals, compare selected values, and ground answers in visible metrics."
+        }
+    ],
+    "objects": {
+        "genieSettings": {
+            "displayName": "Genie Settings",
+            "properties": {
+                "host": {
+                    "displayName": "Step 1 - Databricks Workspace URL",
+                    "description": "Enter the full Azure Databricks workspace URL for your environment, for example https://adb-<workspace>.<region>.azuredatabricks.net.",
+                    "type": { "text": true }
+                },
+                "apiBaseUrl": {
+                    "displayName": "Optional - API Base URL Override",
+                    "description": "Optional. Use a local proxy or Azure-hosted gateway instead of direct browser-to-Databricks calls, for example http://localhost:8787 or https://proxy.company.com.",
+                    "type": { "text": true }
+                },
+                "assistantProfile": {
+                    "displayName": "Step 2 - Assistant Profile",
+                    "description": "When a proxy or orchestrator is used, enter the friendly assistant or supervisor profile that should route this visual behind the scenes.",
+                    "type": { "text": true }
+                },
+                "token": {
+                    "displayName": "Fallback - Access Token",
+                    "description": "Direct mode only. Enter a Databricks PAT when the visual connects straight to one Genie space. Leave blank when your proxy injects authentication server-side.",
+                    "type": { "text": true }
+                },
+                "spaceId": {
+                    "displayName": "Fallback - Genie Space ID",
+                    "description": "Direct mode only. Paste the Genie room or space identifier used by this report. In proxy mode, this can act as a default route.",
+                    "type": { "text": true }
+                },
+                "genieFields": {
+                    "displayName": "Validation - Genie View Fields",
+                    "description": "Paste the Genie metric-view field names as a comma-separated or line-separated list. The visual uses this to validate that the Power BI fields bound to the visual exist in Genie.",
+                    "type": { "text": true }
+                },
+                "domainGuidance": {
+                    "displayName": "Prompt - Domain Guidance",
+                    "description": "Optional. Add business rules or KPI interpretation guidance that should be included with every question.",
+                    "type": { "text": true }
+                },
+                "userMode": {
+                    "displayName": "Experience - User Mode",
+                    "description": "Choose the primary audience mode for this visual. Supported values: executive, manager, analyst, frontline.",
+                    "type": { "text": true }
+                },
+                "darkMode": {
+                    "displayName": "Appearance - Dark Mode",
+                    "description": "Switch the visual between dark and light presentation modes for report readability.",
+                    "type": { "bool": true }
+                },
+                "showSql": {
+                    "displayName": "Validation - Show Generated SQL",
+                    "description": "Turn on only for analyst or developer review when you want to inspect the SQL returned with a Genie answer.",
+                    "type": { "bool": true }
+                },
+                "showTrace": {
+                    "displayName": "Validation - Show Trace Controls",
+                    "description": "Allow the visual to surface routing and orchestration traces when they are available.",
+                    "type": { "bool": true }
+                },
+                "allowReportActions": {
+                    "displayName": "Interaction - Apply Report Filters",
+                    "description": "Allow guided selectors in the visual to apply supported Power BI filters to the surrounding report.",
+                    "type": { "bool": true }
+                },
+                "devMode": {
+                    "displayName": "Developer Mode - Show Setup And Reasoning Tools",
+                    "description": "Turns on the builder-oriented panel with setup guidance, context diagnostics, and orchestration details for testing and troubleshooting.",
+                    "type": { "bool": true }
+                }
+            }
+        },
+        "general": {
+            "displayName": "General",
+            "properties": {
+                "filter": {
+                    "type": { "filter": true }
+                }
+            }
+        }
+    },
+    "dataViewMappings": [
+        {
+            "categorical": {
+                "categories": {
+                    "for": { "in": "category" },
+                    "dataReductionAlgorithm": { "top": { "count": 100 } }
+                },
+                "values": {
+                    "select": [{ "bind": { "to": "measure" } }]
+                }
+            }
+        }
+    ],
+    "supportsHighlight": true,
+    "privileges": [
+        {
+            "name": "WebAccess",
+            "essential": true,
+            "parameters": [
+                "https://*.cloud.databricks.com",
+                "https://*.databricks.com",
+                "https://*.azuredatabricks.net",
+                "https://localhost",
+                "http://localhost",
+                "https://127.0.0.1",
+                "http://127.0.0.1"
+            ]
+        }
+    ]
+}

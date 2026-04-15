@@ -1,0 +1,134 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.7.0/schema.json",
+  "name": "bcf4573d63a59bf3e4d7",
+  "position": {
+    "x": 10.099330750264178,
+    "y": 0,
+    "z": 0,
+    "height": 719.9380063402607,
+    "width": 842.5727368791828,
+    "tabOrder": 0
+  },
+  "visual": {
+    "visualType": "genieChatVisual87799D3556EA4890BCBE3FF9F9A095F5",
+    "query": {
+      "queryState": {
+        "category": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "vw_superstore_analysis_flat"
+                    }
+                  },
+                  "Property": "Country"
+                }
+              },
+              "queryRef": "vw_superstore_analysis_flat.Country",
+              "nativeQueryRef": "Country"
+            }
+          ]
+        },
+        "measure": {
+          "projections": [
+            {
+              "field": {
+                "Aggregation": {
+                  "Expression": {
+                    "Column": {
+                      "Expression": {
+                        "SourceRef": {
+                          "Entity": "vw_superstore_analysis_flat"
+                        }
+                      },
+                      "Property": "Sales"
+                    }
+                  },
+                  "Function": 0
+                }
+              },
+              "queryRef": "Sum(vw_superstore_analysis_flat.Sales)",
+              "nativeQueryRef": "Sum of Sales"
+            }
+          ]
+        }
+      },
+      "sortDefinition": {
+        "sort": [
+          {
+            "field": {
+              "Aggregation": {
+                "Expression": {
+                  "Column": {
+                    "Expression": {
+                      "SourceRef": {
+                        "Entity": "vw_superstore_analysis_flat"
+                      }
+                    },
+                    "Property": "Sales"
+                  }
+                },
+                "Function": 0
+              }
+            },
+            "direction": "Descending"
+          }
+        ],
+        "isDefaultSort": true
+      }
+    },
+    "objects": {
+      "genieSettings": [
+        {
+          "properties": {
+            "token": {
+              "expr": {
+                "Literal": {
+                  "Value": "'<YOUR_DATABRICKS_TOKEN>'"
+                }
+              }
+            },
+            "spaceId": {
+              "expr": {
+                "Literal": {
+                  "Value": "'<your-genie-space-id>'"
+                }
+              }
+            },
+            "host": {
+              "expr": {
+                "Literal": {
+                  "Value": "'https://<your-workspace>.cloud.databricks.com'"
+                }
+              }
+            },
+            "genieFields": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Country, Sales'"
+                }
+              }
+            },
+            "showSql": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "devMode": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "drillFilterOtherVisuals": true
+  }
+}
