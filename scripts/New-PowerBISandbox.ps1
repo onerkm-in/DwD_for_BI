@@ -100,7 +100,7 @@ Suggested validation flow:
 2. Confirm the existing Databricks Genie visual loads on the report page.
 3. If you want to test a brand new visual instance, import the .pbiviz package from the imports folder.
 4. Fill the visual's Genie Settings in the format pane.
-5. Use Test Connection, then Ask selection / Send.
+5. Wait for the visual status to show Ready, then run a guided action and a freeform follow-up.
 6. Publish from Power BI Desktop to your test workspace when the local smoke test passes.
 
 Notes:

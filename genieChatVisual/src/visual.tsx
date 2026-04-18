@@ -36,6 +36,7 @@ interface ChatMessageViewModel extends GenieMessage {
     role: MessageRole;
     viewMode?: OutputMode;
     feedback?: "up" | "down";
+    sourceQuestion?: string;
 }
 
 interface AppProps {
@@ -49,6 +50,13 @@ interface AppProps {
 interface ChartSeriesPoint {
     label: string;
     value: number;
+}
+
+interface ChartRange {
+    minValue: number;
+    maxValue: number;
+    range: number;
+    zeroRatio: number;
 }
 
 const ALL_FILTER_VALUE = "__all__";
@@ -131,6 +139,21 @@ function App(props: AppProps) {
     const [question, setQuestion] = useState("");
     const [statusText, setStatusText] = useState("Ready");
     const [busy, setBusy] = useState(false);
+    const currentScope = describeScope(selectedFilters, guidedFilters);
+    const promptContextPreview = useMemo(
+        () => buildFullContext(
+            props.context,
+            selectedFilters,
+            props.settings.domainGuidance,
+            props.settings.sendContextToGenie
+        ),
+        [
+            props.context,
+            selectedFilters,
+            props.settings.domainGuidance,
+            props.settings.sendContextToGenie
+        ]
+    );
 
     useEffect(() => {
         clientRef.current = new GenieClient({
@@ -158,7 +181,7 @@ function App(props: AppProps) {
         const localHome = buildLocalHomeModel(props.context, roleMode);
         startTransition(() => setHome(localHome));
 
-        if (!props.settings.apiBaseUrl.trim()) {
+        if (!props.settings.apiBaseUrl.trim() || !props.settings.sendContextToGenie) {
             return;
         }
 
@@ -169,10 +192,14 @@ function App(props: AppProps) {
 
         let cancelled = false;
         client.getHome({
-            contextText: buildFullContext(props.context, selectedFilters, props.settings.domainGuidance),
-            availableFilters: guidedFilters,
-            selectedFilters,
-            roleMode
+            ...buildHomeContextPayload(
+                props.context,
+                selectedFilters,
+                guidedFilters,
+                roleMode,
+                currentScope,
+                promptContextPreview
+            )
         }).then(remoteHome => {
             if (!cancelled && remoteHome) {
                 startTransition(() => setHome(mergeHomePayload(localHome, remoteHome)));
@@ -182,7 +209,16 @@ function App(props: AppProps) {
         return () => {
             cancelled = true;
         };
-    }, [props.context, guidedFilters, props.settings.apiBaseUrl, props.settings.domainGuidance, roleMode, selectedFilters]);
+    }, [
+        props.context,
+        guidedFilters,
+        promptContextPreview,
+        props.settings.apiBaseUrl,
+        props.settings.sendContextToGenie,
+        roleMode,
+        selectedFilters,
+        currentScope
+    ]);
 
     const isConfigured = props.settings.apiBaseUrl.trim().length > 0
         ? Boolean(props.settings.host.trim() && (props.settings.assistantProfile.trim().length > 0 || props.settings.spaceId.trim().length > 0))
@@ -210,12 +246,20 @@ function App(props: AppProps) {
             role: "assistant",
             status: "RUNNING",
             content: "Working through the request...",
-            viewMode: "narrative"
+            viewMode: "narrative",
+            sourceQuestion: trimmed
         }]);
 
         try {
-            const request = buildGenieRequest(trimmed, intent, props.context, selectedFilters, props.settings.domainGuidance);
-            const contextText = buildFullContext(props.context, selectedFilters, props.settings.domainGuidance);
+            const request = buildGenieRequest(
+                trimmed,
+                intent,
+                props.context,
+                selectedFilters,
+                props.settings.domainGuidance,
+                props.settings.sendContextToGenie
+            );
+            const contextText = props.settings.sendContextToGenie ? promptContextPreview : "";
             const start = conversationId
                 ? await client.sendMessage(conversationId, request, { intent, contextText })
                 : await client.startConversation(request, { intent, contextText });
@@ -236,7 +280,8 @@ function App(props: AppProps) {
                         ...response,
                         id: response.id || pendingId,
                         role: "assistant",
-                        viewMode: getDefaultViewMode(response, canShowSql, canShowTrace)
+                        viewMode: getDefaultViewMode(response, canShowSql, canShowTrace),
+                        sourceQuestion: trimmed
                     }
                     : message
             ));
@@ -302,6 +347,35 @@ function App(props: AppProps) {
         void runAssistant(action.prompt ?? action.label, action.intent ?? mapAreaToIntent(area));
     };
 
+    const handleFeedback = async (message: ChatMessageViewModel, rating: "up" | "down") => {
+        setMessages(previous => previous.map(entry =>
+            entry.id === message.id ? { ...entry, feedback: rating } : entry
+        ));
+
+        const client = clientRef.current;
+        if (!client) {
+            return;
+        }
+
+        try {
+            const stored = await client.submitFeedback({
+                conversationId: conversationId || null,
+                messageId: message.id || null,
+                rating,
+                question: message.sourceQuestion,
+                answer: message.content,
+                sql: message.sqlQuery,
+                trace: message.trace,
+                scope: currentScope,
+                assistantProfile: message.route?.assistantProfile ?? props.settings.assistantProfile,
+                routeLabel: message.route?.routeLabel
+            });
+            setStatusText(stored ? "Feedback saved to proxy log." : "Feedback capture is available when the proxy is enabled.");
+        } catch {
+            setStatusText("Feedback could not be saved.");
+        }
+    };
+
     const latestActions = dedupeActions([...STATIC_ACTIONS, ...(home.suggestedActions ?? [])]);
 
     return (
@@ -324,6 +398,13 @@ function App(props: AppProps) {
                         </div>
                     )}
                     <HomeSection home={home} roleMode={roleMode} />
+                    {props.settings.devMode && (
+                        <div className="rx-card">
+                            <div className="rx-home-kicker">Diagnostics</div>
+                            <h3>Prompt context preview</h3>
+                            <pre className="rx-pre">{promptContextPreview}</pre>
+                        </div>
+                    )}
                     <div className="rx-card">
                         <div className="rx-home-hero-head">
                             <div>
@@ -379,8 +460,9 @@ function App(props: AppProps) {
                         canShowSql={canShowSql}
                         canShowTrace={canShowTrace}
                         messages={messages}
+                        onFeedback={handleFeedback}
                         question={question}
-                        scope={describeScope(selectedFilters, guidedFilters)}
+                        scope={currentScope}
                         setMessages={setMessages}
                         setQuestion={setQuestion}
                         submit={(input, intent) => void runAssistant(input, intent)}
@@ -437,12 +519,27 @@ function ConversationSection(props: {
     canShowSql: boolean;
     canShowTrace: boolean;
     messages: ChatMessageViewModel[];
+    onFeedback: (message: ChatMessageViewModel, rating: "up" | "down") => void;
     question: string;
     scope: string;
     setMessages: React.Dispatch<React.SetStateAction<ChatMessageViewModel[]>>;
     setQuestion: React.Dispatch<React.SetStateAction<string>>;
     submit: (input: string, intent: AssistantIntent) => void;
 }) {
+    const chatRef = useRef<HTMLDivElement | null>(null);
+
+    useEffect(() => {
+        const node = chatRef.current;
+        if (!node) {
+            return;
+        }
+
+        node.scrollTo({
+            top: node.scrollHeight,
+            behavior: "smooth"
+        });
+    }, [props.messages.length]);
+
     return (
         <div className="rx-chat-card">
             <div className="rx-chat-head">
@@ -451,7 +548,7 @@ function ConversationSection(props: {
                     <p className="rx-copy">Scope: {props.scope}</p>
                 </div>
             </div>
-            <div className="rx-chat">
+            <div className="rx-chat" ref={chatRef}>
                 {props.messages.length === 0 ? (
                     <div className="rx-empty-state">
                         <div className="rx-empty-kicker">Genie-style launch</div>
@@ -464,6 +561,7 @@ function ConversationSection(props: {
                         canShowSql={props.canShowSql}
                         canShowTrace={props.canShowTrace}
                         message={message}
+                        onFeedback={props.onFeedback}
                         setMessages={props.setMessages}
                         submit={props.submit}
                     />
@@ -494,6 +592,7 @@ function MessageCard(props: {
     canShowSql: boolean;
     canShowTrace: boolean;
     message: ChatMessageViewModel;
+    onFeedback: (message: ChatMessageViewModel, rating: "up" | "down") => void;
     setMessages: React.Dispatch<React.SetStateAction<ChatMessageViewModel[]>>;
     submit: (input: string, intent: AssistantIntent) => void;
 }) {
@@ -507,6 +606,11 @@ function MessageCard(props: {
             <div className={`rx-bubble${props.message.status === "RUNNING" ? " rx-bubble--loading" : ""}`}>
                 <div className="rx-msg-head">
                     <strong>{titleCase(props.message.role)}</strong>
+                    {props.message.role === "assistant" && (
+                        <span className="rx-ai-badge" title="AI-generated content. Verify before acting.">
+                            AI-generated
+                        </span>
+                    )}
                     {props.message.route?.routeLabel && (
                         <span className="rx-msg-route">{props.message.route.routeLabel}</span>
                     )}
@@ -538,6 +642,27 @@ function MessageCard(props: {
                                 {action.label}
                             </button>
                         ))}
+                    </div>
+                ) : null}
+                {props.message.role === "assistant" && props.message.status === "COMPLETED" ? (
+                    <div className="rx-feedback">
+                        <span className="rx-feedback-label">Was this response helpful?</span>
+                        <button
+                            className={`rx-feedback-btn${props.message.feedback === "up" ? " rx-feedback-btn--active" : ""}`}
+                            aria-pressed={props.message.feedback === "up"}
+                            onClick={() => props.onFeedback(props.message, "up")}
+                            type="button"
+                        >
+                            Yes
+                        </button>
+                        <button
+                            className={`rx-feedback-btn${props.message.feedback === "down" ? " rx-feedback-btn--active" : ""}`}
+                            aria-pressed={props.message.feedback === "down"}
+                            onClick={() => props.onFeedback(props.message, "down")}
+                            type="button"
+                        >
+                            Needs work
+                        </button>
                     </div>
                 ) : null}
                 <div className="rx-meta">
@@ -623,8 +748,11 @@ function GenieChart(props: { columns: string[]; rows: any[][] }) {
         return <div className="rx-copy">This result does not contain a simple chartable series yet. Switch to table or narrative view.</div>;
     }
 
-    const maxValue = Math.max(...series.map(point => Math.abs(point.value)), 1);
-    const linePoints = buildLinePoints(series, maxValue);
+    const chartRange = getChartRange(series);
+    const linePoints = buildLinePoints(series, chartRange);
+    const zeroY = chartRange.maxValue === chartRange.minValue
+        ? 95
+        : 160 - (((0 - chartRange.minValue) / chartRange.range) * 130);
 
     return (
         <div className="rx-chart-card">
@@ -641,7 +769,8 @@ function GenieChart(props: { columns: string[]; rows: any[][] }) {
                         <div key={point.label} className="rx-chart-row">
                             <div className="rx-chart-label">{point.label}</div>
                             <div className="rx-chart-bar-wrap">
-                                <div className="rx-chart-bar" style={{ width: `${Math.max((Math.abs(point.value) / maxValue) * 100, 6)}%` }} />
+                                <div className="rx-chart-axis" style={{ left: `${chartRange.zeroRatio * 100}%` }} />
+                                <div className="rx-chart-bar" style={buildBarStyle(point.value, chartRange)} />
                             </div>
                             <div className="rx-chart-value">{formatNumber(point.value)}</div>
                         </div>
@@ -649,6 +778,13 @@ function GenieChart(props: { columns: string[]; rows: any[][] }) {
                 </div>
             ) : (
                 <svg className="rx-line-chart" viewBox="0 0 420 180" role="img" aria-label="Line chart">
+                    <line
+                        x1="20"
+                        x2="400"
+                        y1={zeroY}
+                        y2={zeroY}
+                        className="rx-line-chart-axis"
+                    />
                     <polyline
                         fill="none"
                         stroke="currentColor"
@@ -659,7 +795,7 @@ function GenieChart(props: { columns: string[]; rows: any[][] }) {
                         <circle
                             key={point.label}
                             cx={20 + (index * (380 / Math.max(series.slice(0, 8).length - 1, 1)))}
-                            cy={160 - ((Math.abs(point.value) / maxValue) * 130)}
+                            cy={computePointY(point.value, chartRange)}
                             r="4"
                         />
                     ))}
@@ -702,17 +838,13 @@ function validateAssignedFields(context: ContextSummary, genieFields: string): s
         return [];
     }
 
-    const assigned = new Set([
-        ...Object.keys(context.dimensions).map(normalizeText),
-        ...Object.keys(context.measures).map(normalizeText)
-    ]);
-
-    const missing = configured.filter(value => !assigned.has(normalizeText(value)));
-    if (missing.length === 0) {
+    const configuredSet = new Set(configured.map(normalizeText));
+    const missing = context.boundFieldNames.filter(value => !configuredSet.has(normalizeText(value)));
+    if (missing.length === 0 || context.boundFieldNames.length === 0) {
         return [];
     }
 
-    return [`Configured Genie fields not found in the current visual binding: ${missing.slice(0, 6).join(", ")}.`];
+    return [`Power BI fields not found in the configured Genie field list: ${missing.slice(0, 6).join(", ")}.`];
 }
 
 function normalizeUserMode(userMode: string): UserMode {
@@ -772,6 +904,29 @@ function mergeHomePayload(localHome: AssistantHomePayload, remoteHome: Assistant
         suggestedActions: remoteHome.suggestedActions?.length ? remoteHome.suggestedActions : localHome.suggestedActions,
         generatedBy: remoteHome.generatedBy ?? localHome.generatedBy,
         assistantProfile: remoteHome.assistantProfile ?? localHome.assistantProfile
+    };
+}
+
+function buildHomeContextPayload(
+    context: ContextSummary,
+    selectedFilters: Record<string, string>,
+    guidedFilters: FilterDimension[],
+    roleMode: UserMode,
+    scope: string,
+    contextText: string
+) {
+    return {
+        hasSelection: context.hasSelection,
+        contextText,
+        safeContextText: context.safeContextText,
+        dimensions: context.dimensions,
+        measures: context.measures,
+        availableFilters: guidedFilters,
+        selectedFilters,
+        filterCount: context.filterCount,
+        boundFieldNames: context.boundFieldNames,
+        roleMode,
+        scope
     };
 }
 
@@ -849,14 +1004,26 @@ function areFilterSelectionsEqual(left: Record<string, string>, right: Record<st
     return leftKeys.every(key => left[key] === right[key]);
 }
 
-function buildFullContext(context: ContextSummary, selectedFilters: Record<string, string>, domainGuidance: string): string {
-    const lines = [context.contextText, "", "[Guided Filters]"];
-    const selectedEntries = Object.entries(selectedFilters).filter(([, value]) => value && value !== ALL_FILTER_VALUE);
-    if (selectedEntries.length === 0) {
-        lines.push("- None applied");
+function buildFullContext(
+    context: ContextSummary,
+    selectedFilters: Record<string, string>,
+    domainGuidance: string,
+    sendContextToGenie: boolean
+): string {
+    const lines: string[] = [];
+
+    if (sendContextToGenie) {
+        const selectedEntries = Object.entries(selectedFilters).filter(([, value]) => value && value !== ALL_FILTER_VALUE);
+        lines.push(context.safeContextText, "", "[Guided Filters]");
+        if (selectedEntries.length === 0) {
+            lines.push("- None applied");
+        } else {
+            selectedEntries.forEach(([key, value]) => lines.push(`- ${key}: ${value}`));
+        }
     } else {
-        selectedEntries.forEach(([key, value]) => lines.push(`- ${key}: ${value}`));
+        lines.push("[Power BI Context]", "- Sharing disabled in visual settings.");
     }
+
     if (domainGuidance.trim()) {
         lines.push("", "[Business Guidance]", domainGuidance.trim());
     }
@@ -868,17 +1035,28 @@ function buildGenieRequest(
     intent: AssistantIntent,
     context: ContextSummary,
     selectedFilters: Record<string, string>,
-    domainGuidance: string
+    domainGuidance: string,
+    sendContextToGenie: boolean
 ): string {
-    return [
+    const sections = [
         "You are Azure Databricks Genie operating inside a Power BI custom visual.",
         "Respect the report context, explain business meaning clearly, and keep the response decision-oriented.",
-        `Intent: ${intent}`,
-        `Scope: ${describeScope(selectedFilters, pickGuidedFilters(context.availableFilters))}`,
-        context.contextText,
-        domainGuidance.trim() ? `Business guidance: ${domainGuidance.trim()}` : "",
-        `Question: ${question}`
-    ].filter(Boolean).join("\n\n");
+        `Intent: ${intent}`
+    ];
+
+    if (sendContextToGenie) {
+        sections.push(`Scope: ${describeScope(selectedFilters, pickGuidedFilters(context.availableFilters))}`);
+        sections.push(context.safeContextText);
+    } else {
+        sections.push("Report context sharing is disabled for this visual. Answer only from the typed question and any business guidance.");
+    }
+
+    if (domainGuidance.trim()) {
+        sections.push(`Business guidance: ${domainGuidance.trim()}`);
+    }
+    sections.push(`Question: ${question}`);
+
+    return sections.filter(Boolean).join("\n\n");
 }
 
 function getDefaultViewMode(message: GenieMessage, canShowSql: boolean, canShowTrace: boolean): OutputMode {
@@ -941,11 +1119,45 @@ function extractChartSeries(columns: string[], rows: any[][]): ChartSeriesPoint[
     }));
 }
 
-function buildLinePoints(series: ChartSeriesPoint[], maxValue: number): string {
+function getChartRange(series: ChartSeriesPoint[]): ChartRange {
+    const values = series.map(point => point.value);
+    const minValue = Math.min(...values, 0);
+    const maxValue = Math.max(...values, 0);
+    const range = maxValue - minValue || 1;
+
+    return {
+        minValue,
+        maxValue,
+        range,
+        zeroRatio: (0 - minValue) / range
+    };
+}
+
+function buildBarStyle(value: number, chartRange: ChartRange): React.CSSProperties {
+    const start = ((Math.min(value, 0) - chartRange.minValue) / chartRange.range) * 100;
+    const end = ((Math.max(value, 0) - chartRange.minValue) / chartRange.range) * 100;
+    const left = Math.min(start, end);
+    const width = Math.max(Math.abs(end - start), 1.5);
+
+    return {
+        left: `${left}%`,
+        width: `${width}%`
+    };
+}
+
+function computePointY(value: number, chartRange: ChartRange): number {
+    if (chartRange.maxValue === chartRange.minValue) {
+        return 95;
+    }
+
+    return 160 - (((value - chartRange.minValue) / chartRange.range) * 130);
+}
+
+function buildLinePoints(series: ChartSeriesPoint[], chartRange: ChartRange): string {
     const visibleSeries = series.slice(0, 8);
     return visibleSeries.map((point, index) => {
         const x = 20 + (index * (380 / Math.max(visibleSeries.length - 1, 1)));
-        const y = 160 - ((Math.abs(point.value) / maxValue) * 130);
+        const y = computePointY(point.value, chartRange);
         return `${x},${y}`;
     }).join(" ");
 }

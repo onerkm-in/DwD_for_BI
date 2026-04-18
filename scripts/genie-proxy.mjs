@@ -44,6 +44,21 @@ function parseJsonEnv(value, fallback) {
     }
 }
 
+function parseBooleanValue(value, fallback = true) {
+    if (value === undefined || value === null || value === "") {
+        return fallback;
+    }
+
+    const normalized = String(value).trim().toLowerCase();
+    if (["1", "true", "yes", "on"].includes(normalized)) {
+        return true;
+    }
+    if (["0", "false", "no", "off"].includes(normalized)) {
+        return false;
+    }
+    return fallback;
+}
+
 const env = {
     ...parseEnvFile(envFile),
     ...process.env
@@ -63,13 +78,39 @@ const args = new Map(
 
 const port = Number(args.get("--port") ?? env.GENIE_PROXY_PORT ?? 8787);
 const bindHost = args.get("--host") ?? env.GENIE_PROXY_HOST ?? "127.0.0.1";
+const corsOrigin = env.GENIE_CORS_ORIGIN ?? "*";
+
+const ALLOWED_HOST_SUFFIXES = [".databricks.com", ".azuredatabricks.net"];
+
+function isAllowedDatabricksHost(host) {
+    try {
+        const hostname = new URL(host).hostname.toLowerCase();
+        return ALLOWED_HOST_SUFFIXES.some(suffix => hostname.endsWith(suffix));
+    } catch {
+        return false;
+    }
+}
+
+function corsHeaders() {
+    return {
+        "Access-Control-Allow-Origin": corsOrigin,
+        "Access-Control-Allow-Headers": "Authorization, Content-Type, X-Genie-Target-Host",
+        "Access-Control-Allow-Methods": "GET, POST, OPTIONS"
+    };
+}
+
+function isVisualEnabled() {
+    return parseBooleanValue(args.get("--enabled") ?? process.env.VISUAL_ENABLED ?? env.VISUAL_ENABLED, true);
+}
+
+function getInjectedToken() {
+    return String(args.get("--token") ?? process.env.INJECT_TOKEN ?? env.INJECT_TOKEN ?? "").trim();
+}
 
 function writeJson(res, statusCode, payload) {
     res.writeHead(statusCode, {
         "Content-Type": "application/json; charset=utf-8",
-        "Access-Control-Allow-Origin": "*",
-        "Access-Control-Allow-Headers": "Authorization, Content-Type, X-Genie-Target-Host",
-        "Access-Control-Allow-Methods": "GET, POST, OPTIONS"
+        ...corsHeaders()
     });
     res.end(JSON.stringify(payload));
 }
@@ -101,6 +142,11 @@ function getTargetHost(req) {
 }
 
 function getAuthorization(req) {
+    const injectedToken = getInjectedToken();
+    if (injectedToken) {
+        return `Bearer ${injectedToken}`;
+    }
+
     const headerAuth = req.headers.authorization;
     if (typeof headerAuth === "string" && headerAuth.trim()) {
         return headerAuth.trim();
@@ -339,22 +385,32 @@ const server = http.createServer(async (req, res) => {
         }
 
         if (req.method === "OPTIONS") {
-            res.writeHead(204, {
-                "Access-Control-Allow-Origin": "*",
-                "Access-Control-Allow-Headers": "Authorization, Content-Type, X-Genie-Target-Host",
-                "Access-Control-Allow-Methods": "GET, POST, OPTIONS"
-            });
+            res.writeHead(204, corsHeaders());
             res.end();
             return;
         }
 
+        const enabled = isVisualEnabled();
         if (req.url === "/health") {
             writeJson(res, 200, {
-                ok: true,
+                ok: enabled,
+                status: enabled ? "ok" : "disabled",
+                enabled,
                 targetHostConfigured: Boolean(env.DATABRICKS_HOST),
                 tokenConfigured: Boolean(env.DATABRICKS_TOKEN),
+                injectTokenConfigured: Boolean(getInjectedToken()),
                 assistantProfiles: Object.keys(assistantProfiles),
                 timestamp: new Date().toISOString()
+            });
+            return;
+        }
+
+        if (!enabled) {
+            writeJson(res, 503, {
+                error: "VISUAL_DISABLED",
+                status: "disabled",
+                enabled: false,
+                message: "The Genie proxy is disabled by operator policy."
             });
             return;
         }
@@ -368,7 +424,7 @@ const server = http.createServer(async (req, res) => {
             })}\n`, "utf8");
             writeJson(res, 200, {
                 ok: true,
-                storedAt: feedbackFile
+                storedAt: "outputs/genie-feedback.jsonl"
             });
             return;
         }
@@ -400,6 +456,13 @@ const server = http.createServer(async (req, res) => {
         if (!/^https:\/\/[^/\s]+$/i.test(targetHost)) {
             writeJson(res, 400, {
                 error: "No valid Databricks target host was provided. Set the workspace URL in the visual or DATABRICKS_HOST in .env."
+            });
+            return;
+        }
+
+        if (!isAllowedDatabricksHost(targetHost)) {
+            writeJson(res, 403, {
+                error: "Target host is not an allowed Databricks domain. The host must end with .databricks.com or .azuredatabricks.net."
             });
             return;
         }
@@ -520,9 +583,7 @@ const server = http.createServer(async (req, res) => {
 
         const responseBody = Buffer.from(await upstream.arrayBuffer());
         res.writeHead(upstream.status, {
-            "Access-Control-Allow-Origin": "*",
-            "Access-Control-Allow-Headers": "Authorization, Content-Type, X-Genie-Target-Host",
-            "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+            ...corsHeaders(),
             "Content-Type": upstream.headers.get("content-type") || "application/json; charset=utf-8"
         });
         res.end(responseBody);

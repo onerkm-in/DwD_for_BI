@@ -13,6 +13,7 @@ export interface GenieVisualSettings {
     genieFields: string;
     domainGuidance: string;
     userMode: string;
+    sendContextToGenie: boolean;
     darkMode: boolean;
     showSql: boolean;
     showTrace: boolean;
@@ -89,6 +90,13 @@ class GenieSettingsCard extends FormattingSettingsSimpleCard {
         value: "manager"
     });
 
+    sendContextToGenie = new formattingSettings.ToggleSwitch({
+        name: "sendContextToGenie",
+        displayName: "Privacy - Send Report Context To Genie",
+        description: "When turned off, the visual sends only the typed question and optional business guidance. Power BI context values stay in the report.",
+        value: true
+    });
+
     darkMode = new formattingSettings.ToggleSwitch({
         name: "darkMode",
         displayName: "Appearance - Dark Mode",
@@ -131,6 +139,7 @@ class GenieSettingsCard extends FormattingSettingsSimpleCard {
         this.genieFields,
         this.domainGuidance,
         this.userMode,
+        this.sendContextToGenie,
         this.darkMode,
         this.showSql,
         this.showTrace,
@@ -155,6 +164,7 @@ export function toGenieVisualSettings(model: VisualFormattingSettingsModel): Gen
         genieFields: model.genieSettings.genieFields.value,
         domainGuidance: model.genieSettings.domainGuidance.value,
         userMode: model.genieSettings.userMode.value,
+        sendContextToGenie: model.genieSettings.sendContextToGenie.value,
         darkMode: model.genieSettings.darkMode.value,
         showSql: model.genieSettings.showSql.value,
         showTrace: model.genieSettings.showTrace.value,

@@ -129,7 +129,7 @@ const readme = [
     "2. Confirm the existing Databricks Genie visual loads on the report page.",
     "3. If you want to test a brand new visual instance, import the .pbiviz package from the imports folder.",
     "4. Use a Databricks workspace URL for direct mode, or set API Base URL Override for a local proxy or gateway.",
-    "5. Use Test Connection, then Ask selection / Send.",
+    "5. Wait for the visual status to show Ready, then run a guided action and a freeform follow-up.",
     "6. Publish from Power BI Desktop or Service after the local smoke test passes.",
     "",
     "Notes:",

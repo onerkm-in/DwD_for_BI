@@ -11,6 +11,7 @@ load_dotenv()
 
 DATABRICKS_HOST  = os.environ.get("DATABRICKS_HOST", "")   # e.g. https://<workspace>.azuredatabricks.net
 DATABRICKS_TOKEN = os.environ.get("DATABRICKS_TOKEN", "")  # Personal Access Token
+GENIE_DEFAULT_SPACE_ID = os.environ.get("GENIE_DEFAULT_SPACE_ID", "")
 
 if not DATABRICKS_HOST or not DATABRICKS_TOKEN:
     raise EnvironmentError(

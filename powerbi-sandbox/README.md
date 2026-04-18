@@ -45,8 +45,8 @@ powershell -ExecutionPolicy Bypass -File .\scripts\New-PowerBISandbox.ps1 -OpenD
 4. Fill the visual's `Genie Settings` values.
    Use your full Databricks workspace URL for direct mode, such as AWS `https://dbc-xxxx.cloud.databricks.com` or Azure `https://adb-yourworkspace.region.azuredatabricks.net`.
 5. If direct browser access is blocked, set `Optional - API Base URL Override` to a local or hosted proxy such as `http://localhost:8787` or `https://proxy.company.com`.
-6. Run `Test Connection`.
-7. Ask a few smoke-test questions, including `Ask selection`.
+6. Wait for the visual status pill to settle at `Ready`.
+7. Ask a few smoke-test questions, including a guided exploration run and a freeform follow-up.
 8. Publish to a test workspace only after the local check passes.
 
 ## Local proxy

@@ -5,6 +5,11 @@ __pycache__/
 .venv/
 venv/
 *.egg-info/
+*.log
+*.pbiviz
+*.pem
+*.key
+.DS_Store
 node_modules/
 **/node_modules/
 dist/
@@ -13,3 +18,7 @@ build/
 .vscode/
 outputs/
 .sandbox/
+genieChatVisual/.tmp/
+genieChatVisual/webpack.statistics*.html
+SampleSuperStoreAnalysis.Report/.pbi/
+SampleSuperStoreAnalysis.SemanticModel/.pbi/

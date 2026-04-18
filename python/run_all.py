@@ -4,7 +4,6 @@ Each script is run as an independent module so failures don't stop the rest.
 """
 
 import importlib
-import sys
 import traceback
 
 SCRIPTS = [
@@ -18,6 +17,7 @@ SCRIPTS = [
     ("08 — IAM",              "08_iam"),
     ("09 — Settings",         "09_settings"),
     ("10 — Serving & VS",     "10_real_time_serving"),
+    ("11 — Genie",            "11_genie"),
 ]
 
 DIVIDER = "\n" + "▓" * 70 + "\n"
@@ -27,7 +27,7 @@ for label, module_name in SCRIPTS:
     print(f"  ▶  {label}")
     print(DIVIDER)
     try:
-        mod = importlib.import_module(module_name)
+        importlib.import_module(module_name)
     except Exception:
         print(f"  ✗ FAILED — {module_name}")
         traceback.print_exc()

@@ -2,6 +2,9 @@
 
 > Version: 2026-03-24
 > Project root: `D:\Working_Folder\Projects\Databricks_Explore`
+> Status: Historical handover. For the current MVP workflow, use `README.md`, `docs/README.md`, and `docs/reviews/VERIFICATION_REPORT.md`.
+
+References later in this document to a `Connection` tab, `Test Connection`, or `Ask selection` describe the earlier March 2026 UI and are preserved for history, not as the current operator workflow.
 
 ---
 
@@ -12,11 +15,11 @@ This project contains a Power BI custom visual that lets report users ask Databr
 Current product direction:
 - Direct Databricks connection by default, with optional proxy/local gateway override
 - React-based custom visual
-- Simple UI with only two sections:
-  - `1. Connection`
-  - `2. End User Interface`
+- Guided exploration plus chat in a single in-report surface
+- Format-pane configuration rather than a dedicated in-app connection tab
 - Power BI filters and visible bound context are used automatically
-- No manual filter builder in the UI
+- Guided selectors can apply report filters when enabled
+- A privacy toggle can disable report-context sharing with Genie
 
 This is intentionally simpler than the earlier concept. Full proxy-mode UI complexity and extra builder tabs were removed, but a lightweight proxy override has now been added back because it is useful for Power BI Desktop reliability and local testing.
 

@@ -23,6 +23,8 @@ export interface FilterDimension {
 export interface ContextSummary {
     hasSelection: boolean;
     contextText: string;
+    safeContextText: string;
+    boundFieldNames: string[];
     dimensions: Record<string, PrimitiveValue[]>;
     measures: Record<string, number>;
     availableFilters: FilterDimension[];
@@ -33,6 +35,8 @@ export function buildContext(dataView: DataView | undefined, highlights: Primiti
     const summary: ContextSummary = {
         hasSelection: false,
         contextText: "",
+        safeContextText: "",
+        boundFieldNames: [],
         dimensions: {},
         measures: {},
         availableFilters: [],
@@ -48,6 +52,7 @@ export function buildContext(dataView: DataView | undefined, highlights: Primiti
         for (const category of cat.categories) {
             const colName = category.source?.displayName ?? "Dimension";
             const values  = category.values ?? [];
+            summary.boundFieldNames.push(colName);
 
             if (highlights && highlights.length > 0) {
                 // Only capture values that have highlights (selected data points)
@@ -85,6 +90,7 @@ export function buildContext(dataView: DataView | undefined, highlights: Primiti
     if (cat.values) {
         for (const series of cat.values) {
             const colName = series.source?.displayName ?? "Measure";
+            summary.boundFieldNames.push(colName);
             const vals    = (highlights && highlights.length > 0 ? highlights : series.values)
                               .filter(v => typeof v === "number") as number[];
             if (vals.length > 0) {
@@ -115,7 +121,22 @@ export function buildContext(dataView: DataView | undefined, highlights: Primiti
 
     summary.filterCount = Object.keys(summary.dimensions).length;
     summary.contextText = lines.join("\n");
+    summary.safeContextText = safeContextText(summary.contextText);
+    summary.boundFieldNames = Array.from(new Set(summary.boundFieldNames));
     return summary;
+}
+
+const EMAIL_PATTERN = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
+const PHONE_PATTERN = /(?<!\w)(?:\+?\d[\d\s().-]{7,}\d)(?!\w)/g;
+
+export function redactPII(value: string): string {
+    return value
+        .replace(EMAIL_PATTERN, "[redacted-email]")
+        .replace(PHONE_PATTERN, "[redacted-phone]");
+}
+
+export function safeContextText(value: string): string {
+    return redactPII(value);
 }
 
 function formatNumber(n: number): string {

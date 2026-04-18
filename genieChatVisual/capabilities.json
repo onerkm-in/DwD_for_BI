@@ -57,6 +57,11 @@
                     "description": "Choose the primary audience mode for this visual. Supported values: executive, manager, analyst, frontline.",
                     "type": { "text": true }
                 },
+                "sendContextToGenie": {
+                    "displayName": "Privacy - Send Report Context To Genie",
+                    "description": "When turned off, the visual sends only the typed question and optional business guidance. Power BI context values stay inside the report.",
+                    "type": { "bool": true }
+                },
                 "darkMode": {
                     "displayName": "Appearance - Dark Mode",
                     "description": "Switch the visual between dark and light presentation modes for report readability.",
@@ -98,7 +103,7 @@
             "categorical": {
                 "categories": {
                     "for": { "in": "category" },
-                    "dataReductionAlgorithm": { "top": { "count": 100 } }
+                    "dataReductionAlgorithm": { "top": { "count": 5000 } }
                 },
                 "values": {
                     "select": [{ "bind": { "to": "measure" } }]

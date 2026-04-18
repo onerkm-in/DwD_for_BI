@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Genie AI — Project File Locations</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;}
+body{font-family:'Segoe UI Variable','Segoe UI',system-ui,sans-serif;background:#F5F7FA;padding:2rem;color:#0F1E3D;}
+h1{font-size:16px;font-weight:600;color:#0F1E3D;margin-bottom:4px;}
+p{font-size:12px;color:#7A88A8;margin-bottom:16px;}
+.tree{background:#FFFFFF;border:0.5px solid rgba(40,69,142,.14);border-radius:12px;padding:20px 24px;font-family:'Cascadia Code','Fira Code','Consolas',monospace;font-size:13px;line-height:2.2;}
+.folder{color:#3A4A6B;font-weight:600;}
+.indent{margin-left:24px;}
+.file{color:#0F1E3D;display:flex;align-items:center;gap:10px;}
+.file.highlight{color:#0070C0;font-weight:600;}
+.badge{font-size:9px;padding:2px 8px;border-radius:100px;background:rgba(0,150,214,.10);color:#0070C0;border:0.5px solid rgba(0,112,192,.25);font-family:'Segoe UI Variable','Segoe UI',system-ui,sans-serif;font-weight:500;}
+.note{margin-top:20px;font-size:11px;color:#7A88A8;background:#EEF1F7;border-radius:8px;padding:10px 14px;line-height:1.6;}
+.note b{color:#3A4A6B;font-weight:600;}
+</style>
+</head>
+<body>
+<h1>Genie AI Assistant — Project File Locations</h1>
+<p>Files to copy into Claude before running the redesign prompt</p>
+<div class="tree">
+  <div class="folder">📁 your-project-root/</div>
+  <div class="indent">
+    <div class="folder">📁 src/</div>
+    <div class="indent">
+      <div class="file highlight">📄 visual.tsx &nbsp;<span class="badge">copy this</span></div>
+      <div class="file highlight">📄 settings.ts &nbsp;<span class="badge">copy this</span></div>
+      <div class="file">📄 genie.ts</div>
+      <div class="file">📄 contextBuilder.ts</div>
+    </div>
+    <div class="folder">📁 style/</div>
+    <div class="indent">
+      <div class="file highlight">📄 visual.less &nbsp;<span class="badge">copy this</span></div>
+    </div>
+    <div class="folder">📁 tools/</div>
+    <div class="indent">
+      <div class="file highlight">📄 genie-proxy.mjs &nbsp;<span class="badge">copy this</span></div>
+    </div>
+    <div class="folder">📁 dist/</div>
+    <div class="file">📄 capabilities.json</div>
+    <div class="file">📄 pbiviz.json</div>
+    <div class="file">📄 package.json</div>
+  </div>
+</div>
+<div class="note">
+  <b>How to copy each file:</b> Open the file in VS Code → Ctrl+A to select all → Ctrl+C to copy.<br>
+  Then paste all four into a new Claude conversation before pasting the redesign prompt.<br>
+  Or drag and drop the files directly into the Claude chat as attachments.
+</div>
+</body>
+</html>
