@@ -2,11 +2,11 @@
   "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.7.0/schema.json",
   "name": "bcf4573d63a59bf3e4d7",
   "position": {
-    "x": 10.099330750264178,
+    "x": 9.27536231884058,
     "y": 0,
     "z": 0,
-    "height": 719.9380063402607,
-    "width": 842.5727368791828,
+    "height": 720.38647342995171,
+    "width": 1270.7246376811595,
     "tabOrder": 0
   },
   "visual": {
@@ -86,21 +86,21 @@
             "token": {
               "expr": {
                 "Literal": {
-                  "Value": "'<YOUR_DATABRICKS_TOKEN>'"
+                  "Value": "'YOUR_DATABRICKS_TOKEN'"
                 }
               }
             },
             "spaceId": {
               "expr": {
                 "Literal": {
-                  "Value": "'<your-genie-space-id>'"
+                  "Value": "'01f114a5c69716cbadb1b46f75e29fd7'"
                 }
               }
             },
             "host": {
               "expr": {
                 "Literal": {
-                  "Value": "'https://<your-workspace>.cloud.databricks.com'"
+                  "Value": "'https://dbc-f88d29ce-4aa2.cloud.databricks.com'"
                 }
               }
             },
@@ -122,6 +122,63 @@
               "expr": {
                 "Literal": {
                   "Value": "true"
+                }
+              }
+            },
+            "darkMode": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "apiBaseUrl": {
+              "expr": {
+                "Literal": {
+                  "Value": "'http://localhost:8787'"
+                }
+              }
+            },
+            "showTrace": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "assistantProfile": {
+              "expr": {
+                "Literal": {
+                  "Value": "''"
+                }
+              }
+            },
+            "sendContextToGenie": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "domainGuidance": {
+              "expr": {
+                "Literal": {
+                  "Value": "'General Instructions - Superstore Dataset Analysis Prompt\nDataset Overview\nSuperstore Sales Analysis - Contains order transactions with customer, product, shipping, and financial metrics across United States regions.\nData Structure\nDimensions (Categorical):\nDates: Order Date, Ship Date\nCustomer: Customer Name, Segment (Consumer, Corporate, Home Office)\nGeography: Country (United States), Region (Central, East, South, West), State, City, Postal Code\nProduct: Category (Furniture, Office Supplies, Technology), Sub-Category (17 types), Product Name\nShipping: Ship Mode (First Class, Second Class, Standard Class, Same Day)\nOperations: Person (sales rep), Returned (Yes/null)\nMeasures (Numeric):\nSales, Profit, Quantity, Discount\nData Formatting Standards\nNumeric Values (Sales, Profit, Quantity, Discount)\n2 decimal points with comma separators\n≤1,000: #,###.## (e.g., 567.89, 1,000.00)\n>1,000: ##.##M (e.g., 10,000.01 → 10.00M)\n>1MM: ##.##MM (e.g., 2,297,200.86 → 2.30MM)\n>1B: ##.##B (e.g., 1,500,000,000 → 1.50B)\nPercentages\nFormat: ##.##% (e.g., 0.6766 → 67.66%, -0.1234 → -12.34%, 0.0 → 0.00%)\nDates\nFormat: MMM-DD-YYYY (e.g., 2023-04-19 → Apr-19-2023)\nQuery Guidelines\nAlways aggregate measures using MEASURE() function with GROUP BY ALL\nFilter nulls in Returned field when analyzing returns (only \"Yes\" indicates returned)\nUse exact categorical values: Consumer/Corporate/Home Office, Central/East/South/West, Furniture/Office Supplies/Technology\nFor time-based analysis, use date_trunc() for monthly/yearly aggregations\nApply formatting standards to all numeric outputs in final results'"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
                 }
               }
             }

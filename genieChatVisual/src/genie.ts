@@ -6,7 +6,7 @@
  * allowing XHR when WebAccess is declared in capabilities.json.
  */
 
-export type UserMode = "executive" | "manager" | "analyst" | "frontline";
+export type UserMode = string;
 export type AssistantIntent =
     | "performance"
     | "issue"
@@ -258,12 +258,11 @@ export class GenieClient {
         for (let i = 0; i < maxAttempts; i++) {
             await sleep(1500);
             try {
-                const data = await this.request(
-                    "GET",
-                    this.isProxyMode()
-                        ? `${this.assistantBaseUrl()}/conversations/${conversationId}/messages/${messageId}`
-                        : `${this.genieBaseUrl()}/conversations/${conversationId}/messages/${messageId}`
-                );
+                const pollUrl = this.isProxyMode()
+                    ? `${this.assistantBaseUrl()}/conversations/${conversationId}/messages/${messageId}` +
+                      `?assistantProfile=${encodeURIComponent(this.assistantProfile)}&spaceId=${encodeURIComponent(this.spaceId)}`
+                    : `${this.genieBaseUrl()}/conversations/${conversationId}/messages/${messageId}`;
+                const data = await this.request("GET", pollUrl);
 
                 const status: string = (data.status ?? "").toUpperCase();
                 onProgress?.(status, data);

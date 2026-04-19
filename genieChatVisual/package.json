@@ -1,6 +1,6 @@
 {
-  "name": "genie-chat-visual",
-  "description": "Power BI custom visual for Databricks Genie",
+  "name": "genie-for-powerbi",
+  "description": "Databricks Genie AI assistant embedded inside Power BI reports",
   "version": "1.0.0.0",
   "private": true,
   "license": "MIT",
@@ -12,14 +12,14 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@types/react": "^19.2.14",
-    "@types/react-dom": "^19.2.3",
     "powerbi-visuals-api": "~5.3.0",
     "powerbi-visuals-utils-formattingmodel": "6.0.4",
     "react": "^19.2.4",
     "react-dom": "^19.2.4"
   },
   "devDependencies": {
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
     "@typescript-eslint/eslint-plugin": "^8.8.0",
     "eslint": "^9.11.1",
     "eslint-plugin-powerbi-visuals": "^1.0.0",

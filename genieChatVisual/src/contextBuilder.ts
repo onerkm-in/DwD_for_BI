@@ -29,6 +29,7 @@ export interface ContextSummary {
     measures: Record<string, number>;
     availableFilters: FilterDimension[];
     filterCount: number;
+    dataUserRole?: string;
 }
 
 export function buildContext(dataView: DataView | undefined, highlights: PrimitiveValue[] | null): ContextSummary {
@@ -46,6 +47,18 @@ export function buildContext(dataView: DataView | undefined, highlights: Primiti
     if (!dataView?.categorical) return summary;
 
     const cat = dataView.categorical;
+
+    // User Role measure (bound via "userRole" data role)
+    if (cat.values) {
+        for (const series of cat.values) {
+            if (series.source?.roles?.["userRole"] && series.values?.length) {
+                const raw = series.values[0];
+                if (raw != null && String(raw).trim()) {
+                    summary.dataUserRole = String(raw).trim().toLowerCase();
+                }
+            }
+        }
+    }
 
     // Dimensions
     if (cat.categories) {

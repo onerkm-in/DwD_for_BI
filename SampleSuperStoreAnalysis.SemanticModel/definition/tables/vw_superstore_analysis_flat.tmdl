@@ -196,10 +196,10 @@ table vw_superstore_analysis_flat
 		annotation SummarizationSetBy = Automatic
 
 	partition vw_superstore_analysis_flat = m
-		mode: directQuery
+		mode: import
 		source =
 				let
-				    Source = DatabricksMultiCloud.Catalogs("<your-workspace>.cloud.databricks.com", "/sql/1.0/warehouses/<your-warehouse-id>", [Catalog = "", Database = ""]),
+				    Source = DatabricksMultiCloud.Catalogs("dbc-f88d29ce-4aa2.cloud.databricks.com", "/sql/1.0/warehouses/6510da50329f1e85", [Catalog=null, Database=null, QueryTags=null, EnableAutomaticProxyDiscovery=null, Implementation="2.0", MetricViewBiCompatibilityMode=null]),
 				    workspace_Database = Source{[Name="workspace",Kind="Database"]}[Data],
 				    databrickspractice_Schema = workspace_Database{[Name="databrickspractice",Kind="Schema"]}[Data],
 				    vw_superstore_analysis_flat_View = databrickspractice_Schema{[Name="vw_superstore_analysis_flat",Kind="View"]}[Data]
@@ -207,4 +207,6 @@ table vw_superstore_analysis_flat
 				    vw_superstore_analysis_flat_View
 
 	annotation PBI_ResultType = Table
+
+	annotation PBI_NavigationStepName = Navigation
 
