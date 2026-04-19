@@ -22,3 +22,12 @@ genieChatVisual/.tmp/
 genieChatVisual/webpack.statistics*.html
 SampleSuperStoreAnalysis.Report/.pbi/
 SampleSuperStoreAnalysis.SemanticModel/.pbi/
+
+# IDE / local config
+.claude/
+session-progress.log
+
+# Archives & review artifacts
+files.zip
+docs/archive/
+docs/reviews/
