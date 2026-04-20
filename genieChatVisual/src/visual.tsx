@@ -1,4 +1,5 @@
 import powerbi from "powerbi-visuals-api";
+import IFilter = powerbi.IFilter;
 import * as React from "react";
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot, Root } from "react-dom/client";
@@ -6,7 +7,7 @@ import { FormattingSettingsService } from "powerbi-visuals-utils-formattingmodel
 
 import "../style/visual.less";
 
-import { buildContext, ContextSummary, FilterDimension, FilterTarget } from "./contextBuilder";
+import { buildContext, ContextSummary, FilterDimension } from "./contextBuilder";
 import {
     AssistantAction,
     AssistantHomePayload,
@@ -21,17 +22,78 @@ import {
     toGenieVisualSettings,
     VisualFormattingSettingsModel
 } from "./settings";
+import {
+    ALL_FILTER_VALUE,
+    AREA_PROMPTS,
+    areFilterSelectionsEqual,
+    analyzeDataShape,
+    buildBasicFilter,
+    buildBarStyle,
+    buildFullContext,
+    buildGenieRequest,
+    buildHomeContextPayload,
+    buildInsightsPrompt,
+    buildLinePoints,
+    buildLocalHomeModel,
+    CHART_OPTIONS,
+    collectHighlights,
+    computePointY,
+    copyText,
+    createLocalId,
+    createRiskInsights,
+    createOpportunityInsights,
+    createChangeInsights,
+    dedupeActions,
+    describeScope,
+    detectNumericColumns,
+    extractChartSeries,
+    extractClarifyingActions,
+    formatCell,
+    formatChartDate,
+    formatCellForTooltip,
+    formatGenieStatus,
+    formatNumber,
+    formatRelativeTime,
+    formatTableAsCsv,
+    formatTableNumber,
+    getAvailableMessageViews,
+    getChartRange,
+    getConfigIssues,
+    getConfigWarnings,
+    computeConnectionStatus,
+    getDefaultViewMode,
+    getRoleSubtitle,
+    getYAxisTicks,
+    highlightSql,
+    INSIGHTS_PROMPT_SUGGESTIONS,
+    isClarifyingQuestion,
+    ISO_DATE_RE,
+    isNumericString,
+    mapAreaToIntent,
+    mergeHomePayload,
+    normalizeText,
+    normalizeUserMode,
+    parseFormatRules,
+    pickGuidedFilters,
+    pruneUnavailableFilters,
+    setActiveFormatRules,
+    STATIC_ACTIONS,
+    titleCase,
+    validateAssignedFields,
+    type ChartKind,
+    type ChartRange,
+    type ChartSeriesPoint,
+    type ClusteredSeriesPoint,
+    type DataShape,
+    type FormatRule,
+    type GuidedArea,
+} from "./visualHelpers";
 
-import DataView = powerbi.DataView;
-import PrimitiveValue = powerbi.PrimitiveValue;
-import IFilter = powerbi.IFilter;
 import IViewport = powerbi.IViewport;
 import IVisual = powerbi.extensibility.visual.IVisual;
 import IVisualHost = powerbi.extensibility.visual.IVisualHost;
 import VisualConstructorOptions = powerbi.extensibility.visual.VisualConstructorOptions;
 import VisualUpdateOptions = powerbi.extensibility.visual.VisualUpdateOptions;
-
-type GuidedArea = "performance" | "issue" | "risk" | "opportunity";
 type MessageRole = "assistant" | "user" | "system";
 
 interface ChatMessageViewModel extends GenieMessage {
@@ -39,6 +101,8 @@ interface ChatMessageViewModel extends GenieMessage {
     viewMode?: OutputMode;
     feedback?: "up" | "down";
     sourceQuestion?: string;
+    statusSteps?: string[];
+    currentStatus?: string;
 }
 
 interface AppProps {
@@ -47,35 +111,8 @@ interface AppProps {
     host: IVisualHost;
     viewport: IViewport;
     configIssues: string[];
+    configWarnings: string[];
 }
-
-interface ChartSeriesPoint {
-    label: string;
-    value: number;
-}
-
-interface ChartRange {
-    minValue: number;
-    maxValue: number;
-    range: number;
-    zeroRatio: number;
-}
-
-const ALL_FILTER_VALUE = "__all__";
-const BASIC_FILTER_SCHEMA = "http" + "://powerbi.com/product/schema#basic";
-let localIdCounter = 0;
-const AREA_PROMPTS: Record<GuidedArea, string> = {
-    performance: "Summarize the current performance snapshot, top risks, top opportunities, and what changed recently.",
-    issue: "Identify the biggest issue in the current scope, explain the root causes, and show where it is concentrated.",
-    risk: "Highlight the top risks in the current scope, explain why they matter, and suggest what to fix first.",
-    opportunity: "Highlight the top opportunities in the current scope, explain the strongest drivers, and suggest where to act first."
-};
-
-const STATIC_ACTIONS: AssistantAction[] = [
-    { id: "drivers", label: "Rank key drivers", kind: "ask", prompt: "Rank the key drivers behind the current result and explain the largest contributors.", intent: "drivers" },
-    { id: "leadership", label: "Summarize for leadership", kind: "ask", prompt: "Summarize this analysis for leadership with key points, risks, actions, and impact.", intent: "leadership" },
-    { id: "scenario", label: "Run what-if", kind: "ask", prompt: "Run a simple what-if analysis and explain the likely trade-offs and impact.", intent: "scenario" }
-];
 
 export class Visual implements IVisual {
     private readonly host: IVisualHost;
@@ -101,13 +138,22 @@ export class Visual implements IVisual {
 
         const settings = toGenieVisualSettings(this.formattingSettingsModel);
         const context = buildContext(dataView, collectHighlights(dataView));
-        const configIssues = [...getConfigIssues(settings), ...validateAssignedFields(context, settings.genieFields)];
+        const configIssues = getConfigIssues(settings);
+        // Field-binding mismatches are informational: the visual still works,
+        // but the author should either add the names to the override list or
+        // clear it to re-enable auto-sync. Route as a warning (amber pill) not
+        // a blocking error (red pill).
+        const configWarnings = [
+            ...getConfigWarnings(settings),
+            ...validateAssignedFields(context, settings.genieFields)
+        ];
         const props: AppProps = {
             settings,
             context,
             host: this.host,
             viewport: options.viewport,
-            configIssues
+            configIssues,
+            configWarnings
         };
 
         this.root.render(<App {...props} />);
@@ -136,12 +182,28 @@ function App(props: AppProps) {
     const chatRef = useRef<HTMLDivElement | null>(null);
     const [area, setArea] = useState<GuidedArea>("performance");
     const [selectedFilters, setSelectedFilters] = useState<Record<string, string>>({});
+    const [showFilters, setShowFilters] = useState(true);
     const [home, setHome] = useState<AssistantHomePayload>(() => buildLocalHomeModel(props.context, roleMode));
     const [messages, setMessages] = useState<ChatMessageViewModel[]>([]);
     const [conversationId, setConversationId] = useState("");
     const [question, setQuestion] = useState("");
-    const [statusText, setStatusText] = useState("Ready");
     const [busy, setBusy] = useState(false);
+    const [devPanel, setDevPanel] = useState<"" | "diagnostics" | "session">("");
+    const [showDevModal, setShowDevModal] = useState(false);
+    const [activeTab, setActiveTab] = useState<"insights" | "chat">("insights");
+    const [insightsResult, setInsightsResult] = useState<ChatMessageViewModel | null>(null);
+    const [insightsBusy, setInsightsBusy] = useState(false);
+    const [insightsGeneratedAt, setInsightsGeneratedAt] = useState<number | null>(null);
+    const [insightsCustomPrompt, setInsightsCustomPrompt] = useState("");
+    const [insightsActivePromptId, setInsightsActivePromptId] = useState<string | null>(null);
+    // Tick every 15s so the "N seconds ago" label in the insights header stays fresh
+    // without burning CPU.
+    const [nowTick, setNowTick] = useState(Date.now());
+    useEffect(() => {
+        const id = window.setInterval(() => setNowTick(Date.now()), 15000);
+        return () => window.clearInterval(id);
+    }, []);
+    const insightsFiredRef = useRef(false);
     const sessionLogRef = useRef<string[]>([]);
     const [sessionLogVersion, setSessionLogVersion] = useState(0);
     const logSession = useCallback((level: "INFO" | "ERROR" | "WARN", message: string) => {
@@ -172,6 +234,17 @@ function App(props: AppProps) {
         ]
     );
 
+    const formatRules = useMemo(
+        () => parseFormatRules(props.settings.domainGuidance),
+        [props.settings.domainGuidance]
+    );
+    // Apply parsed format rules as an effect (not during render) so that
+    // React's concurrent rendering / Strict Mode double-invocation does not
+    // corrupt the module-scoped rules state in visualHelpers.
+    useEffect(() => {
+        setActiveFormatRules(formatRules);
+    }, [formatRules]);
+
     useEffect(() => {
         clientRef.current = new GenieClient({
             host: props.settings.host,
@@ -179,22 +252,40 @@ function App(props: AppProps) {
             assistantProfile: props.settings.assistantProfile,
             token: props.settings.token,
             spaceId: props.settings.spaceId,
-            userMode: roleMode
+            warehouseId: props.settings.warehouseId,
+            proxyKey: props.settings.proxyKey,
+            userMode: roleMode,
+            connectionMode: props.settings.connectionMode
         });
+        return () => {
+            // Cancel any in-flight requests owned by the previous client so
+            // settings changes don't leave orphaned XHRs.
+            clientRef.current?.cancel?.();
+        };
     }, [
         props.settings.host,
         props.settings.apiBaseUrl,
         props.settings.assistantProfile,
         props.settings.token,
         props.settings.spaceId,
+        props.settings.warehouseId,
+        props.settings.proxyKey,
+        props.settings.connectionMode,
         roleMode
     ]);
 
+    // Prune any filter selections that reference dimensions no longer available.
+    // Separated from the home-fetch effect so it doesn't re-fire on every
+    // selectedFilters change (which would otherwise be a dependency loop).
     useEffect(() => {
         setSelectedFilters(previous => {
             const next = pruneUnavailableFilters(previous, guidedFilters);
             return areFilterSelectionsEqual(previous, next) ? previous : next;
         });
+    }, [guidedFilters]);
+
+    // Fetch (or rebuild) the Home snapshot payload whenever inputs change.
+    useEffect(() => {
         const localHome = buildLocalHomeModel(props.context, roleMode);
         startTransition(() => setHome(localHome));
 
@@ -264,7 +355,6 @@ function App(props: AppProps) {
         const pendingId = createLocalId("pending");
 
         setBusy(true);
-        setStatusText("Routing to Azure Databricks Genie...");
         logSession("INFO", `Question: ${trimmed.slice(0, 120)}${trimmed.length > 120 ? "..." : ""}`);
         setMessages(previous => [...previous, userMessage, {
             id: pendingId,
@@ -272,7 +362,9 @@ function App(props: AppProps) {
             status: "RUNNING",
             content: "Working through the request...",
             viewMode: "narrative",
-            sourceQuestion: trimmed
+            sourceQuestion: trimmed,
+            currentStatus: "Routing to Genie...",
+            statusSteps: ["Routing to Genie..."]
         }]);
 
         try {
@@ -296,21 +388,35 @@ function App(props: AppProps) {
             const response = await client.waitForMessageWithProgress(
                 resolvedConversationId,
                 start.messageId,
-                progress => setStatusText(`Databricks Genie status: ${progress}`)
+                (progress) => {
+                    setMessages(prev => prev.map(m => {
+                        if (m.id !== pendingId) return m;
+                        const steps = m.statusSteps ?? [];
+                        const label = formatGenieStatus(progress);
+                        if (!steps.includes(label)) {
+                            return { ...m, currentStatus: label, statusSteps: [...steps, label] };
+                        }
+                        return { ...m, currentStatus: label };
+                    }));
+                }
             );
 
-            setMessages(previous => previous.map(message =>
-                message.id === pendingId
-                    ? {
-                        ...response,
-                        id: response.id || pendingId,
-                        role: "assistant",
-                        viewMode: getDefaultViewMode(response, canShowSql, canShowTrace),
-                        sourceQuestion: trimmed
-                    }
-                    : message
-            ));
-            setStatusText("Ready");
+            setMessages(previous => previous.map(message => {
+                if (message.id !== pendingId) return message;
+                const enrichedActions = (response.suggestedActions?.length)
+                    ? response.suggestedActions
+                    : isClarifyingQuestion(response)
+                        ? extractClarifyingActions(response.content || "", trimmed)
+                        : undefined;
+                return {
+                    ...response,
+                    id: response.id || pendingId,
+                    role: "assistant" as MessageRole,
+                    viewMode: getDefaultViewMode(response, canShowSql, canShowTrace),
+                    sourceQuestion: trimmed,
+                    suggestedActions: enrichedActions ?? response.suggestedActions
+                };
+            }));
             logSession("INFO", `Response received (conv=${resolvedConversationId})`);
             setQuestion("");
         } catch (error: any) {
@@ -326,7 +432,6 @@ function App(props: AppProps) {
                     }
                     : message
             ));
-            setStatusText("Request failed");
         } finally {
             setBusy(false);
         }
@@ -398,13 +503,130 @@ function App(props: AppProps) {
                 assistantProfile: message.route?.assistantProfile ?? props.settings.assistantProfile,
                 routeLabel: message.route?.routeLabel
             });
-            setStatusText(stored ? "Feedback saved to proxy log." : "Feedback capture is available when the proxy is enabled.");
+            logSession("INFO", stored ? "Feedback saved to proxy log." : "Feedback capture is available when the proxy is enabled.");
         } catch {
-            setStatusText("Feedback could not be saved.");
+            logSession("WARN", "Feedback could not be saved.");
         }
     };
 
-    const latestActions = dedupeActions([...STATIC_ACTIONS, ...(home.suggestedActions ?? [])]);
+    const latestAssistantMsg = [...messages].reverse().find(m => m.role === "assistant");
+    const contextActions = latestAssistantMsg?.suggestedActions?.length
+        ? latestAssistantMsg.suggestedActions
+        : [];
+    const latestActions = contextActions.length > 0
+        ? dedupeActions(contextActions)
+        : dedupeActions([...STATIC_ACTIONS, ...(home.suggestedActions ?? [])]);
+
+    // ── AI Insights runner ────────────────────────────────────────────────────
+    // Extracted so the initial auto-fire, the "Regenerate" button, the
+    // suggested-prompt chips and the custom-prompt compose box all go through
+    // the same code path. `overridePrompt` takes precedence over the configured
+    // insightsPrompt; when undefined the default prompt from the settings
+    // Instructions panel is used.
+    const runInsights = useCallback((overridePrompt?: string) => {
+        const client = clientRef.current;
+        if (!client || !isConfigured) return;
+
+        setInsightsBusy(true);
+
+        const basePrompt = (overridePrompt && overridePrompt.trim())
+            ? overridePrompt.trim()
+            : props.settings.insightsPrompt;
+        const insightsPrompt = buildInsightsPrompt(props.context, basePrompt, roleMode);
+        const pendingInsight: ChatMessageViewModel = {
+            id: createLocalId("insights"),
+            role: "assistant",
+            status: "RUNNING",
+            content: "",
+            viewMode: "narrative",
+            currentStatus: "Building analysis prompt...",
+            statusSteps: ["Building analysis prompt..."]
+        };
+        setInsightsResult(pendingInsight);
+
+        const contextText = props.settings.sendContextToGenie ? promptContextPreview : "";
+        client.startConversation(
+            buildGenieRequest(insightsPrompt, "summary", props.context, selectedFilters, props.settings.domainGuidance, props.settings.sendContextToGenie),
+            { intent: "summary", contextText }
+        ).then(async (start) => {
+            setInsightsResult(prev => prev ? {
+                ...prev,
+                currentStatus: "Connecting to Genie...",
+                statusSteps: [...(prev.statusSteps ?? []), "Connecting to Genie..."]
+            } : prev);
+
+            const response = await client.waitForMessageWithProgress(
+                start.conversationId,
+                start.messageId,
+                (progress) => {
+                    const label = formatGenieStatus(progress);
+                    setInsightsResult(prev => {
+                        if (!prev) return prev;
+                        const steps = prev.statusSteps ?? [];
+                        if (!steps.includes(label)) {
+                            return { ...prev, currentStatus: label, statusSteps: [...steps, label] };
+                        }
+                        return { ...prev, currentStatus: label };
+                    });
+                }
+            );
+
+            setInsightsResult({
+                ...response,
+                id: response.id || pendingInsight.id,
+                role: "assistant",
+                viewMode: getDefaultViewMode(response, canShowSql, canShowTrace),
+            });
+            setInsightsGeneratedAt(Date.now());
+            logSession("INFO", "AI Insights generated successfully.");
+        }).catch((error: any) => {
+            setInsightsResult({
+                id: pendingInsight.id,
+                role: "system",
+                status: "FAILED",
+                content: error?.message ?? "Failed to generate AI Insights."
+            });
+            logSession("ERROR", `AI Insights failed: ${error?.message ?? "Unknown error"}`);
+        }).finally(() => {
+            setInsightsBusy(false);
+        });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [isConfigured, props.context, props.settings, selectedFilters, roleMode, promptContextPreview, canShowSql, canShowTrace]);
+
+    // ── AI Insights auto-fire ─────────────────────────────────────────────────
+    useEffect(() => {
+        if (insightsFiredRef.current || !isConfigured || insightsBusy) return;
+        if (!clientRef.current) return;
+
+        insightsFiredRef.current = true;
+        runInsights();
+    }, [isConfigured]);
+
+    // Apply / Refresh pulse ── watching the format-pane "Apply / Refresh AI Insights"
+    // toggle (and the actual connection settings) so the author can re-run insights
+    // after editing any Genie setting. Any change to these inputs clears the
+    // one-shot gate and drops the current insights result so the auto-fire effect
+    // above runs again on the next render.
+    const firstRefreshRun = useRef(true);
+    useEffect(() => {
+        // Skip the initial render so we don't double-fire at mount.
+        if (firstRefreshRun.current) {
+            firstRefreshRun.current = false;
+            return;
+        }
+        insightsFiredRef.current = false;
+        setInsightsResult(null);
+        logSession("INFO", "Apply/Refresh pulse — re-running AI Insights.");
+    }, [
+        props.settings.refreshInsights,
+        props.settings.connectionMode,
+        props.settings.host,
+        props.settings.apiBaseUrl,
+        props.settings.assistantProfile,
+        props.settings.token,
+        props.settings.spaceId,
+        props.settings.insightsPrompt
+    ]);
 
     return (
         <div className={`gn-shell${props.settings.darkMode ? " gn-shell--dark" : ""}${compact ? " gn-compact" : ""}`}>
@@ -412,143 +634,363 @@ function App(props: AppProps) {
                 <div className="gn-header-left">
                     <span className="gn-logo"><svg aria-hidden="true" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M3 3h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-4l-3 3v-3H3a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" fill="#fff"/><path d="M10 5l.9 2.1L13 8l-2.1.9L10 11l-.9-2.1L7 8l2.1-.9L10 5z" fill="currentColor"/></svg></span>
                     <span className="gn-header-title">Genie for Power BI</span>
-                    {isConfigured ? (
-                        <span className="gn-connected"><span className="gn-dot" />Connected</span>
-                    ) : (
-                        <span className="gn-disconnected">Setup needed</span>
-                    )}
                 </div>
                 <div className="gn-header-tabs">
-                    <button className="gn-header-tab gn-header-tab--active">💬 Chat</button>
-                    <button className="gn-header-tab" disabled>🤖 Agent</button>
-                    <button className="gn-header-tab" disabled>✨ AI Insights</button>
-                </div>
-                <div className="gn-header-right" />
-            </div>
-
-            {!isConfigured && (
-                <div className="gn-alert">
-                    <strong>Complete the Databricks connection setup</strong>
-                    <p>{props.configIssues.join(" ")}</p>
-                </div>
-            )}
-
-            <div className="gn-chat-area" ref={chatRef}>
-                {messages.length === 0 ? (
-                    <WelcomeSection
-                        home={home}
-                        roleMode={roleMode}
-                        isConfigured={isConfigured}
-                        busy={busy}
-                        area={area}
-                        setArea={setArea}
-                        latestActions={latestActions}
-                        onRunArea={() => void runAssistant(AREA_PROMPTS[area], mapAreaToIntent(area))}
-                        onAction={handleSuggestedAction}
-                    />
-                ) : (
-                    messages.map(message => (
-                        <MessageCard
-                            key={message.id}
-                            canShowSql={canShowSql}
-                            canShowTrace={canShowTrace}
-                            message={message}
-                            settings={props.settings}
-                            onFeedback={handleFeedback}
-                            setMessages={setMessages}
-                            submit={(input, intent) => void runAssistant(input, intent)}
-                        />
-                    ))
-                )}
-            </div>
-
-            {messages.length > 0 && (
-                <div className="gn-suggestions">
-                    <span className="gn-suggestions-label">Try asking</span>
-                    <div className="gn-suggestion-pills">
-                        {latestActions.slice(0, 3).map(action => (
-                            <button
-                                key={action.id}
-                                className="gn-pill"
-                                disabled={!isConfigured || busy}
-                                onClick={() => handleSuggestedAction(action)}
-                            >
-                                {action.label}
-                            </button>
-                        ))}
-                    </div>
-                </div>
-            )}
-
-            {guidedFilters.length > 0 && (
-                <div className="gn-filters">
-                    {guidedFilters.map(filter => (
-                        <select
-                            key={filter.key}
-                            className="gn-filter-select"
-                            value={selectedFilters[filter.key] ?? ALL_FILTER_VALUE}
-                            onChange={event => handleFilterChange(filter, event.target.value)}
-                        >
-                            <option value={ALL_FILTER_VALUE}>{filter.displayName}: All</option>
-                            {filter.values.map(value => (
-                                <option key={value} value={value}>{value}</option>
-                            ))}
-                        </select>
-                    ))}
-                    <button className="gn-filter-clear" onClick={clearFilters}>Clear</button>
-                </div>
-            )}
-
-            {busy && <div className="gn-status-text">{statusText}</div>}
-
-            <div className="gn-compose">
-                <div className="gn-compose-input-wrap">
-                    <textarea
-                        className="gn-input"
-                        value={question}
-                        onChange={event => setQuestion(event.target.value)}
-                        onKeyDown={event => {
-                            if (event.key === "Enter" && !event.shiftKey) {
-                                event.preventDefault();
-                                if (question.trim() && isConfigured && !busy) {
-                                    void runAssistant(question, mapAreaToIntent(area));
-                                }
-                            }
-                        }}
-                        placeholder="Ask a question about your data..."
-                        rows={1}
-                    />
                     <button
-                        className="gn-send"
-                        disabled={busy || !question.trim() || !isConfigured}
-                        onClick={() => void runAssistant(question, mapAreaToIntent(area))}
-                        aria-label="Send"
+                        className={`gn-header-tab${activeTab === "insights" ? " gn-header-tab--active" : ""}`}
+                        onClick={() => setActiveTab("insights")}
                     >
-                        ↑
+                        ✨ AI Insights
+                    </button>
+                    <button
+                        className={`gn-header-tab${activeTab === "chat" ? " gn-header-tab--active" : ""}`}
+                        onClick={() => setActiveTab("chat")}
+                    >
+                        💬 Chat
                     </button>
                 </div>
-                <div className="gn-compose-footer">
-                    <span className="gn-compose-hint">Enter to send · Shift+Enter for new line</span>
+                <div className="gn-header-right">
+                    <button
+                        className="gn-info-btn"
+                        title={"Genie for Power BI\n\nConnection Modes:\n • Auto — use proxy if API Base URL is set, else direct\n • Proxy — route via a running proxy (API Base URL required)\n • Direct — browser calls Databricks directly (Token + Space ID required)\n\nSee the Report Author Guide for full setup and troubleshooting."}
+                        aria-label="Help and connection info"
+                        onClick={() => setShowDevModal(true)}
+                    >
+                        <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1zm0 1.5a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11zm-.02 2.25a1 1 0 1 0 0 2 1 1 0 0 0 0-2zM7.25 7.5a.75.75 0 0 1 1.5 0v3.75a.75.75 0 0 1-1.5 0V7.5z"/></svg>
+                    </button>
+                    {(() => {
+                        const status = computeConnectionStatus(
+                            props.settings,
+                            props.configIssues,
+                            props.configWarnings
+                        );
+                        return (
+                            <button
+                                type="button"
+                                className={`gn-status gn-status--${status.level}`}
+                                title={status.tooltip}
+                                aria-label={`Connection status: ${status.label} — ${status.modeLabel}. Click for diagnostics.`}
+                                onClick={() => setShowDevModal(true)}
+                            >
+                                <span className="gn-status-dot" aria-hidden="true" />
+                                <span className="gn-status-label">{status.label}</span>
+                                <span className="gn-status-mode">{status.modeLabel}</span>
+                            </button>
+                        );
+                    })()}
+                    <button
+                        className="gn-gear-btn"
+                        title="Diagnostics & Session Log"
+                        aria-label="Diagnostics and session log"
+                        onClick={() => setShowDevModal(true)}
+                    >
+                        <svg width="20" height="20" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M7.07 1.003a.75.75 0 0 1 .86 0l.53.35a.25.25 0 0 0 .28.02l.57-.3a.75.75 0 0 1 .83.1l.42.42a.75.75 0 0 1 .1.83l-.3.57a.25.25 0 0 0 .02.28l.35.53a.75.75 0 0 1 0 .86l-.35.53a.25.25 0 0 0-.02.28l.3.57a.75.75 0 0 1-.1.83l-.42.42a.75.75 0 0 1-.83.1l-.57-.3a.25.25 0 0 0-.28.02l-.53.35a.75.75 0 0 1-.86 0l-.53-.35a.25.25 0 0 0-.28-.02l-.57.3a.75.75 0 0 1-.83-.1l-.42-.42a.75.75 0 0 1-.1-.83l.3-.57a.25.25 0 0 0-.02-.28l-.35-.53a.75.75 0 0 1 0-.86l.35-.53a.25.25 0 0 0 .02-.28l-.3-.57a.75.75 0 0 1 .1-.83l.42-.42a.75.75 0 0 1 .83-.1l.57.3a.25.25 0 0 0 .28-.02l.53-.35zM8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM6.5 8a1.5 1.5 0 1 1 3 0 1.5 1.5 0 0 1-3 0z" transform="scale(1.08) translate(-0.5, -0.5)"/></svg>
+                    </button>
                 </div>
             </div>
 
-            {props.settings.devMode && (
-                <div className="gn-dev-panel">
-                    <details>
-                        <summary>Diagnostics</summary>
-                        <pre className="gn-dev-pre">{promptContextPreview}</pre>
-                    </details>
-                    <details>
-                        <summary>Session Log ({sessionLogRef.current.length})</summary>
-                        <button
-                            className="gn-copy-log"
-                            onClick={copySessionLog}
-                            aria-label="Copy session log"
-                        >
-                            Copy
-                        </button>
-                        <pre className="gn-dev-pre">{sessionLogRef.current.join("\n") || "No entries yet."}</pre>
-                    </details>
+            {activeTab === "insights" && (
+                <div className="gn-insights-pane" ref={activeTab === "insights" ? chatRef : undefined}>
+                    {/* Copilot-style suggested prompt chips — always visible when the
+                        connection is ready. Clicking a chip re-runs the narrative
+                        with the chip's prompt as the override. */}
+                    {isConfigured && (
+                        <div className="gn-insights-toolbar" role="toolbar" aria-label="AI Insights controls">
+                            <div className="gn-insights-suggestions">
+                                <span className="gn-insights-suggestions-label">Adjust summary:</span>
+                                {INSIGHTS_PROMPT_SUGGESTIONS.map(sug => (
+                                    <button
+                                        key={sug.id}
+                                        type="button"
+                                        className={`gn-pill gn-pill--compact${insightsActivePromptId === sug.id ? " gn-pill--active" : ""}`}
+                                        disabled={insightsBusy}
+                                        title={sug.prompt}
+                                        onClick={() => {
+                                            setInsightsActivePromptId(sug.id);
+                                            setInsightsCustomPrompt("");
+                                            runInsights(sug.prompt);
+                                        }}
+                                    >
+                                        {sug.label}
+                                    </button>
+                                ))}
+                            </div>
+                            <div className="gn-insights-meta">
+                                {insightsGeneratedAt && (
+                                    <span
+                                        className="gn-insights-timestamp"
+                                        title={new Date(insightsGeneratedAt).toLocaleString()}
+                                    >
+                                        Generated {formatRelativeTime(insightsGeneratedAt, nowTick)}
+                                    </span>
+                                )}
+                                <button
+                                    type="button"
+                                    className="gn-pill gn-pill--compact"
+                                    disabled={insightsBusy || !insightsResult || insightsResult.status !== "COMPLETED"}
+                                    title="Copy the narrative text to the clipboard"
+                                    onClick={() => {
+                                        if (insightsResult?.content) {
+                                            void copyText(insightsResult.content);
+                                            logSession("INFO", "AI Insights copied to clipboard.");
+                                        }
+                                    }}
+                                >
+                                    📋 Copy
+                                </button>
+                                <button
+                                    type="button"
+                                    className="gn-pill gn-pill--compact"
+                                    disabled={insightsBusy}
+                                    title="Re-run the narrative with the current filters"
+                                    onClick={() => {
+                                        setInsightsActivePromptId(null);
+                                        setInsightsCustomPrompt("");
+                                        runInsights();
+                                    }}
+                                >
+                                    ↻ Refresh
+                                </button>
+                            </div>
+                        </div>
+                    )}
+                    {!insightsResult ? (
+                        <div className="gn-insights-placeholder">
+                            <span className="gn-insights-icon">✨</span>
+                            <h3>AI Insights</h3>
+                            <p>{isConfigured ? "Generating insights..." : "Connect to Databricks to generate AI Insights."}</p>
+                        </div>
+                    ) : insightsResult.status === "RUNNING" ? (
+                        <div className="gn-insights-loading">
+                            <span className="gn-insights-icon">✨</span>
+                            <h3>Generating AI Insights</h3>
+                            <div className="gn-msg-body gn-msg-loading">
+                                <div className="gn-loading-header">
+                                    <span className="gn-spinner" />
+                                    <span className="gn-loading-status">{insightsResult.currentStatus ?? "Analyzing..."}</span>
+                                </div>
+                                {(insightsResult.statusSteps ?? []).length > 0 && (
+                                    <ul className="gn-loading-steps">
+                                        {(insightsResult.statusSteps ?? []).map((step, i, arr) => (
+                                            <li key={i} className={i === arr.length - 1 ? "gn-step-active" : "gn-step-done"}>
+                                                <span className="gn-step-icon">{i === arr.length - 1 ? "●" : "✓"}</span>
+                                                {step}
+                                            </li>
+                                        ))}
+                                    </ul>
+                                )}
+                            </div>
+                        </div>
+                    ) : insightsResult.status === "FAILED" ? (
+                        <div className="gn-insights-placeholder">
+                            <span className="gn-insights-icon">⚠️</span>
+                            <h3>Insights Unavailable</h3>
+                            <p>{insightsResult.content}</p>
+                            <button className="gn-pill" onClick={() => { insightsFiredRef.current = false; setInsightsResult(null); }}>Retry</button>
+                        </div>
+                    ) : (
+                        <div className="gn-insights-content">
+                            <div className="gn-msg gn-msg--assistant">
+                                <div className="gn-bubble">
+                                    <div className="gn-msg-header">
+                                        <span className="gn-msg-avatar">G</span>
+                                        <span className="gn-msg-sender">Genie</span>
+                                        <span className="gn-msg-time">just now</span>
+                                        <span className="gn-ai-badge">AI-generated</span>
+                                    </div>
+                                    {renderMessageBody(insightsResult, insightsResult.viewMode ?? "narrative",
+                                        getAvailableMessageViews(insightsResult, canShowSql, canShowTrace),
+                                        props.settings,
+                                        (v) => setInsightsResult(prev => prev ? { ...prev, viewMode: v } : prev)
+                                    )}
+                                </div>
+                            </div>
+                            <div className="gn-insights-actions">
+                                <button className="gn-pill" onClick={() => setActiveTab("chat")}>
+                                    💬 Ask a follow-up
+                                </button>
+                            </div>
+                            {/* Copilot-style custom prompt compose box. Sends a free-form
+                                instruction as the new insights prompt, letting the user
+                                tune tone or focus without leaving the Insights tab. */}
+                            {isConfigured && (
+                                <form
+                                    className="gn-insights-compose"
+                                    onSubmit={(e) => {
+                                        e.preventDefault();
+                                        const trimmed = insightsCustomPrompt.trim();
+                                        if (!trimmed || insightsBusy) return;
+                                        setInsightsActivePromptId(null);
+                                        runInsights(trimmed);
+                                    }}
+                                >
+                                    <input
+                                        type="text"
+                                        className="gn-insights-compose-input"
+                                        placeholder="Adjust the summary with your own instructions…"
+                                        value={insightsCustomPrompt}
+                                        onChange={(e) => setInsightsCustomPrompt(e.target.value)}
+                                        disabled={insightsBusy}
+                                        aria-label="Custom summary prompt"
+                                    />
+                                    <button
+                                        type="submit"
+                                        className="gn-pill gn-pill--primary"
+                                        disabled={insightsBusy || !insightsCustomPrompt.trim()}
+                                    >
+                                        Apply
+                                    </button>
+                                </form>
+                            )}
+                        </div>
+                    )}
+                </div>
+            )}
+
+            {activeTab === "chat" && (
+                <>
+                    <div className="gn-chat-area" ref={activeTab === "chat" ? chatRef : undefined}>
+                        {messages.length === 0 ? (
+                            <WelcomeSection
+                                home={home}
+                                roleMode={roleMode}
+                                isConfigured={isConfigured}
+                                busy={busy}
+                                area={area}
+                                setArea={setArea}
+                                latestActions={latestActions}
+                                onRunArea={() => void runAssistant(AREA_PROMPTS[area], mapAreaToIntent(area))}
+                                onAction={handleSuggestedAction}
+                            />
+                        ) : (
+                            messages.map(message => (
+                                <MessageCard
+                                    key={message.id}
+                                    canShowSql={canShowSql}
+                                    canShowTrace={canShowTrace}
+                                    message={message}
+                                    settings={props.settings}
+                                    onFeedback={handleFeedback}
+                                    setMessages={setMessages}
+                                    submit={(input, intent) => void runAssistant(input, intent)}
+                                />
+                            ))
+                        )}
+
+                        {messages.length > 0 && (
+                            <div className="gn-suggestions">
+                                <span className="gn-suggestions-label">Try asking</span>
+                                <div className="gn-suggestion-pills">
+                                    {latestActions.slice(0, 3).map(action => (
+                                        <button
+                                            key={action.id}
+                                            className="gn-pill"
+                                            disabled={!isConfigured || busy}
+                                            onClick={() => handleSuggestedAction(action)}
+                                        >
+                                            {action.label}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+
+                        {props.settings.showGuidedFilters && guidedFilters.length > 0 && (
+                            <div className="gn-filters-section">
+                                <button className="gn-filters-toggle" onClick={() => setShowFilters(prev => !prev)}>
+                                    <span className={`gn-filters-chevron${showFilters ? " gn-filters-chevron--open" : ""}`}>▸</span>
+                                    Filters
+                                </button>
+                                {showFilters && (
+                                    <div className="gn-filters">
+                                        {guidedFilters.map(filter => (
+                                            <select
+                                                key={filter.key}
+                                                className="gn-filter-select"
+                                                value={selectedFilters[filter.key] ?? ALL_FILTER_VALUE}
+                                                onChange={event => handleFilterChange(filter, event.target.value)}
+                                            >
+                                                <option value={ALL_FILTER_VALUE}>{filter.displayName}: All</option>
+                                                {filter.values.map(value => (
+                                                    <option key={value} value={value}>{value}</option>
+                                                ))}
+                                            </select>
+                                        ))}
+                                        <button className="gn-filter-clear" onClick={clearFilters}>Clear</button>
+                                    </div>
+                                )}
+                            </div>
+                        )}
+                    </div>
+
+                    <div className="gn-compose">
+                        <div className="gn-compose-input-wrap" title="Enter to send · Shift+Enter for new line">
+                            <textarea
+                                className="gn-input"
+                                value={question}
+                                onChange={event => setQuestion(event.target.value)}
+                                onKeyDown={event => {
+                                    if (event.key === "Enter" && !event.shiftKey) {
+                                        event.preventDefault();
+                                        if (question.trim() && isConfigured && !busy) {
+                                            void runAssistant(question, mapAreaToIntent(area));
+                                        }
+                                    }
+                                }}
+                                placeholder="Ask a question about your data..."
+                                rows={1}
+                            />
+                            <button
+                                className="gn-send"
+                                disabled={busy || !question.trim() || !isConfigured}
+                                onClick={() => void runAssistant(question, mapAreaToIntent(area))}
+                                aria-label="Send"
+                            >
+                                ↑
+                            </button>
+                        </div>
+                    </div>
+                </>
+            )}
+
+            {showDevModal && (
+                <div className="gn-modal-overlay" onClick={() => setShowDevModal(false)}>
+                    <div className="gn-modal" onClick={e => e.stopPropagation()}>
+                        <div className="gn-modal-header">
+                            <span className="gn-modal-title">Developer Tools</span>
+                            <button className="gn-modal-close" onClick={() => setShowDevModal(false)}>✕</button>
+                        </div>
+                        <div className="gn-dev-bar-buttons">
+                            <button
+                                className={`gn-dev-btn${devPanel === "diagnostics" ? " gn-dev-btn--active" : ""}`}
+                                onClick={() => setDevPanel(prev => prev === "diagnostics" ? "" : "diagnostics")}
+                            >
+                                <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1zm0 12.5a5.5 5.5 0 1 1 0-11 5.5 5.5 0 0 1 0 11zM7.25 5h1.5v1.5h-1.5V5zm0 3h1.5v3h-1.5V8z"/></svg>
+                                Diagnostics
+                            </button>
+                            <button
+                                className={`gn-dev-btn${devPanel === "session" ? " gn-dev-btn--active" : ""}`}
+                                onClick={() => setDevPanel(prev => prev === "session" ? "" : "session")}
+                            >
+                                <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M2 2h12v1H2V2zm0 3h12v1H2V5zm0 3h9v1H2V8zm0 3h10v1H2v-1z"/></svg>
+                                Session Log ({sessionLogRef.current.length})
+                            </button>
+                        </div>
+                        <div className="gn-modal-body">
+                            {devPanel === "diagnostics" && (
+                                <pre className="gn-dev-pre">{promptContextPreview}</pre>
+                            )}
+                            {devPanel === "session" && (
+                                <>
+                                    <div className="gn-dev-panel-actions">
+                                        <button className="gn-copy-log" onClick={copySessionLog}>Copy</button>
+                                    </div>
+                                    <pre className="gn-dev-pre">{sessionLogRef.current.join("\n") || "No entries yet."}</pre>
+                                </>
+                            )}
+                            {!devPanel && <p className="gn-modal-hint">Select Diagnostics or Session Log above.</p>}
+                        </div>
+                    </div>
                 </div>
             )}
         </div>
@@ -702,9 +1144,14 @@ function MessageCard(props: {
                             className={`gn-feedback-btn${props.message.feedback === "down" ? " gn-feedback-btn--active" : ""}`}
                             onClick={() => props.onFeedback(props.message, "down")}
                         >
-                            Add comment
+                            👎
                         </button>
-                        <button className="gn-copy-btn" onClick={() => copyText(props.message.content ?? "")}>
+                        <button className="gn-copy-btn" onClick={() => {
+                            const v = activeView;
+                            if (v === "sql" && props.message.sqlQuery) copyText(props.message.sqlQuery);
+                            else if (v === "table" && props.message.queryResult) copyText(formatTableAsCsv(props.message.queryResult.columns, props.message.queryResult.rows));
+                            else copyText(props.message.content ?? "");
+                        }}>
                             ⎘ Copy answer
                         </button>
                     </div>
@@ -729,38 +1176,56 @@ function renderMessageBody(
     onViewChange: (view: OutputMode) => void
 ) {
     if (message.status === "RUNNING") {
-        return <div className="gn-msg-body gn-msg-loading">Working through the request...</div>;
+        const steps = message.statusSteps ?? [];
+        const current = message.currentStatus ?? "Starting...";
+        return (
+            <div className="gn-msg-body gn-msg-loading">
+                <div className="gn-loading-header">
+                    <span className="gn-spinner" />
+                    <span className="gn-loading-status">{current}</span>
+                </div>
+                {steps.length > 0 && (
+                    <ul className="gn-loading-steps">
+                        {steps.map((step, i) => (
+                            <li key={i} className={i === steps.length - 1 ? "gn-step-active" : "gn-step-done"}>
+                                <span className="gn-step-icon">{i === steps.length - 1 ? "●" : "✓"}</span>
+                                {step}
+                            </li>
+                        ))}
+                    </ul>
+                )}
+            </div>
+        );
     }
 
     const hasData = Boolean(message.queryResult?.rows?.length);
-    const fmt = buildFormatOptions(settings);
+
+    const toggles = availableViews.length > 1 ? (
+        <div className="gn-chart-toggles" style={{ marginBottom: 8 }}>
+            {availableViews.map(v => (
+                <button
+                    key={v}
+                    className={`gn-toggle${view === v ? " gn-toggle--active" : ""}`}
+                    onClick={() => onViewChange(v)}
+                >
+                    {titleCase(v)}
+                </button>
+            ))}
+        </div>
+    ) : null;
 
     if ((view === "chart" || view === "table") && message.queryResult) {
         return (
             <div className="gn-chart-wrap">
-                <div className="gn-chart-header">
-                    <span className="gn-chart-title">{message.content?.split("\n")[0] || "Query result"}</span>
-                    <div className="gn-chart-toggles">
-                        {availableViews.map(v => (
-                            <button
-                                key={v}
-                                className={`gn-toggle${view === v ? " gn-toggle--active" : ""}`}
-                                onClick={() => onViewChange(v)}
-                            >
-                                {titleCase(v)}
-                            </button>
-                        ))}
-                    </div>
-                </div>
+                {toggles}
                 {view === "chart"
                     ? <GenieChart columns={message.queryResult.columns} rows={message.queryResult.rows} />
-                    : <GenieTable columns={message.queryResult.columns} rows={message.queryResult.rows} fmt={fmt} />
+                    : <GenieTable columns={message.queryResult.columns} rows={message.queryResult.rows} />
                 }
                 <div className="gn-chart-meta">
                     <span>{message.queryResult.rows.length} row{message.queryResult.rows.length !== 1 ? "s" : ""} returned</span>
                     <div className="gn-export-btns">
                         <button className="gn-export-btn" onClick={() => copyText(formatTableAsCsv(message.queryResult!.columns, message.queryResult!.rows))}>Export data</button>
-                        <button className="gn-export-btn" onClick={() => copyText(message.content ?? "")}>Export chart</button>
                     </div>
                 </div>
             </div>
@@ -768,36 +1233,32 @@ function renderMessageBody(
     }
 
     if (view === "sql" && message.sqlQuery) {
-        return <pre className="gn-code" dangerouslySetInnerHTML={{ __html: highlightSql(message.sqlQuery) }} />;
+        return (
+            <>
+                {toggles}
+                <pre className="gn-code" dangerouslySetInnerHTML={{ __html: highlightSql(message.sqlQuery) }} />
+            </>
+        );
     }
 
     if (view === "trace" && message.trace?.length) {
-        return <pre className="gn-code">{message.trace.join("\n")}</pre>;
+        return (
+            <>
+                {toggles}
+                <pre className="gn-code">{message.trace.join("\n")}</pre>
+            </>
+        );
     }
 
     return (
         <>
-            {hasData && availableViews.length > 1 && (
-                <div className="gn-chart-wrap">
-                    <div className="gn-chart-toggles" style={{ marginBottom: 8 }}>
-                        {availableViews.map(v => (
-                            <button
-                                key={v}
-                                className={`gn-toggle${view === v ? " gn-toggle--active" : ""}`}
-                                onClick={() => onViewChange(v)}
-                            >
-                                {titleCase(v)}
-                            </button>
-                        ))}
-                    </div>
-                </div>
-            )}
+            {toggles}
             <div className="gn-msg-body">{renderNarrative(message.content || "No response returned.")}</div>
         </>
     );
 }
 
-function GenieTable(props: { columns: string[]; rows: any[][]; fmt: FormatOptions }) {
+function GenieTable(props: { columns: string[]; rows: any[][] }) {
     const rows = props.rows.slice(0, 25);
     const numericColumns = detectNumericColumns(props.columns, props.rows);
     return (
@@ -816,7 +1277,7 @@ function GenieTable(props: { columns: string[]; rows: any[][]; fmt: FormatOption
                             <tr key={`row-${rowIndex}`}>
                                 {props.columns.map((column, columnIndex) => (
                                     <td key={`${column}-${rowIndex}`} className={numericColumns.has(columnIndex) ? "gn-cell-numeric" : ""}>
-                                        {formatCell(row[columnIndex], props.fmt)}
+                                        {formatCell(row[columnIndex])}
                                     </td>
                                 ))}
                             </tr>
@@ -832,22 +1293,70 @@ function GenieTable(props: { columns: string[]; rows: any[][]; fmt: FormatOption
 }
 
 function GenieChart(props: { columns: string[]; rows: any[][] }) {
-    const [chartType, setChartType] = useState<"bar" | "line">("bar");
-    const series = useMemo(() => extractChartSeries(props.columns, props.rows), [props.columns, props.rows]);
+    const dataShape = useMemo(() => analyzeDataShape(props.columns, props.rows), [props.columns, props.rows]);
+    const recommended = dataShape.recommended;
+    const [chartType, setChartType] = useState<ChartKind>(recommended);
 
-    if (series.length === 0) {
+    // Reset chart type when recommendation changes (new query)
+    useEffect(() => { setChartType(recommended); }, [recommended]);
+
+    if (!dataShape.series.length && !dataShape.clustered.length) {
         return <div className="gn-msg-body">This result does not contain a chartable series. Switch to table or narrative view.</div>;
     }
 
-    const chartRange = getChartRange(series);
-    const linePoints = buildLinePoints(series, chartRange);
-    const zeroY = chartRange.maxValue === chartRange.minValue
-        ? 95
-        : 160 - (((0 - chartRange.minValue) / chartRange.range) * 130);
+    const series = dataShape.series;
+    const clustered = dataShape.clustered;
+    const chartRange = getChartRange(series.length ? series : clustered.flatMap(c => c.values.map(v => ({ label: v.name, value: v.value }))));
 
-    return chartType === "bar" ? (
+    return (
+        <div className="gn-chart-container">
+            <div className="gn-chart-type-bar">
+                <select
+                    className="gn-chart-type-select"
+                    value={chartType}
+                    onChange={e => setChartType(e.target.value as ChartKind)}
+                >
+                    {CHART_OPTIONS.map(opt => (
+                        <option key={opt.value} value={opt.value} disabled={!opt.supported}>
+                            {opt.label}{opt.value === recommended ? " ★" : ""}{!opt.supported ? " (coming soon)" : ""}
+                        </option>
+                    ))}
+                </select>
+            </div>
+            {renderChartBody(chartType, series, clustered, chartRange, dataShape)}
+        </div>
+    );
+}
+
+function renderChartBody(
+    chartType: ChartKind,
+    series: ChartSeriesPoint[],
+    clustered: ClusteredSeriesPoint[],
+    chartRange: ChartRange,
+    dataShape: DataShape
+): React.ReactNode {
+    const visibleSeries = series.slice(0, 12);
+
+    if (chartType === "clustered-bar" && clustered.length > 0) {
+        return <ClusteredBarChart clustered={clustered} />;
+    }
+
+    if (chartType === "donut" && visibleSeries.length > 0) {
+        return <DonutChart series={visibleSeries} />;
+    }
+
+    if (chartType === "area" && visibleSeries.length > 0) {
+        return <LineAreaChart series={visibleSeries} chartRange={chartRange} filled={true} />;
+    }
+
+    if (chartType === "line" && visibleSeries.length > 0) {
+        return <LineAreaChart series={visibleSeries} chartRange={chartRange} filled={false} />;
+    }
+
+    // Default: bar
+    return (
         <div className="gn-chart-bars">
-            {series.slice(0, 8).map(point => (
+            {visibleSeries.map(point => (
                 <div key={point.label} className="gn-bar-row">
                     <div className="gn-bar-label">{point.label}</div>
                     <div className="gn-bar-track">
@@ -860,509 +1369,277 @@ function GenieChart(props: { columns: string[]; rows: any[][] }) {
                 </div>
             ))}
         </div>
-    ) : (
-        <svg className="gn-line-chart" viewBox="0 0 420 180" role="img" aria-label="Line chart">
-            <line x1="20" x2="400" y1={zeroY} y2={zeroY} className="gn-line-chart-axis" />
-            <polyline fill="none" stroke="currentColor" strokeWidth="3" points={linePoints} />
-            {series.slice(0, 8).map((point, index) => (
-                <circle
-                    key={point.label}
-                    cx={20 + (index * (380 / Math.max(series.slice(0, 8).length - 1, 1)))}
-                    cy={computePointY(point.value, chartRange)}
-                    r="4"
-                />
-            ))}
+    );
+}
+
+const CLUSTERED_COLORS = ["#4793f8", "#f97316", "#22c55e", "#ef4444", "#a855f7", "#eab308"];
+
+function ClusteredBarChart(props: { clustered: ClusteredSeriesPoint[] }) {
+    const allValues = props.clustered.flatMap(c => c.values.map(v => v.value));
+    const maxVal = Math.max(...allValues, 0);
+    const seriesNames = props.clustered[0]?.values.map(v => v.name) ?? [];
+
+    return (
+        <div className="gn-clustered-chart">
+            <div className="gn-clustered-legend">
+                {seriesNames.map((name, i) => (
+                    <span key={name} className="gn-legend-item">
+                        <span className="gn-legend-swatch" style={{ background: CLUSTERED_COLORS[i % CLUSTERED_COLORS.length] }} />
+                        {name}
+                    </span>
+                ))}
+            </div>
+            <div className="gn-chart-bars">
+                {props.clustered.map(group => (
+                    <div key={group.label} className="gn-clustered-group">
+                        <div className="gn-bar-label">{group.label}</div>
+                        <div className="gn-clustered-bars">
+                            {group.values.map((v, i) => {
+                                const pct = maxVal > 0 ? (v.value / maxVal) * 100 : 0;
+                                const isNarrow = pct < 15;
+                                return (
+                                    <div key={v.name} className="gn-clustered-bar-row" title={`${v.name}: ${formatNumber(v.value)}`}>
+                                        <span className="gn-clustered-series-name">{v.name}</span>
+                                        <div className="gn-clustered-track">
+                                            <div
+                                                className="gn-clustered-fill"
+                                                style={{ width: `${pct}%`, background: CLUSTERED_COLORS[i % CLUSTERED_COLORS.length] }}
+                                            >
+                                                {!isNarrow && <span className="gn-bar-fill-label">{formatNumber(v.value)}</span>}
+                                            </div>
+                                        </div>
+                                        {isNarrow && <span className="gn-bar-value">{formatNumber(v.value)}</span>}
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    </div>
+                ))}
+            </div>
+        </div>
+    );
+}
+
+function DonutChart(props: { series: ChartSeriesPoint[] }) {
+    const total = props.series.reduce((sum, p) => sum + Math.abs(p.value), 0);
+    const RADIUS = 60;
+    const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
+    let offset = 0;
+
+    return (
+        <div className="gn-donut-wrap">
+            <svg viewBox="0 0 180 180" width="180" height="180">
+                {props.series.map((point, i) => {
+                    const pct = total > 0 ? Math.abs(point.value) / total : 0;
+                    const dash = pct * CIRCUMFERENCE;
+                    const gap = CIRCUMFERENCE - dash;
+                    const currentOffset = offset;
+                    offset += dash;
+                    return (
+                        <circle
+                            key={point.label}
+                            cx="90" cy="90" r={RADIUS}
+                            fill="none"
+                            stroke={CLUSTERED_COLORS[i % CLUSTERED_COLORS.length]}
+                            strokeWidth="24"
+                            strokeDasharray={`${dash} ${gap}`}
+                            strokeDashoffset={-currentOffset}
+                            transform="rotate(-90 90 90)"
+                        />
+                    );
+                })}
+                <text x="90" y="90" textAnchor="middle" dominantBaseline="middle" className="gn-donut-total">
+                    {formatNumber(total)}
+                </text>
+            </svg>
+            <div className="gn-donut-legend">
+                {props.series.map((point, i) => (
+                    <span key={point.label} className="gn-legend-item">
+                        <span className="gn-legend-swatch" style={{ background: CLUSTERED_COLORS[i % CLUSTERED_COLORS.length] }} />
+                        {point.label}: {formatNumber(point.value)}
+                    </span>
+                ))}
+            </div>
+        </div>
+    );
+}
+
+function LineAreaChart(props: { series: ChartSeriesPoint[]; chartRange: ChartRange; filled: boolean }) {
+    const { series, chartRange, filled } = props;
+    const count = series.length;
+    const LEFT = 60, TOP = 20, BOTTOM = 160, LABEL_ZONE = 50;
+    // Scale width to fit points — min 420, grows with data count
+    const WIDTH = Math.max(420, LEFT + count * 28 + 20);
+    const RIGHT = WIDTH - 20;
+    const HEIGHT = BOTTOM + LABEL_ZONE;
+    const xStep = (RIGHT - LEFT) / Math.max(count - 1, 1);
+
+    const [hover, setHover] = React.useState<{ x: number; y: number; text: string } | null>(null);
+
+    const linePoints = series.map((p, i) => {
+        const x = LEFT + (i * xStep);
+        const y = chartRange.range === 0 ? 90 : BOTTOM - (((p.value - chartRange.minValue) / chartRange.range) * (BOTTOM - TOP));
+        return `${x},${y}`;
+    }).join(" ");
+
+    const yTicks = getYAxisTicks(chartRange);
+    const zeroY = chartRange.range === 0 ? BOTTOM : BOTTOM - (((0 - chartRange.minValue) / chartRange.range) * (BOTTOM - TOP));
+
+    const areaPoints = filled
+        ? `${linePoints} ${LEFT + ((count - 1) * xStep)},${zeroY} ${LEFT},${zeroY}`
+        : "";
+
+    // Thin x-axis labels when too dense — show every Nth label
+    const labelStep = count <= 12 ? 1 : count <= 24 ? 2 : Math.ceil(count / 12);
+
+    // Build tooltip string from tooltipParts
+    const tooltipText = (point: ChartSeriesPoint): string => {
+        if (point.tooltipParts?.length) {
+            return point.tooltipParts.map(p => `${p.col}: ${p.val}`).join("\n");
+        }
+        return `${point.label}: ${formatNumber(point.value)}`;
+    };
+
+    return (
+        <><svg className="gn-line-chart" viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img">
+            {yTicks.map((tick, i) => {
+                const y = chartRange.range === 0 ? 90 : BOTTOM - (((tick - chartRange.minValue) / chartRange.range) * (BOTTOM - TOP));
+                return (
+                    <g key={`yt-${i}`}>
+                        <line x1={LEFT} x2={RIGHT} y1={y} y2={y} className="gn-line-chart-axis" />
+                        <text x={LEFT - 6} y={y + 4} className="gn-axis-label" textAnchor="end">{formatNumber(tick)}</text>
+                    </g>
+                );
+            })}
+            {series.map((point, i) => {
+                if (i % labelStep !== 0) return null;
+                const x = LEFT + (i * xStep);
+                const lbl = point.label;
+                const display = lbl.length > 14 ? lbl.slice(0, 12) + "\u2026" : lbl;
+                return (
+                    <text key={`xl-${i}`} x={x} y={BOTTOM + 12} className="gn-axis-label" textAnchor="end"
+                        transform={`rotate(-35 ${x} ${BOTTOM + 12})`}>
+                        {display}
+                    </text>
+                );
+            })}
+            {filled && <polygon fill="currentColor" opacity="0.15" points={areaPoints} />}
+            <polyline fill="none" stroke="currentColor" strokeWidth="2.5" points={linePoints} />
+            {series.map((point, i) => {
+                const x = LEFT + (i * xStep);
+                const y = chartRange.range === 0 ? 90 : BOTTOM - (((point.value - chartRange.minValue) / chartRange.range) * (BOTTOM - TOP));
+                return (
+                    <circle key={`dot-${i}`} cx={x} cy={y} r="5" className="gn-chart-dot"
+                        onMouseEnter={(e) => {
+                            const svg = (e.target as SVGElement).closest('svg');
+                            const rect = svg?.getBoundingClientRect();
+                            if (rect) {
+                                const scaleX = rect.width / WIDTH;
+                                const scaleY = rect.height / HEIGHT;
+                                setHover({ x: x * scaleX + rect.left, y: y * scaleY + rect.top, text: tooltipText(point) });
+                            }
+                        }}
+                        onMouseLeave={() => setHover(null)}
+                    />
+                );
+            })}
+        </svg>
+        {hover && (
+            <div className="gn-chart-tooltip" style={{ left: hover.x, top: hover.y }}>
+                {hover.text.split("\n").map((line, i) => <div key={i}>{line}</div>)}
+            </div>
+        )}
+    </> );
+}
+
+function renderNarrative(text: string): React.ReactNode {
+    const lines = text.split("\n");
+    const elements: React.ReactNode[] = [];
+    let listItems: React.ReactNode[] = [];
+
+    const flushList = () => {
+        if (listItems.length > 0) {
+            elements.push(<ul key={`ul-${elements.length}`} className="gn-narrative-list">{listItems}</ul>);
+            listItems = [];
+        }
+    };
+
+    lines.forEach((line, li) => {
+        const trimmed = line.trim();
+        if (!trimmed) {
+            flushList();
+            return;
+        }
+
+        // Bullet list item
+        if (/^[-*•]\s+/.test(trimmed)) {
+            listItems.push(<li key={`li-${li}`}>{inlineFormat(trimmed.replace(/^[-*•]\s+/, ""))}</li>);
+            return;
+        }
+
+        flushList();
+        elements.push(<p key={`p-${li}`} className="gn-narrative-p">{inlineFormat(trimmed)}</p>);
+    });
+
+    flushList();
+    return <>{elements}</>;
+}
+
+function TrendPyramid(props: { direction: "up" | "down" }) {
+    const isUp = props.direction === "up";
+    return (
+        <svg className="gn-trend-icon" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
+            <path d={isUp ? "M6 1 L11 11 L1 11 Z" : "M6 11 L1 1 L11 1 Z"} />
         </svg>
     );
 }
 
-function copyText(text: string): void {
-    if (navigator.clipboard) {
-        navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
-    } else {
-        fallbackCopy(text);
-    }
-}
-
-function fallbackCopy(text: string): void {
-    const ta = document.createElement("textarea");
-    ta.value = text;
-    ta.style.position = "fixed";
-    ta.style.opacity = "0";
-    document.body.appendChild(ta);
-    ta.select();
-    document.execCommand("copy");
-    document.body.removeChild(ta);
-}
-
-function formatTableAsCsv(columns: string[], rows: any[][]): string {
-    const header = columns.join("\t");
-    const body = rows.map(row => row.map(cell => String(cell ?? "")).join("\t")).join("\n");
-    return `${header}\n${body}`;
-}
-
-function collectHighlights(dataView: DataView | undefined): PrimitiveValue[] | null {
-    return dataView?.categorical?.values?.[0]?.highlights ?? null;
-}
-
-function getConfigIssues(settings: GenieVisualSettings): string[] {
-    const issues: string[] = [];
-    if (!settings.host.trim() && !settings.apiBaseUrl.trim()) {
-        issues.push("Add an Azure Databricks workspace URL or an Azure proxy endpoint.");
-    }
-    if (settings.apiBaseUrl.trim() && !settings.host.trim()) {
-        issues.push("Proxy mode should still include the Azure Databricks workspace URL so the visual can route requests correctly.");
-    }
-    if (!settings.apiBaseUrl.trim() && !settings.token.trim()) {
-        issues.push("Direct Genie mode needs an access token.");
-    }
-    if (!settings.apiBaseUrl.trim() && !settings.spaceId.trim()) {
-        issues.push("Direct Genie mode needs a Genie space ID.");
-    }
-    if (settings.apiBaseUrl.trim() && !settings.assistantProfile.trim() && !settings.spaceId.trim()) {
-        issues.push("Proxy mode needs an assistant profile or a fallback Genie space ID.");
-    }
-    return issues;
-}
-
-function validateAssignedFields(context: ContextSummary, genieFields: string): string[] {
-    const configured = genieFields
-        .split(/[\n,]+/)
-        .map(value => value.trim())
-        .filter(Boolean);
-    if (configured.length === 0) {
-        return [];
-    }
-
-    const configuredSet = new Set(configured.map(normalizeText));
-    const missing = context.boundFieldNames.filter(value => !configuredSet.has(normalizeText(value)));
-    if (missing.length === 0 || context.boundFieldNames.length === 0) {
-        return [];
-    }
-
-    return [`Power BI fields not found in the configured Genie field list: ${missing.slice(0, 6).join(", ")}.`];
-}
-
-function normalizeUserMode(userMode: string): UserMode {
-    const normalized = userMode.trim().toLowerCase();
-    return normalized || "manager";
-}
-
-const ROLE_SUBTITLES: Record<string, string> = {
-    executive: "Board-ready snapshot, top risks, top opportunities, and leadership summaries with Databricks Genie behind the scenes.",
-    analyst: "Guided exploration with Databricks-native SQL, table, and trace views available on demand.",
-    frontline: "Action-oriented investigations with guided filters, fast drill-ins, and practical next steps.",
-    manager: "Guided-first business exploration with Databricks Genie Chat inside Power BI."
-};
-
-function getRoleSubtitle(userMode: UserMode): string {
-    return ROLE_SUBTITLES[userMode] ?? `Databricks Genie assistant — ${userMode} view.`;
-}
-
-function buildLocalHomeModel(context: ContextSummary, userMode: UserMode): AssistantHomePayload {
-    const snapshot: AssistantHomePayload["snapshot"] = Object.entries(context.measures)
-        .slice(0, 4)
-        .map(([label, value], index) => ({
-            label,
-            value: formatNumber(value),
-            detail: index === 0 ? `Current ${userMode} snapshot` : undefined,
-            tone: (value < 0 ? "risk" : "neutral") as "risk" | "neutral"
-        }));
-    if (snapshot.length === 0) {
-        snapshot.push(
-            { label: "Scope", value: context.hasSelection ? "Filtered" : "Full dataset", detail: "Pulled from the active Power BI context", tone: "neutral" },
-            { label: "Guided filters", value: String(context.availableFilters.length), detail: "Available for region, time, and segment control", tone: "neutral" },
-            { label: "Measures", value: String(Object.keys(context.measures).length || 0), detail: "Bound to this visual", tone: "neutral" }
-        );
-    }
-
-    return {
-        snapshot,
-        risks: createRiskInsights(context),
-        opportunities: createOpportunityInsights(context),
-        changes: createChangeInsights(context),
-        suggestedActions: STATIC_ACTIONS,
-        generatedBy: "local"
-    };
-}
-
-function mergeHomePayload(localHome: AssistantHomePayload, remoteHome: AssistantHomePayload): AssistantHomePayload {
-    return {
-        snapshot: remoteHome.snapshot?.length ? remoteHome.snapshot : localHome.snapshot,
-        risks: remoteHome.risks?.length ? remoteHome.risks : localHome.risks,
-        opportunities: remoteHome.opportunities?.length ? remoteHome.opportunities : localHome.opportunities,
-        changes: remoteHome.changes?.length ? remoteHome.changes : localHome.changes,
-        suggestedActions: remoteHome.suggestedActions?.length ? remoteHome.suggestedActions : localHome.suggestedActions,
-        generatedBy: remoteHome.generatedBy ?? localHome.generatedBy,
-        assistantProfile: remoteHome.assistantProfile ?? localHome.assistantProfile
-    };
-}
-
-function buildHomeContextPayload(
-    context: ContextSummary,
-    selectedFilters: Record<string, string>,
-    guidedFilters: FilterDimension[],
-    roleMode: UserMode,
-    scope: string,
-    contextText: string
-) {
-    return {
-        hasSelection: context.hasSelection,
-        contextText,
-        safeContextText: context.safeContextText,
-        dimensions: context.dimensions,
-        measures: context.measures,
-        availableFilters: guidedFilters,
-        selectedFilters,
-        filterCount: context.filterCount,
-        boundFieldNames: context.boundFieldNames,
-        roleMode,
-        scope
-    };
-}
-
-function createRiskInsights(context: ContextSummary): string[] {
-    const measures = Object.entries(context.measures).sort((a, b) => a[1] - b[1]);
-    const insights = measures.slice(0, 3).map(([name, value]) =>
-        `${name} is currently at ${formatNumber(value)}. Validate the weakest regions and segments before taking action.`
+function inlineFormat(text: string): React.ReactNode {
+    // Process trend indicators (bold-safe), standalone signed %, and bold (**text**)
+    // Trend patterns come FIRST so **number** trend-word matches before generic bold.
+    const TREND = "increased|increases|increase|decreased|decreases|decrease|growth|declined|declines|decline|dropped|drops|drop|rises|risen|rise|rose|up|down|higher|lower|gained|gains|gain|loss|grew|fallen|fell|reduced|improved|stagnation|rebounded|rebound";
+    const POS_RE = /^(increased?|increases?|growth|rises?|risen|rose|up|higher|gained?|gains?|grew|improved|rebounded?)$/i;
+    const inlineRegex = new RegExp(
+        // G1,G2: [**]number[**] trend-word
+        `\\*{0,2}([+-]?\\d[\\d,.]*%?)\\*{0,2}\\s+(${TREND})\\b` +
+        // G3,G4: trend-word of/by [**]number[**]
+        `|(${TREND})\\s+(?:of|by)\\s+\\*{0,2}([+-]?\\d[\\d,.]*%?)\\*{0,2}` +
+        // G5: standalone signed percentage (possibly bold)
+        `|\\*{0,2}([+-]\\d[\\d,.]*%)\\*{0,2}` +
+        // G6: generic bold (fallback)
+        `|\\*\\*(.+?)\\*\\*`,
+        "gi"
     );
-    if (insights.length === 0) {
-        insights.push("Review the current region and time selection to spot the weakest operating area.");
-    }
-    if (context.hasSelection) {
-        insights.push("The active Power BI selection narrows the answer surface, so watch for local concentration effects.");
-    }
-    return insights.slice(0, 3);
-}
-
-function createOpportunityInsights(context: ContextSummary): string[] {
-    const measures = Object.entries(context.measures).sort((a, b) => b[1] - a[1]);
-    const insights = measures.slice(0, 3).map(([name, value]) =>
-        `${name} is currently leading at ${formatNumber(value)}. Use guided drill-downs to find repeatable improvement patterns.`
-    );
-    if (insights.length === 0) {
-        insights.push("Use the guided selectors to surface the strongest opportunity by region, time, or segment.");
-    }
-    return insights.slice(0, 3);
-}
-
-function createChangeInsights(context: ContextSummary): string[] {
-    const changes = [
-        context.hasSelection
-            ? "The report already has an active selection, so the assistant is grounded in the current slice."
-            : "The assistant is answering against the full visible dataset in Power BI.",
-        `There are ${context.availableFilters.length} guided filter dimensions available for fast exploration.`,
-        `The current context exposes ${Object.keys(context.measures).length} bound measure(s).`
-    ];
-    return changes;
-}
-
-function dedupeActions(actions: AssistantAction[]): AssistantAction[] {
-    const seen = new Set<string>();
-    return actions.filter(action => {
-        if (seen.has(action.id)) {
-            return false;
-        }
-        seen.add(action.id);
-        return true;
-    });
-}
-
-function pickGuidedFilters(filters: FilterDimension[]): FilterDimension[] {
-    const priority = ["region", "time", "segment"];
-    return [...filters]
-        .sort((left, right) => priority.indexOf(left.kind) - priority.indexOf(right.kind))
-        .slice(0, 3);
-}
-
-function pruneUnavailableFilters(selected: Record<string, string>, filters: FilterDimension[]): Record<string, string> {
-    const next: Record<string, string> = {};
-    const validKeys = new Set(filters.map(filter => filter.key));
-    Object.entries(selected).forEach(([key, value]) => {
-        if (validKeys.has(key)) {
-            next[key] = value;
-        }
-    });
-    return next;
-}
-
-function areFilterSelectionsEqual(left: Record<string, string>, right: Record<string, string>): boolean {
-    const leftKeys = Object.keys(left);
-    const rightKeys = Object.keys(right);
-    if (leftKeys.length !== rightKeys.length) {
-        return false;
-    }
-    return leftKeys.every(key => left[key] === right[key]);
-}
-
-function buildFullContext(
-    context: ContextSummary,
-    selectedFilters: Record<string, string>,
-    domainGuidance: string,
-    sendContextToGenie: boolean
-): string {
-    const lines: string[] = [];
-
-    if (sendContextToGenie) {
-        const selectedEntries = Object.entries(selectedFilters).filter(([, value]) => value && value !== ALL_FILTER_VALUE);
-        lines.push(context.safeContextText, "", "[Guided Filters]");
-        if (selectedEntries.length === 0) {
-            lines.push("- None applied");
-        } else {
-            selectedEntries.forEach(([key, value]) => lines.push(`- ${key}: ${value}`));
-        }
-    } else {
-        lines.push("[Power BI Context]", "- Sharing disabled in visual settings.");
-    }
-
-    if (domainGuidance.trim()) {
-        lines.push("", "[Business Guidance]", domainGuidance.trim());
-    }
-    return lines.join("\n");
-}
-
-function buildGenieRequest(
-    question: string,
-    intent: AssistantIntent,
-    context: ContextSummary,
-    selectedFilters: Record<string, string>,
-    domainGuidance: string,
-    sendContextToGenie: boolean
-): string {
-    const sections = [
-        "You are Azure Databricks Genie operating inside a Power BI custom visual.",
-        "Respect the report context, explain business meaning clearly, and keep the response decision-oriented.",
-        `Intent: ${intent}`
-    ];
-
-    if (sendContextToGenie) {
-        sections.push(`Scope: ${describeScope(selectedFilters, pickGuidedFilters(context.availableFilters))}`);
-        sections.push(context.safeContextText);
-    } else {
-        sections.push("Report context sharing is disabled for this visual. Answer only from the typed question and any business guidance.");
-    }
-
-    if (domainGuidance.trim()) {
-        sections.push(`Business guidance: ${domainGuidance.trim()}`);
-    }
-    sections.push(`Question: ${question}`);
-
-    return sections.filter(Boolean).join("\n\n");
-}
-
-function getDefaultViewMode(message: GenieMessage, canShowSql: boolean, canShowTrace: boolean): OutputMode {
-    const available = getAvailableMessageViews(message, canShowSql, canShowTrace);
-    return available[0];
-}
-
-function getAvailableMessageViews(message: GenieMessage, canShowSql: boolean, canShowTrace: boolean): OutputMode[] {
-    const views: OutputMode[] = [];
-    if (message.content) {
-        views.push("narrative");
-    }
-    if (message.queryResult?.rows?.length) {
-        views.push("chart", "table");
-    }
-    if (message.sqlQuery && canShowSql) {
-        views.push("sql");
-    }
-    if (message.trace?.length && canShowTrace) {
-        views.push("trace");
-    }
-    return views.length ? Array.from(new Set(views)) : ["narrative"];
-}
-
-function describeScope(selectedFilters: Record<string, string>, filters: FilterDimension[]): string {
-    const scoped = Object.entries(selectedFilters)
-        .filter(([, value]) => value && value !== ALL_FILTER_VALUE)
-        .map(([key, value]) => `${filters.find(filter => filter.key === key)?.displayName ?? key}: ${value}`);
-    return scoped.length ? scoped.join(" | ") : "All visible report data";
-}
-
-function mapAreaToIntent(area: GuidedArea): AssistantIntent {
-    return area;
-}
-
-function buildBasicFilter(target: FilterTarget, value: string): IFilter {
-    return {
-        $schema: BASIC_FILTER_SCHEMA,
-        target,
-        operator: "In",
-        values: [value],
-        filterType: 1
-    } as IFilter;
-}
-
-function extractChartSeries(columns: string[], rows: any[][]): ChartSeriesPoint[] {
-    if (!columns.length || !rows.length) {
-        return [];
-    }
-
-    const numericIndex = rows[0].findIndex(cell => typeof cell === "number");
-    if (numericIndex < 0) {
-        return [];
-    }
-
-    const labelIndex = numericIndex === 0 ? 1 : 0;
-    return rows.slice(0, 8).map((row, index) => ({
-        label: String(row[labelIndex] ?? `Point ${index + 1}`),
-        value: Number(row[numericIndex] ?? 0)
-    }));
-}
-
-function getChartRange(series: ChartSeriesPoint[]): ChartRange {
-    const values = series.map(point => point.value);
-    const minValue = Math.min(...values, 0);
-    const maxValue = Math.max(...values, 0);
-    const range = maxValue - minValue || 1;
-
-    return {
-        minValue,
-        maxValue,
-        range,
-        zeroRatio: (0 - minValue) / range
-    };
-}
-
-function buildBarStyle(value: number, chartRange: ChartRange): React.CSSProperties {
-    const start = ((Math.min(value, 0) - chartRange.minValue) / chartRange.range) * 100;
-    const end = ((Math.max(value, 0) - chartRange.minValue) / chartRange.range) * 100;
-    const left = Math.min(start, end);
-    const width = Math.max(Math.abs(end - start), 1.5);
-
-    return {
-        left: `${left}%`,
-        width: `${width}%`
-    };
-}
-
-function computePointY(value: number, chartRange: ChartRange): number {
-    if (chartRange.maxValue === chartRange.minValue) {
-        return 95;
-    }
-
-    return 160 - (((value - chartRange.minValue) / chartRange.range) * 130);
-}
-
-function buildLinePoints(series: ChartSeriesPoint[], chartRange: ChartRange): string {
-    const visibleSeries = series.slice(0, 8);
-    return visibleSeries.map((point, index) => {
-        const x = 20 + (index * (380 / Math.max(visibleSeries.length - 1, 1)));
-        const y = computePointY(point.value, chartRange);
-        return `${x},${y}`;
-    }).join(" ");
-}
-
-function createLocalId(prefix: string): string {
-    localIdCounter += 1;
-    return `${prefix}-${Date.now()}-${localIdCounter}`;
-}
-
-function titleCase(value: string): string {
-    return value.charAt(0).toUpperCase() + value.slice(1);
-}
-
-function normalizeText(value: string): string {
-    return value.trim().toLowerCase().replace(/[^a-z0-9]+/g, " ");
-}
-
-function formatNumber(value: number): string {
-    if (Math.abs(value) >= 1_000_000) {
-        return `${(value / 1_000_000).toFixed(2)}M`;
-    }
-    if (Math.abs(value) >= 1_000) {
-        return `${(value / 1_000).toFixed(1)}K`;
-    }
-    return value.toFixed(2);
-}
-
-interface FormatOptions {
-    locale: string;
-    decimals: number;
-    currency: string;
-}
-
-function buildFormatOptions(settings: GenieVisualSettings): FormatOptions {
-    return {
-        locale: settings.numberLocale?.trim() || "en-US",
-        decimals: settings.decimalPlaces ?? 2,
-        currency: settings.currencySymbol?.trim() || ""
-    };
-}
-
-function isNumericString(value: any): boolean {
-    if (typeof value !== "string") return false;
-    const trimmed = value.trim();
-    if (trimmed === "") return false;
-    return !isNaN(Number(trimmed)) && isFinite(Number(trimmed));
-}
-
-function formatTableNumber(value: number, fmt: FormatOptions): string {
-    const formatted = value.toLocaleString(fmt.locale, {
-        minimumFractionDigits: Number.isInteger(value) ? 0 : Math.min(fmt.decimals, 2),
-        maximumFractionDigits: fmt.decimals
-    });
-    return fmt.currency ? `${fmt.currency}${formatted}` : formatted;
-}
-
-function formatCell(value: any, fmt?: FormatOptions): string {
-    if (value === null || value === undefined) return "-";
-    if (typeof value === "number") {
-        return fmt ? formatTableNumber(value, fmt) : formatNumber(value);
-    }
-    if (fmt && isNumericString(value)) {
-        return formatTableNumber(parseFloat(value), fmt);
-    }
-    return String(value);
-}
-
-function detectNumericColumns(columns: string[], rows: any[][]): Set<number> {
-    const result = new Set<number>();
-    const sample = rows.slice(0, 10);
-    columns.forEach((_, ci) => {
-        const values = sample.map(r => r[ci]).filter(v => v !== null && v !== undefined && v !== "");
-        if (values.length > 0 && values.every(v => typeof v === "number" || isNumericString(v))) {
-            result.add(ci);
-        }
-    });
-    return result;
-}
-
-const SQL_KEYWORDS = /\b(SELECT|FROM|WHERE|JOIN|INNER|LEFT|RIGHT|FULL|OUTER|CROSS|GROUP\s+BY|ORDER\s+BY|HAVING|LIMIT|OFFSET|AS|ON|AND|OR|IN|NOT|NULL|IS|DISTINCT|UNION|ALL|EXISTS|BETWEEN|LIKE|INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|INTO|VALUES|SET|CASE|WHEN|THEN|ELSE|END|WITH|OVER|PARTITION\s+BY|ROWS|RANGE|INTERVAL|DESC|ASC)\b/gi;
-const SQL_FUNCTIONS = /\b(COUNT|SUM|AVG|MIN|MAX|COALESCE|CAST|CONVERT|DATE_TRUNC|DATE_FORMAT|YEAR|MONTH|DAY|NOW|CURRENT_DATE|CURRENT_TIMESTAMP|IFNULL|NVL|ROUND|ABS|LENGTH|TRIM|UPPER|LOWER|CONCAT|SUBSTRING|LAG|LEAD|ROW_NUMBER|RANK|DENSE_RANK|FIRST_VALUE|LAST_VALUE)\b/gi;
-const SQL_STRINGS = /'[^']*'/g;
-const SQL_NUMBERS = /\b(\d+\.?\d*)\b/g;
-const SQL_COMMENTS = /--[^\n]*/g;
-
-function highlightSql(sql: string): string {
-    const escaped = sql.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-    return escaped
-        .replace(SQL_COMMENTS, '<span class="gn-sql-comment">$&</span>')
-        .replace(SQL_STRINGS, '<span class="gn-sql-string">$&</span>')
-        .replace(SQL_FUNCTIONS, '<span class="gn-sql-fn">$&</span>')
-        .replace(SQL_KEYWORDS, '<span class="gn-sql-kw">$&</span>');
-}
-
-const TREND_PATTERN = /([+-]?\d+[\d,.]*%?\s*)(increase|decrease|growth|decline|drop|rise|up|down|higher|lower|gain|loss|grew|fell|reduced|improved)|(increase|decrease|growth|decline|drop|rise|up|down|higher|lower|gain|loss|grew|fell|reduced|improved)\s+(?:of|by)\s+([+-]?\d+[\d,.]*%?)/gi;
-
-function renderNarrative(text: string): React.ReactNode {
     const parts: React.ReactNode[] = [];
     let lastIndex = 0;
-    const regex = new RegExp(TREND_PATTERN.source, "gi");
     let match: RegExpExecArray | null;
 
-    while ((match = regex.exec(text)) !== null) {
+    while ((match = inlineRegex.exec(text)) !== null) {
         if (match.index > lastIndex) {
             parts.push(text.slice(lastIndex, match.index));
         }
-        const word = (match[2] || match[3] || "").toLowerCase();
-        const isPositive = /increase|growth|rise|up|higher|gain|grew|improved/.test(word);
-        const isNegative = /decrease|decline|drop|down|lower|loss|fell|reduced/.test(word);
-        const cls = isPositive ? "gn-trend-up" : isNegative ? "gn-trend-down" : "";
-        const arrow = isPositive ? "▲ " : isNegative ? "▼ " : "";
-        parts.push(
-            <span key={match.index} className={cls}>{arrow}{match[0]}</span>
-        );
+
+        if (match[2] !== undefined) {
+            // number + trend word (e.g. **-5.35%** drop)
+            const dir = POS_RE.test(match[2]) ? "up" : "down";
+            const cls = `gn-trend-pill gn-trend-${dir}`;
+            parts.push(<span key={match.index} className={cls}><TrendPyramid direction={dir} />{match[1]} {match[2]}</span>);
+        } else if (match[4] !== undefined) {
+            // trend word of/by number (e.g. increased by **7,916.78**)
+            const dir = POS_RE.test(match[3]) ? "up" : "down";
+            const cls = `gn-trend-pill gn-trend-${dir}`;
+            const display = match[0].replace(/\*\*/g, "");
+            parts.push(<span key={match.index} className={cls}><TrendPyramid direction={dir} />{display}</span>);
+        } else if (match[5] !== undefined) {
+            // standalone signed percentage (+33.42% or -0.22%)
+            const dir = match[5].startsWith("+") ? "up" : "down";
+            const cls = `gn-trend-pill gn-trend-${dir}`;
+            parts.push(<span key={match.index} className={cls}><TrendPyramid direction={dir} />{match[5]}</span>);
+        } else if (match[6] !== undefined) {
+            // generic bold
+            parts.push(<strong key={match.index}>{match[6]}</strong>);
+        }
+
         lastIndex = match.index + match[0].length;
     }
 

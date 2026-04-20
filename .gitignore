@@ -31,3 +31,34 @@ session-progress.log
 files.zip
 docs/archive/
 docs/reviews/
+
+# Test / coverage
+coverage/
+.nyc_output/
+*.lcov
+
+# TypeScript
+*.tsbuildinfo
+
+# Python tool caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.ipynb_checkpoints/
+
+# Package manager debug logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Windows OS
+Thumbs.db
+desktop.ini
+
+# Editor temp
+*.swp
+*.bak
+*.tmp

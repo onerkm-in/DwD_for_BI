@@ -2,11 +2,11 @@
   "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.7.0/schema.json",
   "name": "bcf4573d63a59bf3e4d7",
   "position": {
-    "x": 9.27536231884058,
-    "y": 0,
+    "x": 8.6565692145121513,
+    "y": 60.595984501585065,
     "z": 0,
-    "height": 720.38647342995171,
-    "width": 1270.7246376811595,
+    "height": 646.35716801690739,
+    "width": 878.64177527298341,
     "tabOrder": 0
   },
   "visual": {
@@ -86,7 +86,7 @@
             "token": {
               "expr": {
                 "Literal": {
-                  "Value": "'YOUR_DATABRICKS_TOKEN'"
+                  "Value": "''"
                 }
               }
             },
@@ -163,7 +163,35 @@
             "domainGuidance": {
               "expr": {
                 "Literal": {
-                  "Value": "'General Instructions - Superstore Dataset Analysis Prompt\nDataset Overview\nSuperstore Sales Analysis - Contains order transactions with customer, product, shipping, and financial metrics across United States regions.\nData Structure\nDimensions (Categorical):\nDates: Order Date, Ship Date\nCustomer: Customer Name, Segment (Consumer, Corporate, Home Office)\nGeography: Country (United States), Region (Central, East, South, West), State, City, Postal Code\nProduct: Category (Furniture, Office Supplies, Technology), Sub-Category (17 types), Product Name\nShipping: Ship Mode (First Class, Second Class, Standard Class, Same Day)\nOperations: Person (sales rep), Returned (Yes/null)\nMeasures (Numeric):\nSales, Profit, Quantity, Discount\nData Formatting Standards\nNumeric Values (Sales, Profit, Quantity, Discount)\n2 decimal points with comma separators\n≤1,000: #,###.## (e.g., 567.89, 1,000.00)\n>1,000: ##.##M (e.g., 10,000.01 → 10.00M)\n>1MM: ##.##MM (e.g., 2,297,200.86 → 2.30MM)\n>1B: ##.##B (e.g., 1,500,000,000 → 1.50B)\nPercentages\nFormat: ##.##% (e.g., 0.6766 → 67.66%, -0.1234 → -12.34%, 0.0 → 0.00%)\nDates\nFormat: MMM-DD-YYYY (e.g., 2023-04-19 → Apr-19-2023)\nQuery Guidelines\nAlways aggregate measures using MEASURE() function with GROUP BY ALL\nFilter nulls in Returned field when analyzing returns (only \"Yes\" indicates returned)\nUse exact categorical values: Consumer/Corporate/Home Office, Central/East/South/West, Furniture/Office Supplies/Technology\nFor time-based analysis, use date_trunc() for monthly/yearly aggregations\nApply formatting standards to all numeric outputs in final results'"
+                  "Value": "'# General Instructions — Superstore Dataset Analysis\n\n## Dataset Overview\n\nThis Genie Space is built on the Superstore Sales dataset, containing order-level transactions with customer, product, shipping, and financial metrics across the United States.\n\n---\n\n## Dimensions\n\n| Dimension | Values |\n|---|---|\n| **Dates** | Order Date, Ship Date |\n| **Customer** | Customer Name, Segment (Consumer, Corporate, Home Office) |\n| **Geography** | Country (United States), Region (Central, East, South, West), State, City, Postal Code |\n| **Product** | Category (Furniture, Office Supplies, Technology), Sub-Category (17 types), Product Name |\n| **Shipping** | Ship Mode (First Class, Second Class, Standard Class, Same Day) |\n| **Operations** | Person (sales rep), Returned (Yes/null) |\n\n---\n\n## Measures\n\n- Sales\n- Profit\n- Quantity\n- Discount\n\n---\n\n## Query Rules\n\n- Always aggregate measures using `MEASURE()` with `GROUP BY ALL`\n- Filter nulls in the `Returned` field when analyzing returns — only `\"Yes\"` counts as returned\n- Use exact categorical values as listed above\n- Use `date_trunc()` for monthly and yearly aggregations\n\n---\n\n## Formatting Standards\n\nApply to **ALL** numeric outputs in final results.\n\n| Range | Format | Example |\n|---|---|---|\n| < 1,000 | #,###.## | 567.89 |\n| >= 1,000 && < 1MM | ##.##M | 10,000.01 → 10.00M |\n| >= 1MM && < 1B | ##.##MM | 2,297,200.86 → 2.30MM |\n| >= 1B | ##.##B | 1,500,000,000 → 1.50B |\n| Percentages | ##.##% | 0.6766 → 67.66% |\n| Dates | MMM-DD-YYYY | Apr-19-2026 |'"
+                }
+              }
+            },
+            "allowReportActions": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "showGuidedFilters": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "insightsPrompt": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Show the sales by the number 1 and number 2 Sales Person, Also, show one visual with year by year - month on month sales for both number 1 and number 2.'"
+                }
+              }
+            },
+            "warehouseId": {
+              "expr": {
+                "Literal": {
+                  "Value": "'6510da50329f1e85'"
                 }
               }
             }

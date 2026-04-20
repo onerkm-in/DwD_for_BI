@@ -18,6 +18,8 @@ export type AssistantIntent =
     | "summary";
 export type OutputMode = "narrative" | "chart" | "table" | "sql" | "trace";
 
+export type ConnectionMode = "auto" | "proxy" | "direct";
+
 export interface GenieConfig {
     host: string;
     apiBaseUrl?: string;
@@ -25,6 +27,20 @@ export interface GenieConfig {
     token: string;
     spaceId?: string;
     userMode?: UserMode;
+    /** How the visual should reach Databricks. Defaults to "auto". */
+    connectionMode?: ConnectionMode;
+    /**
+     * Optional SQL warehouse ID. When provided in direct mode the visual will
+     * auto-start a stopped/terminated warehouse before sending questions, so
+     * users aren't stuck waiting on "Statement is waiting for compute".
+     */
+    warehouseId?: string;
+    /**
+     * Optional shared secret sent to the proxy as X-Genie-Key. When the proxy
+     * is configured to require it, missing/wrong values are rejected with 401.
+     * Ignored in direct mode.
+     */
+    proxyKey?: string;
 }
 
 export interface AssistantAction {
@@ -105,6 +121,15 @@ export class GenieClient {
     private token: string;
     private spaceId: string;
     private userMode: UserMode;
+    private connectionMode: ConnectionMode;
+    private warehouseId: string;
+    private proxyKey: string;
+    /** In-flight XHRs so we can abort on client replacement / unmount. */
+    private inflight: Set<XMLHttpRequest> = new Set();
+    /** When true, further requests reject immediately and polling exits. */
+    private cancelled: boolean = false;
+    /** Memoised warehouse-state check so direct mode doesn't probe every call. */
+    private warehouseKnownRunning: boolean = false;
 
     constructor(config: GenieConfig) {
         this.host = config.host.replace(/\/$/, "");
@@ -113,9 +138,29 @@ export class GenieClient {
         this.token = config.token;
         this.spaceId = (config.spaceId ?? "").trim();
         this.userMode = config.userMode ?? "manager";
+        this.connectionMode = config.connectionMode ?? "auto";
+        this.warehouseId = (config.warehouseId ?? "").trim();
+        this.proxyKey = (config.proxyKey ?? "").trim();
+    }
+
+    /**
+     * Abort all in-flight requests and mark the client as cancelled.
+     * Safe to call multiple times. After cancel(), the client should be
+     * discarded — construct a new GenieClient for future requests.
+     */
+    cancel(): void {
+        this.cancelled = true;
+        for (const xhr of this.inflight) {
+            try { xhr.abort(); } catch { /* ignore */ }
+        }
+        this.inflight.clear();
     }
 
     private isProxyMode(): boolean {
+        // Explicit mode wins over inference.
+        if (this.connectionMode === "proxy") return true;
+        if (this.connectionMode === "direct") return false;
+        // Auto: proxy whenever the user has supplied an API Base URL.
         return this.apiBaseUrl.length > 0;
     }
 
@@ -130,18 +175,36 @@ export class GenieClient {
 
     private request(method: "GET" | "POST", url: string, body?: object): Promise<any> {
         return new Promise((resolve, reject) => {
-            const xhr = new XMLHttpRequest();
-            xhr.open(method, url, true);
-            if (this.apiBaseUrl && this.host) {
-                xhr.setRequestHeader("X-Genie-Target-Host", this.host);
+            if (this.cancelled) {
+                reject(new Error("GenieClient is cancelled"));
+                return;
             }
-            if (this.token.trim()) {
+            const xhr = new XMLHttpRequest();
+            this.inflight.add(xhr);
+            const cleanup = () => this.inflight.delete(xhr);
+            xhr.open(method, url, true);
+            const proxyMode = this.isProxyMode();
+            if (proxyMode) {
+                // Proxy routes authenticate via config.json / managed identity;
+                // send only the routing headers the proxy actually consumes.
+                if (this.host) {
+                    xhr.setRequestHeader("X-Genie-Target-Host", this.host);
+                }
+                if (this.proxyKey) {
+                    xhr.setRequestHeader("X-Genie-Key", this.proxyKey);
+                }
+                // Deliberately NOT forwarding the user's PAT to the proxy — that
+                // would give the proxy a token it doesn't need and leak the
+                // token via CORS/logs in non-local deployments.
+            } else if (this.token.trim()) {
+                // Direct mode: the PAT authenticates the call to Databricks.
                 xhr.setRequestHeader("Authorization", `Bearer ${this.token}`);
             }
             xhr.setRequestHeader("Content-Type", "application/json");
             xhr.timeout = 30000;
 
             xhr.onload = () => {
+                cleanup();
                 if (xhr.status >= 200 && xhr.status < 300) {
                     try {
                         resolve(JSON.parse(xhr.responseText));
@@ -157,6 +220,7 @@ export class GenieClient {
             };
 
             xhr.onerror = () => {
+                cleanup();
                 reject(new Error(
                     "Power BI Desktop blocked the browser request before Databricks returned an HTTP response. " +
                     "This is usually a custom-visual WebAccess, TLS, proxy, or CORS/preflight restriction rather than a bad assistant profile. " +
@@ -165,7 +229,13 @@ export class GenieClient {
             };
 
             xhr.ontimeout = () => {
+                cleanup();
                 reject(new Error("Request timed out after 30 seconds. Check your network and Databricks host URL."));
+            };
+
+            xhr.onabort = () => {
+                cleanup();
+                reject(new Error("Request aborted"));
             };
 
             xhr.send(body ? JSON.stringify(body) : null);
@@ -221,6 +291,9 @@ export class GenieClient {
             return this.parseConversationResult(data);
         }
 
+        if (this.warehouseId && !this.warehouseKnownRunning) {
+            await this.ensureDirectWarehouseRunning();
+        }
         const data = await this.request("POST", `${this.genieBaseUrl()}/start-conversation`, { content });
         return this.parseConversationResult(data);
     }
@@ -241,6 +314,9 @@ export class GenieClient {
             return this.parseConversationResult({ ...data, conversation_id: conversationId });
         }
 
+        if (this.warehouseId && !this.warehouseKnownRunning) {
+            await this.ensureDirectWarehouseRunning();
+        }
         const data = await this.request(
             "POST",
             `${this.genieBaseUrl()}/conversations/${conversationId}/messages`,
@@ -249,14 +325,67 @@ export class GenieClient {
         return this.parseConversationResult({ ...data, conversation_id: conversationId });
     }
 
+    /**
+     * Direct-mode parity with the proxy's ensureWarehouseRunning: when a
+     * warehouseId is configured, check its state and issue a best-effort
+     * start if it's STOPPED/TERMINATED. Polling is capped short because the
+     * visual's XHR timeout is 30s — Databricks itself will still queue the
+     * statement, we just want to nudge a cold warehouse awake and surface
+     * a clear error if the caller lacks permission.
+     *
+     * No-op when no warehouseId is configured; the statement will then wait
+     * on Databricks' own auto-start (which can be slow or disabled).
+     */
+    private async ensureDirectWarehouseRunning(): Promise<void> {
+        if (!this.warehouseId || this.warehouseKnownRunning) return;
+        try {
+            const info = await this.request(
+                "GET",
+                `${this.host}/api/2.0/sql/warehouses/${encodeURIComponent(this.warehouseId)}`
+            );
+            const state = String(info?.state ?? "").toUpperCase();
+            if (state === "RUNNING") {
+                this.warehouseKnownRunning = true;
+                return;
+            }
+            if (state === "STOPPED" || state === "TERMINATED") {
+                // Fire-and-forget start; Databricks queues and returns quickly.
+                await this.request(
+                    "POST",
+                    `${this.host}/api/2.0/sql/warehouses/${encodeURIComponent(this.warehouseId)}/start`,
+                    {}
+                );
+                // Don't set warehouseKnownRunning — let the next call reconfirm.
+            }
+            // Other states (STARTING, etc.) are left to Databricks.
+        } catch {
+            // Non-fatal: if probing/starting the warehouse fails we still
+            // attempt the Genie call and surface Databricks' own error.
+        }
+    }
+
     async waitForMessageWithProgress(
         conversationId: string,
         messageId: string,
         onProgress?: (status: string, raw: any) => void
     ): Promise<GenieMessage> {
-        const maxAttempts = 40;
+        const maxAttempts = 200;
+        let consecutiveErrors = 0;
+        let lastError: Error | null = null;
+        // Adaptive backoff: fast polls while the response is likely near
+        // completion, then ramp to the original 1500 ms steady state. This
+        // shaves several seconds off short-answer responses without adding
+        // load for long-running queries.
+        const pollDelayMs = (attempt: number): number => {
+            if (attempt < 3) return 400;
+            if (attempt < 8) return 800;
+            return 1500;
+        };
         for (let i = 0; i < maxAttempts; i++) {
-            await sleep(1500);
+            if (this.cancelled) {
+                throw new Error("Polling cancelled");
+            }
+            await sleep(pollDelayMs(i));
             try {
                 const pollUrl = this.isProxyMode()
                     ? `${this.assistantBaseUrl()}/conversations/${conversationId}/messages/${messageId}` +
@@ -264,17 +393,35 @@ export class GenieClient {
                     : `${this.genieBaseUrl()}/conversations/${conversationId}/messages/${messageId}`;
                 const data = await this.request("GET", pollUrl);
 
+                consecutiveErrors = 0;
+                lastError = null;
                 const status: string = (data.status ?? "").toUpperCase();
                 onProgress?.(status, data);
                 if (status === "COMPLETED" || status === "FAILED" || status === "CANCELLED") {
                     return this.parseMessage(data);
                 }
-            } catch {
-                // Ignore transient polling failures and continue waiting.
+            } catch (err: any) {
+                lastError = err instanceof Error ? err : new Error(String(err));
+                consecutiveErrors += 1;
+                // Surface persistent errors (not transient). Abort immediately
+                // on cancel. Bail after 3 consecutive failures so the user
+                // sees the real error rather than waiting 5 minutes.
+                if (lastError.message?.includes("cancelled") || lastError.message?.includes("aborted")) {
+                    throw lastError;
+                }
+                if (consecutiveErrors >= 3) {
+                    throw new Error(`Genie polling failed after ${consecutiveErrors} attempts: ${lastError.message}`);
+                }
+                // Emit a progress event so the UI can surface transient retry state.
+                onProgress?.("RETRYING", { error: lastError.message, attempt: consecutiveErrors });
             }
         }
 
-        throw new Error("Genie response timed out after 60 seconds.");
+        throw new Error(
+            lastError
+                ? `Genie response timed out after 5 minutes. Last error: ${lastError.message}`
+                : "Genie response timed out after 5 minutes."
+        );
     }
 
     async submitFeedback(payload: GenieFeedbackPayload): Promise<boolean> {

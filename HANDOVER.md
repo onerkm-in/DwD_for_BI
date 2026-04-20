@@ -1,8 +1,8 @@
 # Handover Document - Databricks Genie AI Assistant for Power BI
 
-> Version: 2026-03-24
+> Version: 2026-04-20
 > Project root: `D:\Working_Folder\Projects\Databricks_Explore`
-> Status: Historical handover. For the current MVP workflow, use `README.md`, `docs/README.md`, and `docs/reviews/VERIFICATION_REPORT.md`.
+> Status: Active development. For the current MVP workflow, use `README.md`, `docs/README.md`, and `docs/reviews/VERIFICATION_REPORT.md`.
 
 References later in this document to a `Connection` tab, `Test Connection`, or `Ask selection` describe the earlier March 2026 UI and are preserved for history, not as the current operator workflow.
 
@@ -93,25 +93,17 @@ Notes:
 
 ### UI structure
 
-The React UI has only two tabs:
-- `Connection`
-  - connection status
-  - setup instructions
-  - optional domain guidance
-  - current Power BI context preview
-  - field validation status
-- `End User Interface`
-  - quick prompts
-  - session summary
-  - validation warning if needed
-  - chat thread
-  - input box
-  - `Ask selection`
-  - `Send`
-  - collapsed session trace
-  - collapsed generated SQL
-  - thumbs up / thumbs down feedback
-  - comment capture when thumbs down is chosen
+The React UI has a two-tab header (✨ AI Insights | 💬 Chat) with AI Insights as the default landing tab:
+- **AI Insights tab**: auto-fires a descriptive analytics prompt on visual load using bound fields; shows loading spinner with stepped progress; caches result; offers Regenerate and Follow-up buttons
+- **Chat tab**: scrollable message thread with suggestions and filters inside the scroll area
+- Message bubbles with view toggles (Narrative / Table / Chart / SQL / Trace)
+- Animated loading spinner with live processing steps during Genie polling
+- Guided action pills for follow-up questions
+- 👍/👎 feedback buttons with proxy-side persistence
+- Context-aware copy button (copies SQL on SQL tab, CSV on table tab, narrative otherwise)
+- Compose bar with textarea (compact, hint text as tooltip)
+- Gear icon (always visible) next to Connected badge → opens dev tools modal overlay
+- Dev tools modal with Diagnostics and Session Log tabs (accessible to all users for error reporting)
 
 ### Main files
 
@@ -143,14 +135,21 @@ The React UI has only two tabs:
 The visual exposes a real `Genie Settings` card in the Power BI format pane.
 
 Current settings:
-- `Step 1 - Databricks Workspace URL`
-- `Optional - API Base URL Override`
-- `Step 2 - Access Token`
-- `Step 3 - Genie Space ID`
-- `Validation - Genie View Fields`
-- `Appearance - Dark Mode`
-- `Validation - Show Generated SQL`
-- `Developer Mode - Show Setup And Reasoning Tools`
+- `Databricks Workspace URL` (required)
+- `API Base URL (Optional)` — proxy/gateway override
+- `Assistant Profile (Optional)` — proxy routing profile
+- `Access Token (Optional)` — direct mode PAT
+- `Genie Space ID (Optional)` — direct mode space ID
+- `Genie View Fields (Optional)` — field validation list
+- `Domain-Specific Genie Instructions` — business rules with every question
+- `Send Report Context` — toggle context sharing with Genie
+- `Dark Mode` — light/dark theme
+- `Show Generated SQL` — display SQL in responses
+- `Show Trace Controls` — routing/orchestration traces
+- `Show Guided Filters` — filter selectors in chat area
+- `Apply Report Filters` — let selectors apply PBI filters
+- `Developer Mode` — diagnostics panel visibility
+- `AI Insights Prompt (Optional)` — custom prompt for AI Insights tab (auto-generates from bound fields if blank)
 
 Important note:
 - `Developer Mode` is still present as a toggle, but the UI remains intentionally simple.
@@ -189,24 +188,32 @@ The user wanted smarter star-schema-aware similarity matching. That is still a f
 
 ## 7. What Is Working
 
-- Power BI visual builds successfully (zero TypeScript errors)
+- Power BI visual builds successfully (zero TypeScript errors, 82,239 bytes)
 - React UI renders inside the custom visual
 - Format pane settings are exposed properly via FormattingSettingsModel
 - Databricks direct-mode request flow uses XMLHttpRequest (not fetch) for PBI Desktop compatibility
-- Optional proxy-mode request flow works through `API Base URL Override`
-- Conversation start/send/poll flow is implemented
+- Proxy-mode request flow works through `API Base URL Override` with `proxy/server.js`
+- Proxy enriches query results inline (fetches `/query-result` endpoint, injects columns + data_table)
+- Conversation start/send/poll flow is implemented with 5-minute timeout
 - Context building from Power BI DataView is implemented
 - Field validation warning is implemented
-- Test Connection button validates Databricks reachability from inside PBI Desktop
-- Ask Selection directly sends the question (previously only pre-filled the text box)
-- Live Genie progress states are surfaced during polling
-- Session trace is captured per answer
-- Generated SQL can be shown per answer
-- Thumbs up / thumbs down feedback is implemented
-- Thumbs down can require comment and is persisted through proxy mode
+- Animated loading spinner with accumulated Genie processing steps (ASKING_AI → EXECUTING_QUERY → etc.)
+- Narrative rendering with markdown support (bold, bullet lists, paragraphs)
+- Trend detection with ▲/▼ indicators in narrative text
+- Table view with numeric detection and right-alignment (handles string-typed numbers)
+- Chart view (bar/line/donut/area/clustered-bar) with automatic chart type detection
+- SQL view with syntax highlighting (keywords, functions, strings, comments)
+- Trace view for routing/orchestration diagnostics
+- Toggle buttons visible on ALL views (narrative, table, chart, SQL, trace)
+- Context-aware copy: copies SQL on SQL tab, CSV on table tab, narrative on narrative tab
+- 👍/👎 feedback buttons with proxy-side JSONL persistence
+- AI Insights tab: auto-fires descriptive analytics on load, cached in state, regenerate button
+- Dev tools modal accessible via always-visible gear icon (not gated by devMode)
+- Session trace captured per answer
+- Dark theme support throughout (including spinner, step elements, modal, insights pane)
 - Packaged `.pbiviz` is generated successfully
 
-Latest packaged file:
+Latest packaged file (82,239 bytes):
 
 `D:\Working_Folder\Projects\Databricks_Explore\genieChatVisual\dist\genieChatVisual87799D3556EA4890BCBE3FF9F9A095F5.1.0.0.0.pbiviz`
 
@@ -517,17 +524,24 @@ The visual still needs more refinement to feel truly polished in tight Power BI 
 
 If work continues, this is the suggested priority order:
 
-1. Harden proxy architecture for real environments
-   - hosted deployment
-   - auth between visual and proxy
-   - durable feedback storage
-2. Unify Power BI embedded identity with Genie access policy
-3. Improve security model for RLS and persona enforcement
-4. Improve compact tile UX
-   - better behavior in short visual containers
-5. Add keyboard navigation and accessibility improvements
-6. Improve field matching
-   - synonyms
+1. Demo polish
+   - test with diverse Genie queries to verify chart/table/narrative rendering
+   - fine-tune trend regex for Genie's actual phrasing patterns
+   - elapsed time display during loading
+2. Service Principal OAuth
+   - replace PAT with auto-rotating client_credentials tokens in proxy's `resolveToken()`
+   - zero visual-side changes needed
+3. Proxy deployment
+   - move from localhost to Azure App Service / Container App behind HTTPS
+   - add CORS origin restriction
+4. Azure AD SSO + OBO
+   - per-user Databricks identity via on-behalf-of token exchange
+   - enables true Unity Catalog RLS/OLS enforcement
+5. Multi-space routing
+   - proxy selects Genie space based on user role or report context
+   - `roleRouting` config in proxy
+6. Add keyboard navigation and accessibility improvements
+7. Power BI certified visual submission to AppSource
    - fuzzy matching
    - optional schema lookup
 7. Add richer answer rendering

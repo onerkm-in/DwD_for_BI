@@ -1,5 +1,26 @@
 # Genie for Power BI — Report Author Guide
 
+> Last updated: 2026-04-20
+
+## What's New (April 2026)
+
+- **AI Insights tab** — auto-generates descriptive analytics on visual load using bound fields (default landing tab)
+- **Custom AI Insights prompt** — optional format-pane setting to override auto-generated analytics
+- **Two-tab layout** — ✨ AI Insights (default) | 💬 Chat. Agent tab removed
+- **Gear icon** — always visible next to Connected badge; opens dev tools modal with Diagnostics + Session Log
+- **Scrollable chat** — suggestions and filters now scroll with messages; only the compose bar stays fixed
+- **Compact compose bar** — hint text moved to tooltip; reduced padding
+- **Merged status indicator** — status text merged into message card spinner for cleaner UX
+- **Query result rendering** — Genie answers include tables, charts, and SQL alongside narrative text
+- **View toggles on all tabs** — switch between Narrative, Table, Chart, SQL, and Trace on any response
+- **Chart types** — bar, line, area, donut, and clustered bar with automatic type detection
+- **Animated loading** — spinner with live processing steps (Asking AI → Executing query → Done)
+- **Markdown narrative** — bold text, bullet lists, and trend indicators (▲/▼) rendered properly
+- **Context-aware copy** — copies SQL on SQL tab, CSV on table tab, narrative text otherwise
+- **Custom chart tooltip** — compact HTML tooltip replacing native browser tooltip
+- **X-axis label rotation** — -35° rotation for readability on dense charts
+- **Proxy query enrichment** — proxy automatically fetches and inlines query result data
+
 ## Quick Start
 
 1. Add the **Genie for Power BI** visual to your report canvas
@@ -219,41 +240,129 @@ The visual **always** redacts detected email addresses and phone numbers from co
 
 ---
 
+## AI Insights Tab
+
+The **AI Insights** tab is the default landing tab. It automatically generates descriptive analytics when the visual loads:
+
+### How it works
+
+1. On load, the visual builds a prompt from bound dimensions and measures
+2. It sends the prompt to Genie via `startConversation`
+3. A stepped loading spinner shows progress (Building analysis prompt → Connecting to Genie → live status)
+4. The result is cached — switching tabs or resizing won't re-fire the query
+
+### Customizing the prompt
+
+Set **AI Insights Prompt** in the format pane to override the auto-generated prompt. Leave it blank to use the default template, which analyses:
+
+- KEY KPIs with trend direction
+- Distribution across dimensions
+- Standout findings
+- Top and bottom performers
+- Correlations between metrics
+
+### Actions
+
+- **Regenerate** — re-fires the insights query (e.g. after changing filters)
+- **Ask a follow-up** — switches to the Chat tab for deeper exploration
+
+---
+
 ## Connection Modes
 
-| Mode | When to use | Setup |
+The visual can reach Databricks Genie in two different ways. The **Connection Mode** dropdown at the top of *Genie Settings* controls which path the visual uses.
+
+### Side-by-side comparison
+
+| Aspect | Proxy mode | Direct mode |
 |---|---|---|
-| **Proxy mode** | Recommended for teams. Tokens stay server-side | Set **API Base URL** to your proxy (e.g. `http://localhost:8787`). Optionally set **Assistant Profile** if the proxy has multiple named profiles |
-| **Direct mode** | Quick testing with a single Genie space | Set **Workspace URL**, **Access Token** (PAT), and **Genie Space ID** directly |
+| **How it works** | Visual → your `localhost` (or company) proxy → Databricks Genie | Visual → Databricks Genie directly from the browser |
+| **Token location** | Stays on the proxy (`config.json`), never enters the report file | Pasted into the report as **Access Token**; saved inside the `.pbip`/`.pbix` |
+| **Who can use the report** | Anyone with access to the proxy endpoint | Anyone who opens the report file (the embedded token authenticates as you) |
+| **Revocation** | Rotate the proxy's PAT / rotate the managed identity | Revoke the PAT in Databricks — affects every report that embeds it |
+| **Multi-workspace / multi-space routing** | Yes — named profiles in `config.json` | No — one Space ID per report |
+| **Audit attribution** | All calls attributed to the proxy's identity | All calls attributed to the token owner |
+| **CORS requirement** | None (proxy sits on localhost) | Databricks must allow `https://app.powerbi.com` (and Desktop sandbox) in its CORS config |
+| **Setup effort** | ~2 min (install once) + one-time `config.json` edit | ~30 s: paste three values into the visual |
+| **Best suited for** | Teams, shared reports, production | Solo exploration, trial/demo, quick validation |
 
-> **Tip:** If the proxy only has a `"default"` profile, leave **Assistant Profile** blank — the proxy uses it automatically. You only need to set a profile name when the proxy serves multiple workspaces or Genie spaces (e.g. `"sales"`, `"hr"`, `"finance"`).
+### The three Connection Mode values
 
-### Proxy authentication
+- **Auto (recommended)** — The visual picks for you: if **API Base URL** is filled in, it uses proxy mode, otherwise direct. This is the default and preserves backward compatibility with older setups.
+- **Proxy** — Force proxy mode. The visual only calls the URL in **API Base URL**; it will surface a clear error if that field is blank.
+- **Direct** — Force direct mode. The visual ignores **API Base URL** entirely and calls Databricks directly using **Access Token** + **Genie Space ID**.
 
-The proxy supports two authentication modes:
+> **Why force a mode instead of leaving Auto?** Two cases:
+> - You've filled in both the proxy URL and a PAT (e.g. testing), and you want to toggle which is active without clearing fields.
+> - You're diagnosing a connection problem and need to confirm that a specific path really is being taken.
+
+### Choosing a mode — decision flow
+
+1. **Is the report for just you, on your own machine, for learning or a demo?** → Direct mode is fine. Paste Workspace URL, PAT, Space ID.
+2. **Will other people open the report?** → Proxy mode. The PAT must not ship in the file.
+3. **Do you need different Genie spaces per report page, or per user role?** → Proxy mode with named profiles (see below).
+4. **Is your Databricks tenant behind a corporate network that blocks outbound browser traffic from Power BI?** → Proxy mode. The proxy can run on an allowed host.
+5. **Does Databricks block CORS for `app.powerbi.com` in your tenant?** → Direct mode will fail with *"Power BI blocked the browser request"*. Switch to Proxy mode.
+
+### Field reference by mode
+
+| Field | Proxy mode | Direct mode | Notes |
+|---|---|---|---|
+| Connection Mode | *Auto* or *Proxy* | *Auto* or *Direct* | Explicit modes give clearer error messages in the banner |
+| Databricks Workspace URL | **Required** | **Required** | Used for routing (proxy) or as the direct endpoint |
+| API Base URL | **Required** | Leave blank | e.g. `http://localhost:8787` |
+| Assistant Profile | Optional | Ignored | Only needed when the proxy has multiple named profiles |
+| Access Token (PAT) | Ignored (proxy owns auth) | **Required** | Direct mode only. **Stored in the .pbix — treat the file as sensitive** |
+| Genie Space ID | Optional (profile provides one) | **Required** | Direct mode's only routing target |
+| SQL Warehouse ID | Ignored | Optional | Direct-mode only. When set, the visual auto-starts a stopped warehouse before asking Genie |
+| Proxy Shared Key | Optional | Ignored | Sent as `X-Genie-Key` header. Required when the deployed proxy sets `sharedKey` in `config.json` |
+
+### Security notes
+
+- **Direct mode stores the PAT inside the `.pbix`.** Anyone with read access to the report inherits the token's permissions. The visual surfaces a red *Security notice* when this condition is detected. For shared or published reports, always prefer Proxy mode — the proxy holds the token on the server side.
+- **Proxy Shared Key** locks down a publicly deployed proxy: set `"sharedKey": "…"` in `proxy/config.json` and paste the same value into the *Proxy Shared Key* field in the visual. Missing or wrong values receive `401`. Leave `sharedKey` unset for local-only proxies.
+- **URL validation** rejects non-`http(s)` schemes so `javascript:`, `data:`, and `file:` URLs can never be typed into the Workspace URL or API Base URL fields.
+
+### Proxy authentication (proxy mode only)
+
+The proxy supports two identity sources:
 
 | Method | When to use | Setup |
 |---|---|---|
-| **PAT (Personal Access Token)** | Quick start, dev/test | Set `token` in `config.json` profile |
-| **Azure Managed Identity / Service Principal** | Production, token rotation | Leave `token` blank or remove it. Install `@azure/identity` in the proxy (`npm install @azure/identity`). The proxy automatically uses `DefaultAzureCredential` |
+| **PAT (Personal Access Token)** | Quick start, dev/test | Set `token` in the `config.json` profile |
+| **Azure Managed Identity / Service Principal** | Production, automatic token rotation | Leave `token` blank or remove it. Install `@azure/identity` in the proxy (`npm install @azure/identity`). The proxy automatically uses `DefaultAzureCredential` |
 
 When no PAT is configured, the proxy falls back to Azure Identity automatically — no code changes needed. This supports:
 - **Managed Identity** (when proxy runs on Azure App Service, AKS, Azure VM)
 - **Service Principal** (via `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_CLIENT_SECRET` environment variables)
 - **Azure CLI** (`az login` — for local development)
 
+### Troubleshooting connection errors
+
+| Error | Most likely cause | Fix |
+|---|---|---|
+| *"Power BI Desktop blocked the browser request…"* in **direct mode** | Tenant does not CORS-allow `app.powerbi.com` | Switch to Proxy mode |
+| Same error in **proxy mode** | Proxy is not running, or visual's WebAccess allow-list doesn't cover the proxy's port | Check `npm start` in `proxy/` shows *"Proxy listening on 8787"*; confirm `capabilities.json` lists your proxy URL |
+| *"Direct mode ignores the API Base URL"* in the banner | Connection Mode is set to *Direct* but API Base URL is populated | Either clear API Base URL, or change mode to *Auto*/*Proxy* |
+| *"Proxy mode requires an API Base URL"* | Connection Mode is set to *Proxy* but the URL field is blank | Either enter the URL, or change mode to *Auto*/*Direct* |
+| 401 / 403 from Databricks | PAT expired or lacks Genie permission | Re-issue PAT under *User Settings → Developer → Access Tokens*; make sure the user has access to the Genie space |
+
 ---
 
 ## Developer / Troubleshooting
 
-Enable **Developer Mode** in the format pane to access:
+The **gear icon** next to the Connected badge is always visible and opens a dev tools modal with:
 
-- Context diagnostics (what data the visual sees)
+- **Diagnostics** — context preview showing what data the visual sees
+- **Session Log** — timestamped log of API calls, errors, and events (with copy button)
+
+This is available to all users (not gated by Developer Mode) so business users can share diagnostic info when reporting issues.
+
+Additionally, enable **Developer Mode** in the format pane for:
+
 - Generated SQL inspection (**Show SQL**)
 - Routing/orchestration traces (**Show Trace**)
 - Configuration issue warnings
-
-These are off by default so they don't distract business users.
 
 ---
 

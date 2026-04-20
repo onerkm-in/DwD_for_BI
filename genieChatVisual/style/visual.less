@@ -86,6 +86,28 @@
         border-color: @gn-dark-warning;
         color: @gn-dark-warning;
     }
+
+    // Dark-mode traffic-light status pill.
+    .gn-status--ok {
+        color: @gn-dark-success;
+        border-color: @gn-dark-success;
+        background: @gn-dark-success-subtle;
+    }
+    .gn-status--caution {
+        color: #58a6ff;
+        border-color: #58a6ff;
+        background: rgba(88, 166, 255, 0.12);
+    }
+    .gn-status--warn {
+        color: @gn-dark-warning;
+        border-color: @gn-dark-warning;
+        background: @gn-dark-warning-subtle;
+    }
+    .gn-status--error {
+        color: #f85149;
+        border-color: #f85149;
+        background: rgba(248, 81, 73, 0.12);
+    }
     .gn-badge {
         border-color: @gn-dark-border;
         color: @gn-dark-text-muted;
@@ -123,6 +145,10 @@
     .gn-msg-sender { color: @gn-dark-text; }
     .gn-msg-time { color: @gn-dark-text-muted; }
     .gn-msg-body { color: @gn-dark-text; }
+    .gn-loading-status { color: @gn-dark-text; }
+    .gn-spinner { border-color: @gn-dark-border; border-top-color: @gn-dark-accent; }
+    .gn-step-done .gn-step-icon { color: @gn-dark-success; }
+    .gn-step-active .gn-step-icon { color: @gn-dark-accent; }
     .gn-ai-badge {
         border-color: @gn-dark-warning-border;
         background: @gn-dark-warning-subtle;
@@ -214,9 +240,17 @@
     }
     .gn-trend-up {
         color: #3fb950;
+        background: rgba(63, 185, 80, 0.15);
+        .gn-trend-icon path {
+            fill: #3fb950;
+        }
     }
     .gn-trend-down {
         color: #f85149;
+        background: rgba(248, 81, 73, 0.15);
+        .gn-trend-icon path {
+            fill: #f85149;
+        }
     }
     .gn-bar-track {
         background: @gn-dark-accent-subtle;
@@ -247,6 +281,33 @@
     }
     .gn-filters {
         border-top-color: @gn-dark-border-subtle;
+    }
+    .gn-filters-section {
+        border-top-color: @gn-dark-border-subtle;
+    }
+    .gn-filters-toggle {
+        color: @gn-dark-text-muted;
+        &:hover { color: @gn-dark-text; }
+    }
+    .gn-chart-type-select {
+        border-color: @gn-dark-border;
+        background: @gn-dark-surface;
+        color: @gn-dark-text;
+    }
+    .gn-clustered-group > .gn-bar-label {
+        color: @gn-dark-text;
+    }
+    .gn-clustered-track {
+        background: @gn-dark-accent-subtle;
+    }
+    .gn-clustered-legend {
+        color: @gn-dark-text-muted;
+    }
+    .gn-donut-legend {
+        color: @gn-dark-text-muted;
+    }
+    .gn-donut-total {
+        fill: @gn-dark-text;
     }
     .gn-filter-select {
         border-color: @gn-dark-border;
@@ -297,9 +358,15 @@
     }
     .gn-compose-hint { color: @gn-dark-text-muted; }
     .gn-status-text { color: @gn-dark-text-muted; }
-    .gn-dev-panel {
-        border-top-color: @gn-dark-border-subtle;
-        summary { color: @gn-dark-text-muted; }
+    .gn-dev-btn {
+        color: @gn-dark-text-muted;
+        border-color: @gn-dark-border-subtle;
+        &:hover { color: @gn-dark-text; border-color: @gn-dark-border; }
+    }
+    .gn-dev-btn--active {
+        color: @gn-dark-accent;
+        border-color: @gn-dark-accent;
+        background: fade(@gn-dark-accent, 10%);
     }
     .gn-dev-pre {
         border-color: @gn-dark-border-subtle;
@@ -386,6 +453,93 @@
     font-weight: 600;
 }
 
+/* ── Traffic-light connection status pill ── */
+/*
+ * Replaces the old Connected/Setup-needed pair with a four-level indicator.
+ * Every state is a button so hover reveals the full tooltip and click opens
+ * the diagnostics modal. The palette maps to:
+ *   ok      → green  (proxy mode, all clear)
+ *   caution → blue   (direct mode, working but token stored in .pbix)
+ *   warn    → amber  (working with security warnings)
+ *   error   → red    (setup incomplete; visual can't function)
+ */
+.gn-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 10px;
+    border-radius: @gn-radius-pill;
+    border: 1px solid transparent;
+    background: transparent;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+    line-height: 1.2;
+    white-space: nowrap;
+    transition: filter 120ms ease, transform 120ms ease;
+
+    &:hover { filter: brightness(1.15); }
+    &:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+}
+
+.gn-status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: currentColor;
+    box-shadow: 0 0 0 3px rgba(255, 255, 255, 0);
+    flex-shrink: 0;
+}
+
+.gn-status-label {
+    letter-spacing: 0.1px;
+}
+
+.gn-status-mode {
+    opacity: 0.75;
+    font-size: 11px;
+    font-weight: 500;
+    padding-left: 6px;
+    border-left: 1px solid currentColor;
+    margin-left: 2px;
+}
+
+// Green — proxy mode, fully healthy.
+.gn-status--ok {
+    color: @gn-success;
+    border-color: @gn-success;
+    background: @gn-success-subtle;
+}
+
+// Blue — direct mode, works but surfaces a trade-off.
+.gn-status--caution {
+    color: #0969da;
+    border-color: #0969da;
+    background: rgba(9, 105, 218, 0.08);
+}
+
+// Amber — warnings worth reading (PAT-in-pbix, misplaced fields).
+.gn-status--warn {
+    color: @gn-warning;
+    border-color: @gn-warning;
+    background: @gn-warning-subtle;
+    .gn-status-dot { animation: gn-status-pulse 1.8s ease-in-out infinite; }
+}
+
+// Red — setup incomplete; pulse so viewers notice.
+.gn-status--error {
+    color: #d1242f;
+    border-color: #d1242f;
+    background: rgba(209, 36, 47, 0.08);
+    .gn-status-dot { animation: gn-status-pulse 1.2s ease-in-out infinite; }
+}
+
+@keyframes gn-status-pulse {
+    0%, 100% { box-shadow: 0 0 0 0 currentColor; opacity: 1; }
+    50%      { box-shadow: 0 0 0 4px transparent; opacity: 0.55; }
+}
+
 .gn-header-right {
     display: flex;
     align-items: center;
@@ -410,6 +564,9 @@
     display: flex;
     gap: 4px;
     flex-shrink: 0;
+    /* Center the tab group horizontally between the left and right zones. */
+    flex: 0 0 auto;
+    justify-content: center;
 }
 
 .gn-header-tab {
@@ -464,6 +621,26 @@
     margin: 0;
     color: @gn-text-muted;
     font-size: 12px;
+}
+
+.gn-alert-warn {
+    border-color: #c94a4a;
+    background: rgba(201, 74, 74, 0.12);
+}
+
+.gn-alert-warn strong {
+    color: #e07070;
+}
+
+.gn-alert-warn ul {
+    margin: 6px 0 0 16px;
+    padding: 0;
+    color: @gn-text-muted;
+    font-size: 12px;
+}
+
+.gn-alert-warn li {
+    margin-bottom: 4px;
 }
 
 /* ── Chat Area ── */
@@ -608,7 +785,8 @@
     border: 1px solid @gn-border;
     border-radius: 4px 18px 18px 18px;
     padding: 0;
-    max-width: 92%;
+    max-width: 100%;
+    width: 100%;
     overflow: hidden;
 }
 
@@ -662,20 +840,97 @@
     font-size: 14px;
     line-height: 1.6;
     color: @gn-text;
-    white-space: pre-wrap;
     overflow-wrap: anywhere;
     user-select: text;
 }
 
+.gn-narrative-p {
+    margin: 0 0 8px;
+}
+
+.gn-narrative-list {
+    margin: 4px 0 8px 0;
+    padding-left: 20px;
+    list-style: disc;
+    li {
+        margin-bottom: 4px;
+    }
+}
+
 .gn-msg-loading {
     color: @gn-text-muted;
-    font-style: italic;
+    font-style: normal;
+}
+
+.gn-loading-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 8px;
+}
+
+.gn-spinner {
+    display: inline-block;
+    width: 18px;
+    height: 18px;
+    border: 2.5px solid @gn-border;
+    border-top-color: @gn-accent;
+    border-radius: 50%;
+    animation: gn-spin 0.8s linear infinite;
+    flex-shrink: 0;
+}
+
+@keyframes gn-spin {
+    to { transform: rotate(360deg); }
+}
+
+.gn-loading-status {
+    font-size: 14px;
+    font-weight: 600;
+    color: @gn-text;
+}
+
+.gn-loading-steps {
+    list-style: none;
+    margin: 0;
+    padding: 0 0 0 4px;
+}
+
+.gn-loading-steps li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    line-height: 1.8;
+    color: @gn-text-muted;
+}
+
+.gn-step-icon {
+    font-size: 10px;
+    width: 14px;
+    text-align: center;
+    flex-shrink: 0;
+}
+
+.gn-step-done .gn-step-icon {
+    color: @gn-success;
+}
+
+.gn-step-active .gn-step-icon {
+    color: @gn-accent;
+    animation: gn-pulse 1s ease-in-out infinite;
+}
+
+@keyframes gn-pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.3; }
 }
 
 /* ── Chart container ── */
 
 .gn-chart-wrap {
     padding: 0 16px 12px;
+    overflow-x: auto;
 }
 
 .gn-chart-header {
@@ -695,6 +950,7 @@
 .gn-chart-toggles {
     display: flex;
     gap: 4px;
+    justify-content: center;
 }
 
 .gn-toggle {
@@ -980,14 +1236,37 @@
 
 /* ── Trend indicators ── */
 
-.gn-trend-up {
-    color: @gn-success;
+.gn-trend-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 12px;
     font-weight: 600;
+    font-size: 0.92em;
+    line-height: 1.4;
+    vertical-align: baseline;
+    white-space: nowrap;
+}
+
+.gn-trend-icon {
+    flex-shrink: 0;
+}
+
+.gn-trend-up {
+    color: #1a7f37;
+    background: #dafbe1;
+    .gn-trend-icon path {
+        fill: #1a7f37;
+    }
 }
 
 .gn-trend-down {
-    color: @gn-error;
-    font-weight: 600;
+    color: #cf222e;
+    background: #ffebe9;
+    .gn-trend-icon path {
+        fill: #cf222e;
+    }
 }
 
 /* ── Bar chart ── */
@@ -1063,7 +1342,8 @@
 
 .gn-line-chart {
     width: 100%;
-    height: 180px;
+    height: auto;
+    min-height: 200px;
     color: @gn-accent;
 }
 
@@ -1077,12 +1357,39 @@
     fill: @gn-accent;
 }
 
+.gn-axis-label {
+    font-size: 10px;
+    fill: @gn-text-muted;
+}
+
+.gn-chart-dot {
+    fill: @gn-accent;
+    cursor: pointer;
+    &:hover {
+        r: 7;
+        filter: brightness(1.2);
+    }
+}
+
+.gn-chart-tooltip {
+    position: fixed;
+    pointer-events: none;
+    background: rgba(0, 0, 0, 0.85);
+    color: #fff;
+    font-size: 11px;
+    line-height: 1.4;
+    padding: 4px 8px;
+    border-radius: 4px;
+    white-space: nowrap;
+    transform: translate(-50%, -100%) translateY(-10px);
+    z-index: 1000;
+}
+
 /* ── Suggestions bar ── */
 
 .gn-suggestions {
     padding: 8px 16px;
     border-top: 1px solid @gn-border-subtle;
-    flex-shrink: 0;
 }
 
 .gn-suggestions-label {
@@ -1168,10 +1475,181 @@
     color: @gn-error;
 }
 
+/* ── Filter section toggle ── */
+
+.gn-filters-section {
+    border-top: 1px solid @gn-border-subtle;
+    flex-shrink: 0;
+}
+
+.gn-filters-toggle {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    padding: 6px 16px;
+    border: none;
+    background: transparent;
+    color: @gn-text-muted;
+    font-family: @gn-font;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.gn-filters-toggle:hover {
+    color: @gn-text;
+}
+
+.gn-filters-chevron {
+    display: inline-block;
+    transition: transform 150ms ease;
+    font-size: 12px;
+}
+
+.gn-filters-chevron--open {
+    transform: rotate(90deg);
+}
+
+/* ── Chart type selector ── */
+
+.gn-chart-container {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.gn-chart-type-bar {
+    display: flex;
+    justify-content: flex-end;
+}
+
+.gn-chart-type-select {
+    min-height: 26px;
+    padding: 0 8px;
+    border: 1px solid @gn-border;
+    border-radius: @gn-radius-sm;
+    background: @gn-surface;
+    color: @gn-text;
+    font-family: @gn-font;
+    font-size: 11px;
+    cursor: pointer;
+}
+
+/* ── Clustered bar chart ── */
+
+.gn-clustered-chart {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.gn-clustered-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    font-size: 11px;
+    color: @gn-text-muted;
+}
+
+.gn-legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.gn-legend-swatch {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+}
+
+.gn-clustered-group {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 6px 0;
+}
+
+.gn-clustered-group > .gn-bar-label {
+    text-align: left;
+    font-weight: 600;
+    color: @gn-text;
+    font-size: 12px;
+}
+
+.gn-clustered-bars {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.gn-clustered-bar-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.gn-clustered-series-name {
+    font-size: 11px;
+    color: @gn-text-muted;
+    min-width: 60px;
+    max-width: 90px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: right;
+}
+
+.gn-clustered-track {
+    flex: 1;
+    position: relative;
+    height: 22px;
+    border-radius: 4px;
+    background: @gn-accent-subtle;
+    overflow: hidden;
+}
+
+.gn-clustered-fill {
+    height: 100%;
+    border-radius: 4px;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    padding-right: 6px;
+    transition: width 300ms ease;
+}
+
+/* ── Donut chart ── */
+
+.gn-donut-wrap {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    flex-wrap: wrap;
+}
+
+.gn-donut-legend {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 12px;
+    color: @gn-text-muted;
+}
+
+.gn-donut-total {
+    font-size: 14px;
+    font-weight: 700;
+    fill: @gn-text;
+}
+
 /* ── Compose bar ── */
 
 .gn-compose {
-    padding: 12px 16px 8px;
+    padding: 8px 16px 6px;
     border-top: 1px solid @gn-border;
     background: @gn-surface;
     flex-shrink: 0;
@@ -1273,19 +1751,54 @@
     color: @gn-text-muted;
 }
 
-/* ── Dev panel ── */
+/* ── Dev toolbar (inline above compose) ── */
 
-.gn-dev-panel {
-    padding: 8px 16px;
-    border-top: 1px solid @gn-border-subtle;
+.gn-dev-bar {
+    padding: 0 16px;
     flex-shrink: 0;
-    font-size: 12px;
 }
 
-.gn-dev-panel summary {
-    cursor: pointer;
+.gn-dev-bar-buttons {
+    display: flex;
+    gap: 6px;
+    padding: 4px 0;
+}
+
+.gn-dev-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 10px;
+    font-family: @gn-font;
+    font-size: 11px;
     font-weight: 600;
     color: @gn-text-muted;
+    background: transparent;
+    border: 1px solid @gn-border-subtle;
+    border-radius: @gn-radius-sm;
+    cursor: pointer;
+    transition: all 120ms;
+    &:hover {
+        color: @gn-text;
+        border-color: @gn-border;
+    }
+}
+
+.gn-dev-btn--active {
+    color: @gn-accent;
+    border-color: @gn-accent;
+    background: fade(@gn-accent, 8%);
+}
+
+.gn-dev-panel {
+    margin-top: 4px;
+    margin-bottom: 4px;
+}
+
+.gn-dev-panel-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin-bottom: 4px;
 }
 
 .gn-dev-pre {
@@ -1367,4 +1880,343 @@
 .gn-tab:focus-visible {
     outline: 2px solid @gn-accent;
     outline-offset: 2px;
+}
+
+/* ── Gear button (always visible next to Connected) ── */
+
+.gn-gear-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    margin-left: 4px;
+    padding: 0;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: @gn-text-muted;
+    cursor: pointer;
+    transition: background 120ms, color 120ms;
+    flex-shrink: 0;
+    &:hover {
+        background: @gn-accent-subtle;
+        color: @gn-accent;
+    }
+    svg { width: 20px; height: 20px; }
+}
+
+/* ── Info / help button (sits before the Connected badge) ── */
+
+.gn-info-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: @gn-text-muted;
+    cursor: pointer;
+    transition: background 120ms, color 120ms;
+    flex-shrink: 0;
+    &:hover {
+        background: @gn-accent-subtle;
+        color: @gn-accent;
+    }
+    svg { width: 18px; height: 18px; }
+}
+
+/* ── Dev Tools Modal overlay ── */
+
+.gn-modal-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 100;
+    background: rgba(0, 0, 0, 0.4);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.gn-modal {
+    width: 90%;
+    max-width: 600px;
+    max-height: 80%;
+    display: flex;
+    flex-direction: column;
+    border-radius: @gn-radius;
+    background: @gn-surface;
+    border: 1px solid @gn-border;
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.2);
+    overflow: hidden;
+}
+
+.gn-modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 16px;
+    border-bottom: 1px solid @gn-border-subtle;
+}
+
+.gn-modal-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: @gn-text;
+}
+
+.gn-modal-close {
+    width: 28px;
+    height: 28px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: @gn-text-muted;
+    font-size: 16px;
+    cursor: pointer;
+    &:hover {
+        background: @gn-error-subtle;
+        color: @gn-error;
+    }
+}
+
+.gn-modal .gn-dev-bar-buttons {
+    padding: 8px 16px 0;
+}
+
+.gn-modal-body {
+    flex: 1;
+    overflow: auto;
+    padding: 8px 16px 16px;
+}
+
+.gn-modal-hint {
+    font-size: 13px;
+    color: @gn-text-muted;
+    text-align: center;
+    padding: 32px 0;
+}
+
+/* ── AI Insights pane ── */
+
+.gn-insights-pane {
+    flex: 1;
+    overflow-y: auto;
+    padding: 16px;
+}
+
+.gn-insights-placeholder {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 48px 16px;
+    color: @gn-text-muted;
+    h3 {
+        margin: 12px 0 4px;
+        font-size: 16px;
+        font-weight: 600;
+        color: @gn-text;
+    }
+    p {
+        margin: 0;
+        font-size: 13px;
+    }
+}
+
+.gn-insights-icon {
+    font-size: 32px;
+}
+
+.gn-insights-loading {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    padding: 32px 16px 16px;
+    h3 {
+        margin: 12px 0 16px;
+        font-size: 16px;
+        font-weight: 600;
+        color: @gn-text;
+    }
+    .gn-msg-loading {
+        width: 100%;
+        max-width: 400px;
+        text-align: left;
+    }
+}
+
+.gn-insights-content {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.gn-insights-actions {
+    display: flex;
+    gap: 8px;
+    justify-content: center;
+    padding: 8px 0;
+}
+
+/* ── Copilot-style Insights toolbar + compose box ───────────────── */
+.gn-insights-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 12px;
+    border-bottom: 1px solid @gn-border;
+    background: #f6f8fa;
+}
+.gn-insights-suggestions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+.gn-insights-suggestions-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: @gn-text-muted;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    margin-right: 4px;
+}
+.gn-insights-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+.gn-insights-timestamp {
+    font-size: 11px;
+    color: @gn-text-muted;
+    font-style: italic;
+}
+.gn-pill--compact {
+    padding: 3px 10px;
+    font-size: 11px;
+    line-height: 1.4;
+}
+.gn-pill--active {
+    background: @gn-accent-subtle;
+    border-color: @gn-accent;
+    color: @gn-accent;
+}
+.gn-pill--primary {
+    background: @gn-accent;
+    color: #fff;
+    border-color: @gn-accent;
+    &:hover:not(:disabled) { filter: brightness(1.08); }
+    &:disabled { opacity: 0.5; cursor: not-allowed; }
+}
+.gn-insights-compose {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    padding: 8px 12px 12px;
+    border-top: 1px solid @gn-border;
+}
+.gn-insights-compose-input {
+    flex: 1;
+    min-width: 0;
+    padding: 6px 10px;
+    border: 1px solid @gn-border;
+    border-radius: 16px;
+    background: @gn-surface;
+    color: @gn-text;
+    font-size: 12px;
+    font-family: inherit;
+    outline: none;
+    transition: border-color 120ms;
+    &:focus { border-color: @gn-accent; }
+    &:disabled { opacity: 0.6; cursor: not-allowed; }
+}
+
+/* ── Dark theme: insights toolbar ── */
+.gn-shell--dark {
+    .gn-insights-toolbar {
+        background: @gn-dark-surface;
+        border-bottom-color: @gn-dark-border;
+    }
+    .gn-insights-suggestions-label,
+    .gn-insights-timestamp { color: @gn-dark-text-muted; }
+    .gn-insights-compose { border-top-color: @gn-dark-border; }
+    .gn-insights-compose-input {
+        background: @gn-dark-surface-raised;
+        border-color: @gn-dark-border;
+        color: @gn-dark-text;
+        &:focus { border-color: @gn-dark-accent; }
+    }
+    .gn-pill--active {
+        background: @gn-dark-accent-subtle;
+        border-color: @gn-dark-accent;
+        color: @gn-dark-accent;
+    }
+    .gn-pill--primary {
+        background: @gn-dark-accent;
+        color: #0d1117;
+        border-color: @gn-dark-accent;
+    }
+}
+
+/* ── Dark theme: new elements ── */
+
+.gn-shell--dark {
+    .gn-gear-btn {
+        color: @gn-dark-text-muted;
+        &:hover {
+            background: @gn-dark-accent-subtle;
+            color: @gn-dark-accent;
+        }
+    }
+
+    .gn-modal-overlay {
+        background: rgba(0, 0, 0, 0.6);
+    }
+
+    .gn-modal {
+        background: @gn-dark-surface;
+        border-color: @gn-dark-border;
+    }
+
+    .gn-modal-header {
+        border-bottom-color: @gn-dark-border-subtle;
+    }
+
+    .gn-modal-title {
+        color: @gn-dark-text;
+    }
+
+    .gn-modal-close {
+        color: @gn-dark-text-muted;
+        &:hover {
+            background: @gn-dark-error-subtle;
+            color: @gn-dark-error;
+        }
+    }
+
+    .gn-modal-hint {
+        color: @gn-dark-text-muted;
+    }
+
+    .gn-insights-placeholder {
+        color: @gn-dark-text-muted;
+        h3 { color: @gn-dark-text; }
+    }
+
+    .gn-insights-loading {
+        h3 { color: @gn-dark-text; }
+    }
 }

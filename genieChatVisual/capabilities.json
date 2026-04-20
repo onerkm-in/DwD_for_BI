@@ -49,19 +49,29 @@
                     "description": "Direct mode only. The Genie room or space identifier for this report. In proxy mode the profile provides this automatically.",
                     "type": { "text": true }
                 },
+                "warehouseId": {
+                    "displayName": "SQL Warehouse ID (Optional)",
+                    "description": "Direct mode only. When provided, the visual auto-starts a stopped SQL warehouse before asking Genie, avoiding long 'waiting for compute' pauses.",
+                    "type": { "text": true }
+                },
+                "proxyKey": {
+                    "displayName": "Proxy Shared Key (Optional)",
+                    "description": "Proxy mode only. Shared secret sent as the X-Genie-Key header to a proxy that requires authentication. Leave blank for local/dev proxies.",
+                    "type": { "text": true }
+                },
                 "genieFields": {
                     "displayName": "Genie View Fields (Optional)",
                     "description": "Comma or line-separated field names from your Genie metric view. Used to validate that Power BI fields match the Genie space schema.",
                     "type": { "text": true }
                 },
                 "domainGuidance": {
-                    "displayName": "Domain Guidance (Optional)",
-                    "description": "Business rules or KPI interpretation hints included with every question, e.g. 'Treat returns as negative sales. Use fiscal quarter naming.'",
+                    "displayName": "Domain-Specific Genie Instructions",
+                    "description": "Instructions sent to Genie with every question. Include business rules, KPIs, and query hints. A '## Formatting Standards' markdown table (if present) also controls how numbers display in charts and data tables.",
                     "type": { "text": true }
                 },
                 "sendContextToGenie": {
                     "displayName": "Send Report Context",
-                    "description": "When turned off, only the typed question and domain guidance are sent to Genie. Power BI dimensions, measures, and filter values stay inside the report.",
+                    "description": "When turned off, only the typed question and Genie instructions are sent to Genie. Power BI dimensions, measures, and filter values stay inside the report.",
                     "type": { "bool": true }
                 },
                 "darkMode": {
@@ -79,6 +89,11 @@
                     "description": "Surface routing and orchestration trace details when available.",
                     "type": { "bool": true }
                 },
+                "showGuidedFilters": {
+                    "displayName": "Show Guided Filters",
+                    "description": "Display guided filter selectors below the chat area. Intended for report authors who need to scope queries by region, time, or segment.",
+                    "type": { "bool": true }
+                },
                 "allowReportActions": {
                     "displayName": "Apply Report Filters",
                     "description": "Allow guided selectors inside the visual to apply Power BI filters to the surrounding report.",
@@ -88,6 +103,11 @@
                     "displayName": "Developer Mode",
                     "description": "Shows the diagnostics panel with setup guidance, context preview, and orchestration details for testing and troubleshooting.",
                     "type": { "bool": true }
+                },
+                "insightsPrompt": {
+                    "displayName": "AI Insights Prompt (Optional)",
+                    "description": "Custom prompt for the AI Insights tab. Leave blank to auto-generate a descriptive analytics summary from bound fields.",
+                    "type": { "text": true }
                 }
             }
         },
@@ -127,8 +147,11 @@
                 "https://*.azuredatabricks.net",
                 "https://localhost",
                 "http://localhost",
+                "http://localhost:8787",
+                "https://localhost:8787",
                 "https://127.0.0.1",
-                "http://127.0.0.1"
+                "http://127.0.0.1",
+                "http://127.0.0.1:8787"
             ]
         }
     ]

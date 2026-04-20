@@ -1,8 +1,27 @@
 # Solution Blueprint v1
 
-Last updated: 2026-03-29
+Last updated: 2026-04-19
 Companion to: `MICROSOFT_FIRST_WHITEBOARD_REFERENCE.md`
-Status: Whiteboarding and architecture reference
+Status: Architecture reference — MVP visual and proxy are working, targeting demo polish
+
+## Implementation Status
+
+The following components from this blueprint have been implemented:
+
+| Component | Status | Notes |
+|---|---|---|
+| Power BI custom visual | ✅ Working | React 19 + TypeScript, 82 KB packaged |
+| Databricks Genie integration | ✅ Working | Start conversation, poll, parse response |
+| Local proxy / orchestrator | ✅ Working | `proxy/server.js` on localhost:8787 |
+| Query result enrichment | ✅ Working | Proxy fetches and inlines table data |
+| Named profile routing | ✅ Working | `config.json` supports multiple profiles |
+| Feedback capture | ✅ Working | Proxy-side JSONL logging |
+| Dark theme | ✅ Working | Full visual coverage |
+| Microsoft Entra ID auth | 🔜 Planned | `@azure/identity` scaffolded, not wired |
+| Azure-hosted proxy | 🔜 Planned | Currently localhost only |
+| Multi-space routing | 🔜 Planned | Infrastructure exists via profiles |
+| Supervisor Agent | 📋 Future | Architecture defined, not implemented |
+| Power BI certified visual | 📋 Future | Pending marketplace submission |
 
 ## Purpose
 

@@ -83,29 +83,33 @@ Open **Format visual → Genie Settings** and fill in:
 | **Appearance — Dark Mode** | Toggle light/dark theme |
 | **Validation — Show Generated SQL** | Show SQL returned by Genie |
 | **Validation — Show Trace Controls** | Show routing/orchestration traces |
+| **Interaction — Show Guided Filters** | Display guided filter selectors in the chat area |
 | **Interaction — Apply Report Filters** | Let guided selectors apply Power BI filters |
 | **Developer Mode** | Show setup diagnostics and reasoning tools |
+| **AI Insights Prompt** | Optional custom prompt for the AI Insights tab. Leave blank to auto-generate from bound fields |
 
 ### 5. (Optional) Start the local proxy
 
-The proxy is useful when Power BI Desktop blocks direct browser-to-Databricks
-requests, or when you want assistant-profile routing.
+The proxy is required when Power BI Desktop blocks direct browser-to-Databricks
+requests (the most common scenario), or when you want assistant-profile routing.
 
 ```bash
 # Copy and fill in credentials
-cp .env.example .env
+cd proxy
+copy config.example.json config.json
+# Edit config.json with your Databricks host, PAT, and spaceId
 
 # Start the proxy
-node scripts/genie-proxy.mjs --port=8787
+node server.js
 ```
 
-Then set **API Base URL Override** to `http://localhost:8787` in the visual
-format pane.
+The proxy runs on port 8787 by default. Set **API Base URL Override** to
+`http://localhost:8787` in the visual format pane.
 
-Optional proxy environment flags in `.env`:
-
-- `INJECT_TOKEN` forces the proxy to use a server-side Databricks token instead of any token sent by the visual.
-- `VISUAL_ENABLED=false` disables assistant routes and makes `/health` report a disabled state.
+The proxy automatically:
+- Routes requests to the correct Databricks workspace via named profiles
+- Enriches poll responses with query result data (columns + rows) for table/chart rendering
+- Stores feedback to `outputs/genie-feedback.jsonl`
 
 ### 6. Ask a question
 
@@ -119,18 +123,24 @@ answer.
 
 ```
 Power BI Report
-  └─ Custom Visual (React + TypeScript)
+  └─ Custom Visual (React 19 + TypeScript 5.5)
        ├─ Direct mode → Databricks Genie REST API
-       └─ Proxy mode  → scripts/genie-proxy.mjs → Databricks Genie REST API
+       └─ Proxy mode  → proxy/server.js (Express) → Databricks Genie REST API
 ```
 
-- **4 source files** in `genieChatVisual/src/`: `visual.tsx`, `genie.ts`,
-  `settings.ts`, `contextBuilder.ts`
-- **Zero external npm packages** in the visual beyond PBI SDK + React
-- **Zero dependencies** in the proxy (Node.js built-ins only)
+- **4 source files** in `genieChatVisual/src/`: `visual.tsx` (~2,200+ lines),
+  `genie.ts`, `settings.ts`, `contextBuilder.ts`
+- **Two-tab UI**: ✨ AI Insights (auto-generated analytics, default tab) |
+  💬 Chat (conversational Q&A)
+- **AI Insights** auto-fires a descriptive analytics prompt on load using
+  bound fields; results are cached and can be regenerated
+- **Dev tools modal** accessible via gear icon (always visible) — Diagnostics
+  and Session Log for troubleshooting
+- **Proxy** in `proxy/server.js`: Express-based, enriches query results inline,
+  stores feedback, supports named profiles via `config.json`
 - **XMLHttpRequest** for all API calls (PBI Desktop blocks `fetch()` in
   sandboxed iframes)
-- **LESS** for styles with CSS custom properties for theming
+- **LESS** for styles with tokenized theme variables (light + dark)
 
 ---
 
@@ -168,14 +178,20 @@ python python/run_all.py    # runs all explorers; 11_genie.py activates when GEN
 
 ## Known Limitations
 
-- **Single interaction mode** — the shipped visual is a guided chat experience. The archived multi-mode concepts remain reference material, not active code.
-- **Chart view is intentionally lightweight** — query results can switch between narrative, chart, and table, but chart recommendations and advanced formatting are still basic.
-- **Feedback persistence is proxy-only** — direct mode keeps the in-visual feedback state but cannot store it server-side.
+- **Proxy mode recommended** — direct browser-to-Databricks requests are
+  blocked by CORS in most environments. Use the proxy for reliable operation.
+- **Chart view is mid-weight** — bar, line, area, donut, and clustered bar
+  charts with automatic series extraction and chart type recommendations.
+  Advanced chart formatting (axis labels, legends) is basic.
+- **Feedback persistence is proxy-only** — direct mode keeps the in-visual
+  feedback state but cannot store it server-side.
 - **`pbiviz package` shows warnings** — certificate and optional-feature
   warnings are non-blocking and expected.
 - **Static WebAccess allowlist** — if your Databricks host pattern isn't
   covered by `*.databricks.com` / `*.azuredatabricks.net`, update
   `capabilities.json` and rebuild.
+- **PAT-only authentication** — Service Principal OAuth and Azure AD SSO
+  are planned but not yet implemented.
 
 ---
 
@@ -184,18 +200,23 @@ python python/run_all.py    # runs all explorers; 11_genie.py activates when GEN
 ```
 genieChatVisual/          ← Power BI custom visual
   src/
-    visual.tsx            ← React UI, chat state, formatting model
+    visual.tsx            ← React UI, chat state, AI Insights, formatting (~2,200+ lines)
     genie.ts              ← Databricks Genie REST client (XHR)
-    settings.ts           ← Format-pane cards and property mapping
+    settings.ts           ← Format-pane cards and property mapping (15 settings)
     contextBuilder.ts     ← Power BI DataView → context string
-  style/visual.less       ← Tokenized CSS via custom properties
+  style/visual.less       ← Tokenized LESS with theme variables (light + dark)
   capabilities.json       ← Data roles, format-pane objects, WebAccess
   pbiviz.json             ← Visual metadata and version
+proxy/                    ← Node.js Express proxy server
+  server.js               ← Proxy with query result enrichment + feedback persistence
+  config.json             ← Named profiles with host/token/spaceId (gitignored)
+  config.example.json     ← Template for config.json
 docs/
+  REPORT_AUTHOR_GUIDE.md  ← Setup and configuration guide for report authors
   reviews/                ← Current verification and maintenance notes
   archive/                ← Archived reference bundle and superseded audits
 scripts/
-  genie-proxy.mjs         ← Zero-dependency Node.js proxy server
+  genie-proxy.mjs         ← Legacy zero-dependency proxy (superseded by proxy/)
   new-powerbi-sandbox.mjs ← Cross-platform sandbox bootstrapper
   New-PowerBISandbox.ps1  ← Windows PowerShell sandbox helper
 python/                   ← Databricks API explorer scripts
@@ -209,8 +230,7 @@ outputs/                  ← Proxy feedback logs (git-ignored)
 - The proxy validates target hosts against an allowlist
   (`.databricks.com`, `.azuredatabricks.net`) to prevent SSRF.
 - PATs are never logged, stored on disk, or echoed in error responses.
-- Set `GENIE_CORS_ORIGIN` in `.env` to restrict CORS when deploying the
-  proxy beyond localhost.
+- `config.json` is gitignored to prevent credential leakage.
 - See [SECURITY.md](./SECURITY.md) for vulnerability reporting.
 
 ---

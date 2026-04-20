@@ -140,7 +140,10 @@ export function buildContext(dataView: DataView | undefined, highlights: Primiti
 }
 
 const EMAIL_PATTERN = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
-const PHONE_PATTERN = /(?<!\w)(?:\+?\d[\d\s().-]{7,}\d)(?!\w)/g;
+// Stricter phone pattern: requires either a leading '+' (international),
+// a parenthesized area code, or a standard US/intl prefix pattern.
+// Avoids matching generic long digit runs like "1 2 3 4 5 6 7 8 9".
+const PHONE_PATTERN = /(?<!\w)(?:\+\d{1,3}[\s.-]?)?(?:\(\d{3}\)[\s.-]?\d{3}[\s.-]?\d{4}|\d{3}[\s.-]\d{3}[\s.-]\d{4}|\+\d{7,15})(?!\w)/g;
 
 export function redactPII(value: string): string {
     return value
