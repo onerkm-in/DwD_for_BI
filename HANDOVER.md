@@ -15,6 +15,21 @@
 
 ---
 
+### Session 16 — 2026-04-22 — Quick Wins: branding, a11y, future roadmap docs
+
+**Commits:** pending (build + deploy + push at end of session).
+
+- `[DOCS]` `SOLUTION_BLUEPRINT_V1.md` — renamed `## D. Genie Chat Accuracy` → `## D. Genie for Power BI — Accuracy` (branding consistency item 3 from Quick Wins review).
+- `[DOCS]` `SOLUTION_BLUEPRINT_V1.md` feature table — added three future-release rows: Token rotation (Managed Identity / SP OAuth), Anonymous telemetry, Localisation/i18n (items 7/8/9).
+- `[FIX]` `genieChatVisual/src/visual.tsx` — added `aria-hidden="true"` to three decorative SVGs (diagnostics info icon ~L1146, session log icon ~L1153, donut chart ~L1609). Screen readers were announcing them as unnamed images (item 5).
+- `[CONFIRMED]` Item 4 — No `UserMode` format-pane field exists: the `userMode` property was removed from `settings.ts` in a prior session; `capabilities.json` has no `userMode` object. Confirmed clean — no action required.
+- `[CONFIRMED]` Item 6 — `path.basename()` sanitisation already present in `proxy/server.js` at the feedback JSONL write path (line ~584). Path traversal protection confirmed — no action required.
+
+**`[TRIPWIRE]` — Node 20 required for packaging**
+- Always prepend `C:\Users\rajes\AppData\Local\node20` to PATH before running `npm run package`.
+
+---
+
 ### Session 15 — 2026-04-22 — Smoke validation, push, Node 20 repackage, MCP prep
 
 **Commits:** `65b7358` + `929a89e` pushed to `origin/main`.

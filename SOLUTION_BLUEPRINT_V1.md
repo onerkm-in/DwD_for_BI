@@ -27,6 +27,9 @@ The following components from this blueprint have been implemented:
 | Multi-space routing | 🔜 Planned | Infrastructure exists via profiles |
 | Supervisor Agent | 📋 Future | Architecture defined, not implemented |
 | Power BI certified visual | 📋 Future | Pending marketplace submission |
+| Token rotation (Managed Identity / SP OAuth) | 📋 Future | Azure Managed Identity or Service Principal OAuth as default auth; PAT remains fallback. Planned post-MVP once OBO wiring is live. |
+| Anonymous usage telemetry | 📋 Future | Counter-only metrics (questions asked, response times, roles used) — no PII. Architecture TBD; opt-in by default. |
+| Localisation (i18n) | 📋 Future | All UI strings currently hardcoded English. Planned for multi-market expansion; no framework selected. |
 
 ## Purpose
 
@@ -601,7 +604,7 @@ Phase ownership:
 
 - Phase 1 and Phase 2
 
-## D. Genie Chat Accuracy
+## D. Genie for Power BI — Accuracy
 
 Primary solution controls:
 

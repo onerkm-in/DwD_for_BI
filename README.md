@@ -1,4 +1,4 @@
-# Databricks Genie AI Assistant for Power BI
+# Genie for Power BI
 
 > **Enterprise AI/BI assistant powered by Databricks Genie, embedded as a
 > Power BI custom visual.**

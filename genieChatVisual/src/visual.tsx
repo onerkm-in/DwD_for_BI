@@ -1143,14 +1143,14 @@ function App(props: AppProps) {
                                 className={`gn-dev-btn${devPanel === "diagnostics" ? " gn-dev-btn--active" : ""}`}
                                 onClick={() => setDevPanel(prev => prev === "diagnostics" ? "" : "diagnostics")}
                             >
-                                <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1zm0 12.5a5.5 5.5 0 1 1 0-11 5.5 5.5 0 0 1 0 11zM7.25 5h1.5v1.5h-1.5V5zm0 3h1.5v3h-1.5V8z"/></svg>
+                                <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1zm0 12.5a5.5 5.5 0 1 1 0-11 5.5 5.5 0 0 1 0 11zM7.25 5h1.5v1.5h-1.5V5zm0 3h1.5v3h-1.5V8z"/></svg>
                                 Diagnostics
                             </button>
                             <button
                                 className={`gn-dev-btn${devPanel === "session" ? " gn-dev-btn--active" : ""}`}
                                 onClick={() => setDevPanel(prev => prev === "session" ? "" : "session")}
                             >
-                                <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M2 2h12v1H2V2zm0 3h12v1H2V5zm0 3h9v1H2V8zm0 3h10v1H2v-1z"/></svg>
+                                <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M2 2h12v1H2V2zm0 3h12v1H2V5zm0 3h9v1H2V8zm0 3h10v1H2v-1z"/></svg>
                                 Session Log ({sessionLogRef.current.length})
                             </button>
                         </div>
@@ -1606,7 +1606,7 @@ function DonutChart(props: { series: ChartSeriesPoint[] }) {
 
     return (
         <div className="gn-donut-wrap">
-            <svg viewBox="0 0 180 180" width="180" height="180">
+            <svg viewBox="0 0 180 180" width="180" height="180" aria-hidden="true">
                 {props.series.map((point, i) => {
                     const pct = total > 0 ? Math.abs(point.value) / total : 0;
                     const dash = pct * CIRCUMFERENCE;
