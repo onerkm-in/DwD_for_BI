@@ -576,8 +576,8 @@ function App(props: AppProps) {
             status: "RUNNING",
             content: "",
             viewMode: "narrative",
-            currentStatus: "Building analysis prompt...",
-            statusSteps: ["Building analysis prompt..."]
+            currentStatus: "Connecting to Genie…",
+            statusSteps: ["Connecting to Genie…"]
         });
 
         const hasOverride = !!(overridePrompt && overridePrompt.trim());
@@ -668,24 +668,25 @@ function App(props: AppProps) {
                     // Single-stage path (override prompts, chips) — no batching needed.
                     await runStage(0);
                 } else {
-                    // 2-2-2 batch strategy: fire pairs in parallel, inter-batch 2s
-                    // guard so we stay well under the 5 req/min/workspace rate limit.
-                    // Each pair takes ~8-15s so the 2s pause is negligible.
-                    const BATCH_SIZE = 2;
+                    // 1-2-2 batch strategy:
+                    //   Stage 0 (HEADLINE + KPI SNAPSHOT) fires alone first — one cold-start,
+                    //   first visible content as soon as it lands (~15-20s).
+                    //   Remaining stages fire in pairs with 2s inter-batch pause to stay
+                    //   well under the 5 req/min/workspace rate limit.
                     const INTER_BATCH_DELAY_MS = 2000;
-                    for (let b = 0; b < prompts.length; b += BATCH_SIZE) {
-                        const batch = prompts
-                            .slice(b, b + BATCH_SIZE)
-                            .map((_, offset) => runStage(b + offset));
+                    await runStage(0);
+                    await new Promise(r => setTimeout(r, INTER_BATCH_DELAY_MS));
+                    for (let b = 1; b < prompts.length; b += 2) {
+                        const batch = [runStage(b)];
+                        if (b + 1 < prompts.length) batch.push(runStage(b + 1));
                         await Promise.all(batch);
-                        // Pause between batches (skip after last batch)
-                        if (b + BATCH_SIZE < prompts.length) {
+                        if (b + 2 < prompts.length) {
                             await new Promise(r => setTimeout(r, INTER_BATCH_DELAY_MS));
                         }
                     }
                 }
                 setInsightsGeneratedAt(Date.now());
-                logSession("INFO", `AI Insights generated (${prompts.length} stage${prompts.length > 1 ? "s" : ""}, 2-2-2 batch).`);
+                logSession("INFO", `AI Insights generated (${prompts.length} stage${prompts.length > 1 ? "s" : ""}, 1-2-2 batch).`);
             } catch (error: any) {
                 // Mark any still-running stage as errored; completed stages
                 // keep their content visible so the user sees partial results.
@@ -915,17 +916,7 @@ function App(props: AppProps) {
                                 <div className="gn-loading-header">
                                     <span className="gn-spinner" />
                                     <span className="gn-loading-status">
-                                        {(() => {
-                                            const running = stageStatuses.filter(s => s === "running").length;
-                                            const done    = stageStatuses.filter(s => s === "done").length;
-                                            const total   = stageStatuses.length;
-                                            if (total === 0) return "Building analysis…";
-                                            const batch = Math.floor(done / 2) + 1;
-                                            const batches = Math.ceil(total / 2);
-                                            return running > 0
-                                                ? `Analysing batch ${batch} of ${batches} (${done}/${total} sections done)`
-                                                : "Finalising…";
-                                        })()}
+                                        {insightsResult?.currentStatus || "Connecting to Genie…"}
                                     </span>
                                 </div>
                             </div>

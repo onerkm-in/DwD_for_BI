@@ -584,12 +584,16 @@ export function buildInsightsPrompt(context: ContextSummary, customPrompt: strin
  * splits on level-2 headings) assembles the sections cleanly as they stream
  * in.
  *
- *   1. WHAT happened   → HEADLINE              (single sentence — fastest first paint)
- *   2. WHAT happened   → KPI SNAPSHOT          (metric table)
- *   3. WHY             → TRENDS                (time-series movement)
- *   4. WHY             → DRIVERS               (dimensional attribution)
- *   5. SO WHAT         → RISKS                 (anomalies, concentration)
- *   6. SO WHAT         → RECOMMENDED ACTIONS   (decisions)
+ *   1. WHAT happened   → HEADLINE + KPI SNAPSHOT  (single call — one cold-start, first paint ~15-20s)
+ *   2. WHY             → TRENDS                   (time-series movement)
+ *   3. WHY             → DRIVERS                  (dimensional attribution)
+ *   4. SO WHAT         → RISKS                    (anomalies, concentration)
+ *   5. SO WHAT         → RECOMMENDED ACTIONS      (decisions)
+ *
+ * HEADLINE and KPI SNAPSHOT are combined into stage 1 because:
+ *   - Both answer "what happened" from the same SQL result set
+ *   - Splitting them meant two simultaneous cold-starts competing for serverless capacity
+ *   - Combined call cuts perceived latency from ~70s to ~20s for first visible content
  */
 export type InsightsStage = number;
 export interface InsightsStagePrompts {
@@ -603,22 +607,19 @@ export function buildInsightsStagePrompts(context: ContextSummary, _roleMode: Us
     const dims = Object.keys(context.dimensions).length > 0 ? Object.keys(context.dimensions).join(", ") : "available dimensions";
     const meas = Object.keys(context.measures).length > 0 ? Object.keys(context.measures).join(", ") : "available measures";
 
-    const sHeadline = [
-        "Produce EXACTLY one markdown section and nothing else.",
+    // Stage 1: HEADLINE + KPI SNAPSHOT in one call.
+    // One conversation = one SQL execution = no competing cold-starts.
+    const sHeadlineKpi = [
+        "Produce EXACTLY two markdown sections in this order and nothing else.",
         "",
         "## HEADLINE",
         "One sentence (max 25 words) stating the single most important number from the current period, its change vs. prior period, and whether overall performance is on-track, at-risk, or off-track. Use bold for numbers.",
-        "",
-        "Rules: Never ask a clarifying question. Never offer alternatives. If data is ambiguous, pick the most prominent metric and state your assumption in the sentence. Start directly with `## HEADLINE` — no preamble, no questions."
-    ].join("\n");
-
-    const sKpi = [
-        "Produce EXACTLY one markdown section and nothing else.",
+        "Rules: Never ask a clarifying question. Never offer alternatives. If data is ambiguous, pick the most prominent metric and state your assumption in the sentence.",
         "",
         "## KPI SNAPSHOT",
-        `A markdown pipe table with columns: KPI | Current | Prior | Δ % / Δ pp | Status. Cover each metric: ${meas}. Status column should be one of 🟢 on-track / 🟡 watch / 🔴 at-risk. Use ▲/▼ in the Δ column.`,
+        `A markdown pipe table with columns: KPI | Current | Prior | Δ % / Δ pp | Status. Cover each metric: ${meas}. Status column: 🟢 on-track / 🟡 watch / 🔴 at-risk. Use ▲/▼ in the Δ column.`,
         "",
-        "Do not add any other sections, headline, or commentary. Start directly with `## KPI SNAPSHOT`."
+        "Start directly with ## HEADLINE — no preamble, no questions, no extra sections."
     ].join("\n");
 
     const sTrends = [
@@ -658,8 +659,8 @@ export function buildInsightsStagePrompts(context: ContextSummary, _roleMode: Us
     ].join("\n");
 
     return {
-        stages: [sHeadline, sKpi, sTrends, sDrivers, sRisks, sActions],
-        titles: ["HEADLINE", "KPI SNAPSHOT", "TRENDS", "DRIVERS", "RISKS", "RECOMMENDED ACTIONS"]
+        stages: [sHeadlineKpi, sTrends, sDrivers, sRisks, sActions],
+        titles: ["HEADLINE + KPI SNAPSHOT", "TRENDS", "DRIVERS", "RISKS", "RECOMMENDED ACTIONS"]
     };
 }
 
