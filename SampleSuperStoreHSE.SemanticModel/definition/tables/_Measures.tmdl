@@ -49,13 +49,18 @@ table _Measures
 		lineageTag: e2ffdde6-8d6a-493b-9f3f-4c8a26073102
 		displayFolder: 02 Time Intelligence
 
-	measure 'Returned Sales' = SUM(fct_returns[returned_sales])
+	measure 'Returned Sales' = CALCULATE(SUM(fct_orders[sales]), fct_orders[is_returned] = TRUE)
 		formatString: \$#,0;(\$#,0);\$#,0
 		lineageTag: acd2bafe-53b0-429b-baf8-80e537bdf954
 		displayFolder: 03 Returns
 
+	measure 'Returned Profit' = CALCULATE(SUM(fct_orders[profit]), fct_orders[is_returned] = TRUE)
+		formatString: \$#,0;(\$#,0);\$#,0
+		lineageTag: 11116a30-2ff8-4604-a56d-c6537640057d
+		displayFolder: 03 Returns
+
 	measure 'Return Rate %' = ```
-			VAR _returnedOrders = DISTINCTCOUNT(fct_returns[order_id])
+			VAR _returnedOrders = CALCULATE(DISTINCTCOUNT(fct_orders[order_id]), fct_orders[is_returned] = TRUE)
 			VAR _totalOrders = [Order Count]
 			RETURN DIVIDE(_returnedOrders, _totalOrders)
 			```
@@ -68,7 +73,7 @@ table _Measures
 		lineageTag: c4183e99-86ac-4ba7-b472-52c3d55519aa
 		displayFolder: 03 Returns
 
-	measure 'Net Profit After Returns' = [Total Profit] - SUM(fct_returns[returned_profit])
+	measure 'Net Profit After Returns' = [Total Profit] - [Returned Profit]
 		formatString: \$#,0;(\$#,0);\$#,0
 		lineageTag: b5d04de7-621b-44d7-854b-ea6aa8dc4724
 		displayFolder: 03 Returns

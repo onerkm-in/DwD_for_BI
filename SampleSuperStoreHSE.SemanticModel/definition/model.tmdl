@@ -6,14 +6,13 @@ model Model
 		legacyRedirects
 		returnErrorValuesAsNull
 
-annotation PBI_QueryOrder = ["fct_orders","fct_returns","fct_sales_targets","dim_customer","dim_product","dim_sub_category","dim_category","dim_geography","dim_region_manager","dim_ship_mode","dim_date","_Measures"]
+annotation PBI_QueryOrder = ["fct_orders","fct_sales_targets","dim_customer","dim_product","dim_sub_category","dim_category","dim_geography","dim_region_manager","dim_ship_mode","dim_date","_Measures"]
 
 annotation __PBI_TimeIntelligenceEnabled = 0
 
 annotation PBI_ProTooling = ["DevMode","TMDL-Extension"]
 
 ref table fct_orders
-ref table fct_returns
 ref table fct_sales_targets
 ref table dim_customer
 ref table dim_product
@@ -58,10 +57,6 @@ relationship hse_rel_07
 relationship hse_rel_08
 	fromColumn: fct_orders.order_date
 	toColumn: dim_date.date_key
-
-relationship hse_rel_09
-	fromColumn: fct_returns.order_id
-	toColumn: fct_orders.order_id
 
 relationship hse_rel_10
 	fromColumn: fct_sales_targets.target_date
