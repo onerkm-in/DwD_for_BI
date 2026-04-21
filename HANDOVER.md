@@ -15,6 +15,29 @@
 
 ---
 
+### Session 15 — 2026-04-22 — Smoke validation, push, Node 20 repackage, MCP prep
+
+**Commits:** `65b7358` + `929a89e` pushed to `origin/main`.
+
+- `[OPS]` Ran `scripts/smoke-full.ps1` → **10/10 PASS** (warehouse was STOPPED; T3 cold-start 16s, all others warm ≤34s).
+- `[OPS]` Ran `scripts/smoke-rls-ols.ps1` → **4/4 PASS** — S1 RLS BYPASSED, S2 OLS BYPASSED, S3 NO PBI IDENTITY (all expected for Scope-only badge).
+- `[FIX]` `genieChatVisual/src/settings.ts` — `powerbi-visuals/no-http-string` ESLint error: placeholder `http://127.0.0.1:8787` → `https://your-proxy-host` (rule rejects HTTP strings; description retains local proxy note).
+- `[OPS]` Node 20.19.1 portable installed at `C:\Users\rajes\AppData\Local\node20` — unblocks `npm run package` (Node 24 crashes `powerbi-visuals-tools` 7.x). Use: `$env:PATH = "C:\Users\rajes\AppData\Local\node20;$env:PATH"` before packaging.
+- `[OPS]` `npm run package` (Node 20) → PASS. Fresh `.pbiviz` built (180,849 bytes compressed; 679KB `pbiviz.json`).
+- `[OPS]` Deployed `package.json` + `resources/pbiviz.json` into both PBIP sandboxes (Analysis + HSE).
+- `[OPS]` `npx @microsoft/powerbi-modeling-mcp@latest` cache warmed (v0.5.0-beta.3). Will connect in ~2s on next Claude Code restart with PBI Desktop open.
+
+**`[TRIPWIRE]` — Node 20 required for packaging**
+- Always prepend `C:\Users\rajes\AppData\Local\node20` to PATH before running `npm run package`. Node 24 crashes `powerbi-visuals-tools` 7.x at `WebPackWrap.configureAPIVersion`.
+
+**Next user action — PBI Desktop manual check:**
+1. Ensure proxy is running (`node proxy/server.js` from project root).
+2. Open `SampleSuperStoreHSE.pbip` in Power BI Desktop.
+3. Reload the visual — it should pick up the new build automatically from `CustomVisuals/`.
+4. Verify: AI Insights tab fires 6 stages, Chat tab responds, security badge shows correct label, latency is noticeably lower than before.
+
+---
+
 ### Session 14 — 2026-04-22 — Thorough code review + localhost latency commit
 
 **Commit:** `0575610` pushed to `origin/main`.
@@ -60,7 +83,7 @@
 
 - **Git remote:** `https://github.com/onerkm-in/databricks-api-explorer`
 - **Branch:** `main`
-- **HEAD (2026-04-22):** `0575610` — fix(latency): replace localhost with 127.0.0.1 everywhere + proxy perf hardening
+- **HEAD (2026-04-22):** `65b7358` — build(visual): repackage under Node 20 + deploy to both PBIP sandboxes
 - **Working tree:** clean (HANDOVER.md updated post-commit; local `docs/reviews/*.md` tolerated — folder gitignored by design)
 - **Packaged visual:** `genieChatVisual/dist/genieChatVisual87799D3556EA4890BCBE3FF9F9A095F5.1.0.0.0.pbiviz` (React 19 + TypeScript 5.5 + pbiviz v7, LESS imported in `.tsx`)
 - **Deployed copy (per PBIP):** `SampleSuperStoreAnalysis.Report/CustomVisuals/genieChatVisual87799D3556EA4890BCBE3FF9F9A095F5/resources/*.pbiviz.json` and HSE equivalent under `SampleSuperStoreHSE.Report/...`
