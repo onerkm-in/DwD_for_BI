@@ -590,7 +590,6 @@ function App(props: AppProps) {
         }).finally(() => {
             setInsightsBusy(false);
         });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [isConfigured, props.context, props.settings, selectedFilters, roleMode, promptContextPreview, canShowSql, canShowTrace]);
 
     // ── AI Insights auto-fire ─────────────────────────────────────────────────

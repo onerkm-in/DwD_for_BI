@@ -20,6 +20,7 @@ outputs/
 .sandbox/
 genieChatVisual/.tmp/
 genieChatVisual/webpack.statistics*.html
+.tmp-*
 SampleSuperStoreAnalysis.Report/.pbi/
 SampleSuperStoreAnalysis.SemanticModel/.pbi/
 
