@@ -18,12 +18,17 @@
             {
               "field": {
                 "Column": {
-                  "Expression": { "SourceRef": { "Entity": "dim_category" } },
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dim_category"
+                    }
+                  },
                   "Property": "category"
                 }
               },
               "queryRef": "dim_category.category",
-              "nativeQueryRef": "category"
+              "nativeQueryRef": "category",
+              "active": true
             }
           ]
         },
@@ -32,7 +37,11 @@
             {
               "field": {
                 "Measure": {
-                  "Expression": { "SourceRef": { "Entity": "_Measures" } },
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Measures"
+                    }
+                  },
                   "Property": "Total Sales"
                 }
               },
@@ -47,8 +56,20 @@
       "title": [
         {
           "properties": {
-            "text": { "expr": { "Literal": { "Value": "'Sales by Category'" } } },
-            "show": { "expr": { "Literal": { "Value": "true" } } }
+            "text": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Sales by Category'"
+                }
+              }
+            },
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            }
           }
         }
       ]

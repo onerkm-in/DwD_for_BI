@@ -18,12 +18,17 @@
             {
               "field": {
                 "Column": {
-                  "Expression": { "SourceRef": { "Entity": "dim_date" } },
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dim_date"
+                    }
+                  },
                   "Property": "year_month"
                 }
               },
               "queryRef": "dim_date.year_month",
-              "nativeQueryRef": "year_month"
+              "nativeQueryRef": "year_month",
+              "active": true
             }
           ]
         },
@@ -32,7 +37,11 @@
             {
               "field": {
                 "Measure": {
-                  "Expression": { "SourceRef": { "Entity": "_Measures" } },
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Measures"
+                    }
+                  },
                   "Property": "Total Sales"
                 }
               },
@@ -42,7 +51,11 @@
             {
               "field": {
                 "Measure": {
-                  "Expression": { "SourceRef": { "Entity": "_Measures" } },
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Measures"
+                    }
+                  },
                   "Property": "Total Profit"
                 }
               },
@@ -57,8 +70,20 @@
       "title": [
         {
           "properties": {
-            "text": { "expr": { "Literal": { "Value": "'Monthly Sales & Profit Trend'" } } },
-            "show": { "expr": { "Literal": { "Value": "true" } } }
+            "text": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Monthly Sales & Profit Trend'"
+                }
+              }
+            },
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            }
           }
         }
       ]

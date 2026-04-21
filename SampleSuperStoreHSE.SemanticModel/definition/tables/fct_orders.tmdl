@@ -22,11 +22,13 @@ table fct_orders
 		dataType: dateTime
 		formatString: Long Date
 		lineageTag: 2adbc9ca-6822-41e1-a0d8-9bc746b79153
+		dataCategory: Uncategorized
 		summarizeBy: none
 		sourceColumn: order_date
-		dataCategory: Uncategorized
 
 		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
 
 	column ship_date
 		dataType: dateTime
@@ -36,6 +38,8 @@ table fct_orders
 		sourceColumn: ship_date
 
 		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
 
 	column days_to_ship
 		dataType: int64
@@ -148,3 +152,4 @@ table fct_orders
 	annotation PBI_ResultType = Table
 
 	annotation PBI_NavigationStepName = Navigation
+

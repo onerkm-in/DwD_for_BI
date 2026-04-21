@@ -1,0 +1,85 @@
+role ExecAll
+	modelPermission: read
+
+role EastManagerStatic
+	modelPermission: read
+
+	tablePermission fct_orders = ```
+			[region] = "East"
+			```
+
+	tablePermission fct_sales_targets = ```
+			[region] = "East"
+			```
+
+	tablePermission dim_region_manager = ```
+			[region] = "East"
+			```
+
+role WestManagerStatic
+	modelPermission: read
+
+	tablePermission fct_orders = ```
+			[region] = "West"
+			```
+
+	tablePermission fct_sales_targets = ```
+			[region] = "West"
+			```
+
+	tablePermission dim_region_manager = ```
+			[region] = "West"
+			```
+
+role ConsumerAnalystStatic
+	modelPermission: read
+
+	tablePermission dim_customer = ```
+			[segment] = "Consumer"
+			```
+
+role DynamicByUser
+	modelPermission: read
+
+	tablePermission fct_orders = ```
+			VAR CurrentUser = USERPRINCIPALNAME()
+			VAR AllowedRegion =
+			    LOOKUPVALUE(
+			        dim_user[region_allowed],
+			        dim_user[user_principal_name], CurrentUser
+			    )
+			RETURN
+			    AllowedRegion = "ALL"
+			        || [region] = AllowedRegion
+			```
+
+	tablePermission fct_sales_targets = ```
+			VAR CurrentUser = USERPRINCIPALNAME()
+			VAR AllowedRegion =
+			    LOOKUPVALUE(
+			        dim_user[region_allowed],
+			        dim_user[user_principal_name], CurrentUser
+			    )
+			RETURN
+			    AllowedRegion = "ALL"
+			        || [region] = AllowedRegion
+			```
+
+	tablePermission dim_customer = ```
+			VAR CurrentUser = USERPRINCIPALNAME()
+			VAR AllowedSegment =
+			    LOOKUPVALUE(
+			        dim_user[segment_allowed],
+			        dim_user[user_principal_name], CurrentUser
+			    )
+			RETURN
+			    AllowedSegment = "ALL"
+			        || [segment] = AllowedSegment
+			```
+
+role NoMarginAnalyst
+	modelPermission: read
+
+	tablePermission fct_orders
+		columnPermission profit = None
+		columnPermission discount = None

@@ -1,0 +1,73 @@
+/// Synthetic user-to-security mapping for RLS/OLS testing.
+/// Calculated table (DATATABLE) so no Databricks round-trip is needed.
+/// Each row maps a user principal name (UPN) to the region and customer
+/// segment they are allowed to see, plus a role label used for display.
+/// The DynamicByUser role filters fct_orders via USERPRINCIPALNAME()
+/// looking up against user_principal_name in this table.
+table dim_user
+	lineageTag: 354dfd77-331d-46c1-b74f-64602d323f71
+
+	column user_principal_name
+		dataType: string
+		isKey
+		lineageTag: 501926ed-8a6c-40b2-83fe-37a7b84b1bfd
+		summarizeBy: none
+		sourceColumn: user_principal_name
+
+		annotation SummarizationSetBy = Automatic
+
+	column display_name
+		dataType: string
+		lineageTag: 89cf3fe0-a648-4ff8-b363-28676ff10204
+		summarizeBy: none
+		sourceColumn: display_name
+
+		annotation SummarizationSetBy = Automatic
+
+	column role_label
+		dataType: string
+		lineageTag: 367d5703-934a-42e4-86a1-ff3af8d35632
+		summarizeBy: none
+		sourceColumn: role_label
+
+		annotation SummarizationSetBy = Automatic
+
+	column region_allowed
+		dataType: string
+		lineageTag: 963316df-c9c1-4eaf-a869-92b92274650d
+		summarizeBy: none
+		sourceColumn: region_allowed
+
+		annotation SummarizationSetBy = Automatic
+
+	column segment_allowed
+		dataType: string
+		lineageTag: 32ae710d-5b9a-490e-8004-1012ff90057d
+		summarizeBy: none
+		sourceColumn: segment_allowed
+
+		annotation SummarizationSetBy = Automatic
+
+	partition dim_user = calculated
+		mode: import
+		source = ```
+				DATATABLE(
+				    "user_principal_name", STRING,
+				    "display_name", STRING,
+				    "role_label", STRING,
+				    "region_allowed", STRING,
+				    "segment_allowed", STRING,
+				    {
+				        { "exec.all@contoso.com",       "Executive (All)",        "Exec",            "ALL",     "ALL" },
+				        { "east.manager@contoso.com",   "East Regional Manager",  "RegionalManager", "East",    "ALL" },
+				        { "west.manager@contoso.com",   "West Regional Manager",  "RegionalManager", "West",    "ALL" },
+				        { "central.manager@contoso.com","Central Regional Mgr",   "RegionalManager", "Central", "ALL" },
+				        { "south.manager@contoso.com",  "South Regional Manager", "RegionalManager", "South",   "ALL" },
+				        { "consumer.analyst@contoso.com","Consumer Segment Lead", "SegmentAnalyst",  "ALL",     "Consumer" },
+				        { "corp.analyst@contoso.com",   "Corporate Segment Lead", "SegmentAnalyst",  "ALL",     "Corporate" },
+				        { "analyst.nomargin@contoso.com","Volume Analyst (No Margin)","Analyst",     "ALL",     "ALL" }
+				    }
+				)
+				```
+
+	annotation PBI_ResultType = Table

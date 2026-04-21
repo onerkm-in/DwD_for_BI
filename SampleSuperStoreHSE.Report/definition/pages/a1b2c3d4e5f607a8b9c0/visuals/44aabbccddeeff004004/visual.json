@@ -18,7 +18,11 @@
             {
               "field": {
                 "Measure": {
-                  "Expression": { "SourceRef": { "Entity": "_Measures" } },
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Measures"
+                    }
+                  },
                   "Property": "Target Attainment %"
                 }
               },
@@ -33,8 +37,20 @@
       "title": [
         {
           "properties": {
-            "text": { "expr": { "Literal": { "Value": "'Target Attainment %'" } } },
-            "show": { "expr": { "Literal": { "Value": "true" } } }
+            "text": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Target Attainment %'"
+                }
+              }
+            },
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            }
           }
         }
       ]

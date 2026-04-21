@@ -52,6 +52,8 @@ table fct_sales_targets
 
 		annotation SummarizationSetBy = Automatic
 
+		annotation UnderlyingDateTimeDataType = Date
+
 	column target_sales
 		dataType: double
 		lineageTag: e9f54bd2-1e4a-447a-bf8b-52b24fd907ae
@@ -104,3 +106,4 @@ table fct_sales_targets
 	annotation PBI_ResultType = Table
 
 	annotation PBI_NavigationStepName = Navigation
+

@@ -13,9 +13,9 @@ table dim_geography
 	column country
 		dataType: string
 		lineageTag: 05941a0e-dd4b-475f-994a-36e3228020fc
+		dataCategory: Country
 		summarizeBy: none
 		sourceColumn: country
-		dataCategory: Country
 
 		annotation SummarizationSetBy = Automatic
 
@@ -30,27 +30,27 @@ table dim_geography
 	column state
 		dataType: string
 		lineageTag: a1be9f43-f871-4de7-870b-b3c7115f46da
+		dataCategory: StateOrProvince
 		summarizeBy: none
 		sourceColumn: state
-		dataCategory: StateOrProvince
 
 		annotation SummarizationSetBy = Automatic
 
 	column city
 		dataType: string
 		lineageTag: 17266f0f-17fc-4077-ab24-1c823d4292c4
+		dataCategory: City
 		summarizeBy: none
 		sourceColumn: city
-		dataCategory: City
 
 		annotation SummarizationSetBy = Automatic
 
 	column postal_code
 		dataType: string
 		lineageTag: 1b1d755e-5f1c-432b-8fe9-70e275279932
+		dataCategory: PostalCode
 		summarizeBy: none
 		sourceColumn: postal_code
-		dataCategory: PostalCode
 
 		annotation SummarizationSetBy = Automatic
 
@@ -68,3 +68,4 @@ table dim_geography
 	annotation PBI_ResultType = Table
 
 	annotation PBI_NavigationStepName = Navigation
+
