@@ -914,18 +914,20 @@ function App(props: AppProps) {
                             <div className="gn-msg-body gn-msg-loading">
                                 <div className="gn-loading-header">
                                     <span className="gn-spinner" />
-                                    <span className="gn-loading-status">{insightsResult.currentStatus ?? "Analyzing..."}</span>
+                                    <span className="gn-loading-status">
+                                        {(() => {
+                                            const running = stageStatuses.filter(s => s === "running").length;
+                                            const done    = stageStatuses.filter(s => s === "done").length;
+                                            const total   = stageStatuses.length;
+                                            if (total === 0) return "Building analysis…";
+                                            const batch = Math.floor(done / 2) + 1;
+                                            const batches = Math.ceil(total / 2);
+                                            return running > 0
+                                                ? `Analysing batch ${batch} of ${batches} (${done}/${total} sections done)`
+                                                : "Finalising…";
+                                        })()}
+                                    </span>
                                 </div>
-                                {(insightsResult.statusSteps ?? []).length > 0 && (
-                                    <ul className="gn-loading-steps">
-                                        {(insightsResult.statusSteps ?? []).map((step, i, arr) => (
-                                            <li key={i} className={i === arr.length - 1 ? "gn-step-active" : "gn-step-done"}>
-                                                <span className="gn-step-icon">{i === arr.length - 1 ? "●" : "✓"}</span>
-                                                {step}
-                                            </li>
-                                        ))}
-                                    </ul>
-                                )}
                             </div>
                         </div>
                     ) : insightsResult.status === "FAILED" ? (
@@ -1873,7 +1875,17 @@ function renderInsightsSections(content: string): React.ReactNode {
     const sections: { title: string; body: string }[] = [];
     const preamble = parts.shift();
     if (preamble && preamble.trim()) {
-        sections.push({ title: "", body: preamble.trim() });
+        const preText = preamble.trim();
+        // Genie sometimes responds to stage-1 with a clarifying question
+        // instead of the requested headline. Drop pure clarifying questions
+        // (text that ends with "?" and contains no newlines) so they don't
+        // appear as a bare floating paragraph above the section cards.
+        const isClarifying = preText.endsWith("?") && !preText.includes("\n");
+        if (!isClarifying) {
+            // Treat substantial preamble as a HEADLINE card so it gets the
+            // same visual treatment as a proper ## section.
+            sections.push({ title: "HEADLINE", body: preText });
+        }
     }
     for (const chunk of parts) {
         const nl = chunk.indexOf("\n");

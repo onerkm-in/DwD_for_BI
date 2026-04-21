@@ -609,7 +609,7 @@ export function buildInsightsStagePrompts(context: ContextSummary, _roleMode: Us
         "## HEADLINE",
         "One sentence (max 25 words) stating the single most important number from the current period, its change vs. prior period, and whether overall performance is on-track, at-risk, or off-track. Use bold for numbers.",
         "",
-        "Do not add any other sections, commentary, or preamble. Start directly with `## HEADLINE`."
+        "Rules: Never ask a clarifying question. Never offer alternatives. If data is ambiguous, pick the most prominent metric and state your assumption in the sentence. Start directly with `## HEADLINE` — no preamble, no questions."
     ].join("\n");
 
     const sKpi = [
