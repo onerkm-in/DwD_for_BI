@@ -66,7 +66,7 @@
                 },
                 "domainGuidance": {
                     "displayName": "Domain-Specific Genie Instructions",
-                    "description": "Instructions sent to Genie with every question. Include business rules, KPIs, and query hints. A '## Formatting Standards' markdown table (if present) also controls how numbers display in charts and data tables.",
+                    "description": "Short report-specific instructions sent to Genie on the first turn of each session (business rules, KPIs, formatting). Cap ~8,000 characters (~3 pages). For longer guidance use the Genie Space's General Instructions in Databricks — it persists, is filtered per question, and does not cost tokens per turn.",
                     "type": { "text": true }
                 },
                 "sendContextToGenie": {

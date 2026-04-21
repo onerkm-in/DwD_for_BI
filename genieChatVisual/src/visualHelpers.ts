@@ -671,7 +671,12 @@ export function areFilterSelectionsEqual(left: Record<string, string>, right: Re
  * response latency.
  */
 export const MAX_CONTEXT_CHARS = 8000;
-export const MAX_GUIDANCE_CHARS = 4000;
+// 8,000 chars ≈ 2,000 tokens. Sized to fit roughly 3 printed pages of
+// domain guidance, which is the upper bound where LLM instruction-following
+// remains reliable ("lost-in-the-middle" degradation grows beyond this).
+// For longer domain theses, authors should use the Genie Space's own
+// General Instructions (server-side, filtered per-query, persists).
+export const MAX_GUIDANCE_CHARS = 8000;
 export const MAX_QUESTION_CHARS = 4000;
 
 export function truncateForPrompt(value: string, maxChars: number): string {
