@@ -59,6 +59,7 @@ import {
     getActiveFormatRules,
     collectHighlights,
     buildInsightsPrompt,
+    buildInsightsStagePrompts,
     buildHomeContextPayload,
     createRiskInsights,
     createOpportunityInsights,
@@ -789,6 +790,103 @@ describe('isRankOrIndexColumn', () => {
     it('requires at least 3 rows for sequential detection', () => {
         // Two rows [1,2] alone should not trigger pure-sequential heuristic
         expect(isRankOrIndexColumn('Score', [1, 2])).toBe(false);
+    });
+});
+
+describe('buildInsightsStagePrompts', () => {
+    const sampleCtx = {
+        dimensions: { Region: [], Category: [] },
+        measures: { Sales: {}, Profit: {} },
+    } as any;
+
+    it('returns six non-empty stage prompts', () => {
+        const p = buildInsightsStagePrompts(sampleCtx, 'business');
+        expect(p.stages).toHaveLength(6);
+        for (const s of p.stages) expect(s.length).toBeGreaterThan(0);
+    });
+
+    it('returns matching titles array with six entries', () => {
+        const p = buildInsightsStagePrompts(sampleCtx, 'business');
+        expect(p.titles).toEqual([
+            'HEADLINE',
+            'KPI SNAPSHOT',
+            'TRENDS',
+            'DRIVERS',
+            'RISKS',
+            'RECOMMENDED ACTIONS',
+        ]);
+    });
+
+    it('stage 1 asks for HEADLINE only', () => {
+        const { stages } = buildInsightsStagePrompts(sampleCtx, 'business');
+        expect(stages[0]).toContain('## HEADLINE');
+        expect(stages[0]).not.toContain('## KPI SNAPSHOT');
+        expect(stages[0]).not.toContain('## TRENDS');
+        expect(stages[0]).not.toContain('## RISKS');
+    });
+
+    it('stage 2 asks for KPI SNAPSHOT only', () => {
+        const { stages } = buildInsightsStagePrompts(sampleCtx, 'business');
+        expect(stages[1]).toContain('## KPI SNAPSHOT');
+        expect(stages[1]).not.toContain('## HEADLINE');
+        expect(stages[1]).not.toContain('## TRENDS');
+    });
+
+    it('stage 3 asks for TRENDS only', () => {
+        const { stages } = buildInsightsStagePrompts(sampleCtx, 'business');
+        expect(stages[2]).toContain('## TRENDS');
+        expect(stages[2]).not.toContain('## DRIVERS');
+        expect(stages[2]).not.toContain('## HEADLINE');
+    });
+
+    it('stage 4 asks for DRIVERS only', () => {
+        const { stages } = buildInsightsStagePrompts(sampleCtx, 'business');
+        expect(stages[3]).toContain('## DRIVERS');
+        expect(stages[3]).not.toContain('## TRENDS');
+        expect(stages[3]).not.toContain('## RISKS');
+    });
+
+    it('stage 5 asks for RISKS only', () => {
+        const { stages } = buildInsightsStagePrompts(sampleCtx, 'business');
+        expect(stages[4]).toContain('## RISKS');
+        expect(stages[4]).not.toContain('## RECOMMENDED ACTIONS');
+        expect(stages[4]).not.toContain('## DRIVERS');
+    });
+
+    it('stage 6 asks for RECOMMENDED ACTIONS only', () => {
+        const { stages } = buildInsightsStagePrompts(sampleCtx, 'business');
+        expect(stages[5]).toContain('## RECOMMENDED ACTIONS');
+        expect(stages[5]).not.toContain('## RISKS');
+        expect(stages[5]).not.toContain('## KPI SNAPSHOT');
+    });
+
+    it('KPI stage references measure names for the snapshot table', () => {
+        const { stages } = buildInsightsStagePrompts(sampleCtx, 'business');
+        expect(stages[1]).toContain('Sales');
+        expect(stages[1]).toContain('Profit');
+    });
+
+    it('DRIVERS stage references dimension names for attribution', () => {
+        const { stages } = buildInsightsStagePrompts(sampleCtx, 'business');
+        expect(stages[3]).toContain('Region');
+        expect(stages[3]).toContain('Category');
+    });
+
+    it('TRENDS stage references measure names', () => {
+        const { stages } = buildInsightsStagePrompts(sampleCtx, 'business');
+        expect(stages[2]).toContain('Sales');
+        expect(stages[2]).toContain('Profit');
+    });
+
+    it('falls back to generic wording when context has no dims/measures', () => {
+        const empty = { dimensions: {}, measures: {} } as any;
+        const { stages } = buildInsightsStagePrompts(empty, 'business');
+        // KPI stage uses measures
+        expect(stages[1]).toContain('available measures');
+        // TRENDS stage uses measures
+        expect(stages[2]).toContain('available measures');
+        // DRIVERS stage uses dimensions
+        expect(stages[3]).toContain('available dimensions');
     });
 });
 

@@ -6,7 +6,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { buildContext, redactPII, safeContextText, type FilterDimension } from '../src/contextBuilder';
+import { buildContext, buildMandatoryScope, redactPII, safeContextText, type FilterDimension } from '../src/contextBuilder';
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
@@ -371,8 +371,11 @@ describe('buildContext — availableFilters', () => {
 // ── buildContext — contextText formatting ─────────────────────────────────────
 describe('buildContext — contextText', () => {
     it('starts with [Power BI Context] header', () => {
+        // High-cardinality dimensions are excluded from summary.dimensions, so
+        // no MANDATORY SCOPE block is prepended and [Power BI Context] remains
+        // the leading line.
         const dv = makeDataView([
-            makeCategory('Region', '[S].[R]', ['West'])
+            makeCategory('Product', '[T].[P]', Array.from({ length: 25 }, (_, i) => `Item${i}`))
         ]);
         const result = buildContext(dv, null);
         expect(result.contextText).toMatch(/^\[Power BI Context\]/);
@@ -508,5 +511,86 @@ describe('buildContext — full combined scenario', () => {
         expect(result.contextText).toContain('[Power BI Context]');
         expect(result.contextText).toContain('Region: West, East, South');
         expect(result.contextText).toContain('Sales: 1.55M');
+    });
+});
+
+// ── buildMandatoryScope ───────────────────────────────────────────────────────
+describe('buildMandatoryScope', () => {
+    it('returns empty string when there are no dimensions', () => {
+        expect(buildMandatoryScope({})).toBe('');
+    });
+
+    it('emits the MANDATORY SCOPE header when at least one dimension is present', () => {
+        const out = buildMandatoryScope({ Region: ['East', 'West'] });
+        expect(out).toMatch(/^## ACTIVE FILTERS \(MANDATORY SCOPE\)/);
+    });
+
+    it('lists each dimension on its own line with values joined by commas', () => {
+        const out = buildMandatoryScope({
+            Region: ['East', 'West'],
+            Segment: ['Consumer'],
+        });
+        expect(out).toContain('- Region: East, West');
+        expect(out).toContain('- Segment: Consumer');
+    });
+
+    it('caps large value lists at 10 and shows +N more suffix', () => {
+        const vals = Array.from({ length: 15 }, (_, i) => `V${i}`);
+        const out = buildMandatoryScope({ Tag: vals });
+        expect(out).toContain('(+5 more)');
+        // First 10 shown
+        expect(out).toContain('V0, V1, V2, V3, V4, V5, V6, V7, V8, V9');
+    });
+
+    it('does not include +N more suffix when list is exactly at cap', () => {
+        const vals = Array.from({ length: 10 }, (_, i) => `V${i}`);
+        const out = buildMandatoryScope({ Tag: vals });
+        expect(out).not.toContain('more)');
+    });
+
+    it('tells Genie to constrain its answer to the scope', () => {
+        const out = buildMandatoryScope({ Region: ['East'] });
+        expect(out.toLowerCase()).toContain('constrain');
+    });
+});
+
+// ── buildContext — MANDATORY SCOPE integration ────────────────────────────────
+describe('buildContext — MANDATORY SCOPE block', () => {
+    it('prepends the scope block before [Power BI Context] when dimensions exist', () => {
+        const dv = makeDataView([
+            makeCategory('Region', '[S].[R]', ['West', 'East'])
+        ]);
+        const result = buildContext(dv, null);
+        expect(result.contextText).toMatch(/^## ACTIVE FILTERS \(MANDATORY SCOPE\)[\s\S]*\[Power BI Context\]/);
+    });
+
+    it('exposes mandatoryScopeText separately on the summary', () => {
+        const dv = makeDataView([
+            makeCategory('Region', '[S].[R]', ['East'])
+        ]);
+        const result = buildContext(dv, null);
+        expect(result.mandatoryScopeText).toContain('## ACTIVE FILTERS (MANDATORY SCOPE)');
+        expect(result.mandatoryScopeText).toContain('- Region: East');
+    });
+
+    it('leaves mandatoryScopeText empty and omits scope block when no dimensions captured', () => {
+        // High-cardinality dimension is excluded from summary.dimensions,
+        // so no scope block should appear.
+        const dv = makeDataView([
+            makeCategory('Product', '[T].[P]', Array.from({ length: 25 }, (_, i) => `Item${i}`))
+        ]);
+        const result = buildContext(dv, null);
+        expect(result.mandatoryScopeText).toBe('');
+        expect(result.contextText).not.toContain('MANDATORY SCOPE');
+    });
+
+    it('redacts PII from the scope block in safeContextText', () => {
+        const dv = makeDataView([
+            makeCategory('Owner', '[T].[O]', ['alice@company.com'])
+        ]);
+        const result = buildContext(dv, null);
+        expect(result.safeContextText).toContain('MANDATORY SCOPE');
+        expect(result.safeContextText).not.toContain('alice@company.com');
+        expect(result.safeContextText).toContain('[redacted-email]');
     });
 });

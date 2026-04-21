@@ -30,6 +30,13 @@ export interface ContextSummary {
     availableFilters: FilterDimension[];
     filterCount: number;
     dataUserRole?: string;
+    /**
+     * Optional prefix rendered before `[Power BI Context]`. Communicates the
+     * user-visible report scope (page filters, slicers, cross-filters) to
+     * Genie as a non-authoritative hint. Honest labelling only — this does
+     * NOT enforce RLS/OLS, which Genie cannot see through the shared PAT.
+     */
+    mandatoryScopeText: string;
 }
 
 export function buildContext(dataView: DataView | undefined, highlights: PrimitiveValue[] | null): ContextSummary {
@@ -41,7 +48,8 @@ export function buildContext(dataView: DataView | undefined, highlights: Primiti
         dimensions: {},
         measures: {},
         availableFilters: [],
-        filterCount: 0
+        filterCount: 0,
+        mandatoryScopeText: ""
     };
 
     if (!dataView?.categorical) return summary;
@@ -133,10 +141,43 @@ export function buildContext(dataView: DataView | undefined, highlights: Primiti
     }
 
     summary.filterCount = Object.keys(summary.dimensions).length;
-    summary.contextText = lines.join("\n");
+    summary.mandatoryScopeText = buildMandatoryScope(summary.dimensions);
+    summary.contextText = [summary.mandatoryScopeText, lines.join("\n")]
+        .filter(Boolean)
+        .join("\n\n");
     summary.safeContextText = safeContextText(summary.contextText);
     summary.boundFieldNames = Array.from(new Set(summary.boundFieldNames));
     return summary;
+}
+
+/**
+ * Renders the ACTIVE FILTERS block that prefixes the Power BI context.
+ *
+ * Intent: give Genie an explicit, human-readable list of the dimensional
+ * scope the report author has applied (page filters, slicers, cross-filters,
+ * and any RLS-pre-filtered categories that reach the DataView). This is a
+ * *prompt hint*, not an enforcement mechanism — Genie's runtime API accepts
+ * no filter field, and the shared PAT bypasses RLS/OLS. Callers that need
+ * airtight enforcement must use Unity Catalog row filters + OAuth OBO.
+ *
+ * Exported for unit testing.
+ */
+export function buildMandatoryScope(dimensions: Record<string, PrimitiveValue[]>): string {
+    const entries = Object.entries(dimensions);
+    if (entries.length === 0) return "";
+
+    const out: string[] = ["## ACTIVE FILTERS (MANDATORY SCOPE)"];
+    out.push("The Power BI report is currently filtered to the following scope.");
+    out.push("Constrain your answer to this scope unless the user explicitly asks otherwise.");
+    for (const [dim, vals] of entries) {
+        const display = vals
+            .slice(0, 10)
+            .map(v => String(v))
+            .join(", ");
+        const suffix = vals.length > 10 ? ` (+${vals.length - 10} more)` : "";
+        out.push(`- ${dim}: ${display}${suffix}`);
+    }
+    return out.join("\n");
 }
 
 const EMAIL_PATTERN = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;

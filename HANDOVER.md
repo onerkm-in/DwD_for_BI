@@ -1,6 +1,6 @@
 # Handover Document - Databricks Genie AI Assistant for Power BI
 
-> Version: 2026-04-20
+> Version: 2026-04-21
 > Project root: `D:\Working_Folder\Projects\Databricks_Explore`
 > Status: Active development. For the current MVP workflow, use `README.md`, `docs/README.md`, and `docs/reviews/VERIFICATION_REPORT.md`.
 
@@ -94,7 +94,8 @@ Notes:
 ### UI structure
 
 The React UI has a two-tab header (✨ AI Insights | 💬 Chat) with AI Insights as the default landing tab:
-- **AI Insights tab**: auto-fires a descriptive analytics prompt on visual load using bound fields; shows loading spinner with stepped progress; caches result; offers Regenerate and Follow-up buttons
+- **AI Insights tab**: auto-fires a descriptive analytics prompt on visual load using bound fields. Streams across **6 progressive stages** (Headline → KPI Snapshot → Trends → Drivers → Risks → Recommended Actions) — each stage is a separate Genie call that renders as soon as it returns, so the first section paints in seconds. Skeleton placeholders show pending stages; caches the composed result; offers Regenerate and Follow-up buttons. Follow-up / custom prompts collapse back to a single response section.
+- **Security posture badge** (🛡 *Scope-only*) in the header exposes the trust boundary. Respected: PBI page filters, slicers, cross-filters — forwarded as an `## ACTIVE FILTERS (MANDATORY SCOPE)` block at the top of every Genie prompt via `buildMandatoryScope()` in `contextBuilder.ts`. **Not** respected: RLS, OLS, USERPRINCIPALNAME-based roles (Genie uses a shared service identity). Regulated data must be governed downstream in Unity Catalog.
 - **Chat tab**: scrollable message thread with suggestions and filters inside the scroll area
 - Message bubbles with view toggles (Narrative / Table / Chart / SQL / Trace)
 - Animated loading spinner with live processing steps during Genie polling

@@ -573,6 +573,97 @@ export function buildInsightsPrompt(context: ContextSummary, customPrompt: strin
 }
 
 /**
+ * Three-stage progressive load. Each stage returns a tight slice of the full
+ * executive snapshot so the UI can paint cards as they arrive instead of
+ * blocking on a single 20-25s call.
+ *
+ * Stage order matches how execs actually read. Each stage is a standalone
+ * Genie call — splitting into more, smaller prompts lets the first card land
+ * much sooner (perceived latency win) at the cost of total wall-clock time.
+ * Genie is explicitly told which `## HEADING` to emit so the renderer (which
+ * splits on level-2 headings) assembles the sections cleanly as they stream
+ * in.
+ *
+ *   1. WHAT happened   → HEADLINE              (single sentence — fastest first paint)
+ *   2. WHAT happened   → KPI SNAPSHOT          (metric table)
+ *   3. WHY             → TRENDS                (time-series movement)
+ *   4. WHY             → DRIVERS               (dimensional attribution)
+ *   5. SO WHAT         → RISKS                 (anomalies, concentration)
+ *   6. SO WHAT         → RECOMMENDED ACTIONS   (decisions)
+ */
+export type InsightsStage = number;
+export interface InsightsStagePrompts {
+    /** Ordered prompts, one per stage. */
+    stages: string[];
+    /** Short section titles used for skeleton placeholders and progress UI. */
+    titles: string[];
+}
+
+export function buildInsightsStagePrompts(context: ContextSummary, _roleMode: UserMode): InsightsStagePrompts {
+    const dims = Object.keys(context.dimensions).length > 0 ? Object.keys(context.dimensions).join(", ") : "available dimensions";
+    const meas = Object.keys(context.measures).length > 0 ? Object.keys(context.measures).join(", ") : "available measures";
+
+    const sHeadline = [
+        "Produce EXACTLY one markdown section and nothing else.",
+        "",
+        "## HEADLINE",
+        "One sentence (max 25 words) stating the single most important number from the current period, its change vs. prior period, and whether overall performance is on-track, at-risk, or off-track. Use bold for numbers.",
+        "",
+        "Do not add any other sections, commentary, or preamble. Start directly with `## HEADLINE`."
+    ].join("\n");
+
+    const sKpi = [
+        "Produce EXACTLY one markdown section and nothing else.",
+        "",
+        "## KPI SNAPSHOT",
+        `A markdown pipe table with columns: KPI | Current | Prior | Δ % / Δ pp | Status. Cover each metric: ${meas}. Status column should be one of 🟢 on-track / 🟡 watch / 🔴 at-risk. Use ▲/▼ in the Δ column.`,
+        "",
+        "Do not add any other sections, headline, or commentary. Start directly with `## KPI SNAPSHOT`."
+    ].join("\n");
+
+    const sTrends = [
+        "Produce EXACTLY one markdown section and nothing else.",
+        "",
+        "## TRENDS",
+        `3 to 5 short bullets describing directional movement in the key metrics (${meas}). Each bullet: one metric, direction (▲/▼), magnitude, and the most likely cause in one clause.`,
+        "",
+        "Do not restate the headline or KPIs. Start directly with `## TRENDS`."
+    ].join("\n");
+
+    const sDrivers = [
+        "Produce EXACTLY one markdown section and nothing else.",
+        "",
+        "## DRIVERS",
+        `A markdown pipe table with columns: Dimension | Top Contributor | Contribution. Pick the 3-5 dimensions from (${dims}) that explain the most variance in the headline metric. Contribution can be a % or a directional label (high/medium/low).`,
+        "",
+        "Do not restate trends. Start directly with `## DRIVERS`."
+    ].join("\n");
+
+    const sRisks = [
+        "Produce EXACTLY one markdown section and nothing else.",
+        "",
+        "## RISKS",
+        "Top 3 risks or warning signs in the current data — declining metrics, concentration risk, anomalies. One bullet each, ≤20 words, lead with the risk in bold.",
+        "",
+        "Do not restate trends or drivers. Start directly with `## RISKS`."
+    ].join("\n");
+
+    const sActions = [
+        "Produce EXACTLY one markdown section and nothing else.",
+        "",
+        "## RECOMMENDED ACTIONS",
+        "Exactly 3 numbered actions a business owner can take this week. Each action: imperative verb, specific target (metric or segment), expected impact. ≤25 words per action.",
+        "",
+        "Do not restate risks. Start directly with `## RECOMMENDED ACTIONS`."
+    ].join("\n");
+
+    return {
+        stages: [sHeadline, sKpi, sTrends, sDrivers, sRisks, sActions],
+        titles: ["HEADLINE", "KPI SNAPSHOT", "TRENDS", "DRIVERS", "RISKS", "RECOMMENDED ACTIONS"]
+    };
+}
+
+/**
  * Copilot-style suggested prompts shown as quick-chip buttons above the
  * narrative. These are intentionally short, action-oriented, and cover the
  * most common summarisation intents a report author would want to switch

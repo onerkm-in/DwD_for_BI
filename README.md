@@ -133,7 +133,17 @@ Power BI Report
 - **Two-tab UI**: ✨ AI Insights (auto-generated analytics, default tab) |
   💬 Chat (conversational Q&A)
 - **AI Insights** auto-fires a descriptive analytics prompt on load using
-  bound fields; results are cached and can be regenerated
+  bound fields; results stream across **6 progressive stages** (Headline →
+  KPI Snapshot → Trends → Drivers → Risks → Recommended Actions) so the
+  first section paints in seconds instead of waiting for the full report.
+  Results are cached and can be regenerated.
+- **Security posture badge** (🛡 *Scope-only*) in the visual header makes
+  the trust boundary explicit: Power BI page filters, slicers, and
+  cross-filters are forwarded to Genie as an **`## ACTIVE FILTERS
+  (MANDATORY SCOPE)`** prompt block. RLS / OLS / USERPRINCIPALNAME roles
+  are **not** enforced — Genie runs through a shared service identity, so
+  regulated data must be governed by Unity Catalog row filters + column
+  masks and OAuth on-behalf-of.
 - **Dev tools modal** accessible via gear icon (always visible) — Diagnostics
   and Session Log for troubleshooting
 - **Proxy** in `proxy/server.js`: Express-based, enriches query results inline,

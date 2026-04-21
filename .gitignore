@@ -63,3 +63,20 @@ desktop.ini
 *.swp
 *.bak
 *.tmp
+
+# Non-tool working artifacts (generated / runtime / local-only)
+genie-feedback.jsonl
+**/genie-feedback.jsonl
+proxy/config.json
+proxy/feedback.log
+*.har
+*.pbip.TMP
+.pbi-cache/
+**/.pbi/
+# Build stats / bundle analyzer output
+**/webpack.statistics*.html
+# Generated bundled visual (kept out of source; rebuild via `pbiviz package`)
+genieChatVisual/dist/
+# Local memory / session scratch
+.memory/
+/memories/session/

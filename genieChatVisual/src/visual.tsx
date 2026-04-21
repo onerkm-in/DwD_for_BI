@@ -33,6 +33,7 @@ import {
     buildGenieRequest,
     buildHomeContextPayload,
     buildInsightsPrompt,
+    buildInsightsStagePrompts,
     buildLinePoints,
     buildLocalHomeModel,
     CHART_OPTIONS,
@@ -196,6 +197,15 @@ function App(props: AppProps) {
     const [insightsGeneratedAt, setInsightsGeneratedAt] = useState<number | null>(null);
     const [insightsCustomPrompt, setInsightsCustomPrompt] = useState("");
     const [insightsActivePromptId, setInsightsActivePromptId] = useState<string | null>(null);
+    // Progressive load: one Genie call per section. Each stage independently
+    // goes "pending" → "running" → "done" | "error" so the UI can paint cards
+    // as they arrive. The number of stages is driven by buildInsightsStagePrompts
+    // (currently 6: headline, kpis, trends, drivers, risks, actions). When
+    // overridePrompt is used (chips / custom prompt) we collapse to a single
+    // stage — chip prompts don't follow the fixed `## HEADING` structure.
+    type StageStatus = "idle" | "pending" | "running" | "done" | "error";
+    const [stageStatuses, setStageStatuses] = useState<StageStatus[]>([]);
+    const [pendingStageTitles, setPendingStageTitles] = useState<string[]>([]);
     // Tick every 15s so the "N seconds ago" label in the insights header stays fresh
     // without burning CPU.
     const [nowTick, setNowTick] = useState(Date.now());
@@ -521,22 +531,24 @@ function App(props: AppProps) {
         : dedupeActions([...STATIC_ACTIONS, ...(home.suggestedActions ?? [])]);
 
     // ── AI Insights runner ────────────────────────────────────────────────────
-    // Extracted so the initial auto-fire, the "Regenerate" button, the
-    // suggested-prompt chips and the custom-prompt compose box all go through
-    // the same code path. `overridePrompt` takes precedence over the configured
-    // insightsPrompt; when undefined the default prompt from the settings
-    // Instructions panel is used.
+    // Three-stage progressive load for sub-6s first paint:
+    //   Stage 1 — HEADLINE + KPI SNAPSHOT   (what happened)
+    //   Stage 2 — TRENDS + DRIVERS          (why)
+    //   Stage 3 — RISKS + RECOMMENDED ACTIONS (so what)
+    //
+    // Each stage is an independent Genie call; as each returns its content is
+    // appended to insightsResult.content (already uses `## HEADING` splitter
+    // in renderInsightsSections) and the corresponding stageNStatus flips to
+    // "done". Pending stages render as skeleton cards.
+    //
+    // `overridePrompt` (chip or custom prompt) collapses to a single Stage 1
+    // call — the chips don't follow the fixed section structure.
     const runInsights = useCallback((overridePrompt?: string) => {
         const client = clientRef.current;
         if (!client || !isConfigured) return;
 
         setInsightsBusy(true);
-
-        const basePrompt = (overridePrompt && overridePrompt.trim())
-            ? overridePrompt.trim()
-            : props.settings.insightsPrompt;
-        const insightsPrompt = buildInsightsPrompt(props.context, basePrompt, roleMode);
-        const pendingInsight: ChatMessageViewModel = {
+        setInsightsResult({
             id: createLocalId("insights"),
             role: "assistant",
             status: "RUNNING",
@@ -544,21 +556,48 @@ function App(props: AppProps) {
             viewMode: "narrative",
             currentStatus: "Building analysis prompt...",
             statusSteps: ["Building analysis prompt..."]
+        });
+
+        const hasOverride = !!(overridePrompt && overridePrompt.trim());
+        const stagePrompts = buildInsightsStagePrompts(props.context, roleMode);
+        const prompts: string[] = hasOverride
+            ? [buildInsightsPrompt(props.context, overridePrompt, roleMode)]
+            : stagePrompts.stages;
+        const titles: string[] = hasOverride ? ["RESPONSE"] : stagePrompts.titles;
+
+        // Initialise per-stage status. Stage 0 starts "running", the rest
+        // "pending" so skeleton cards render immediately.
+        const initialStatuses: StageStatus[] = prompts.map((_, i) => i === 0 ? "running" : "pending");
+        setStageStatuses(initialStatuses);
+        setPendingStageTitles(titles);
+
+        // Local mirror of stage statuses so the error handler can find the
+        // running stage without waiting for React state to flush.
+        const statusesRef: StageStatus[] = [...initialStatuses];
+        const updateStatus = (index: number, next: StageStatus) => {
+            statusesRef[index] = next;
+            setStageStatuses(prev => {
+                const copy = [...prev];
+                copy[index] = next;
+                return copy;
+            });
         };
-        setInsightsResult(pendingInsight);
 
-        // Insights always runs as a brand-new conversation, so guidance goes on
-        // this turn. contextText stays empty to avoid the proxy double-send.
-        client.startConversation(
-            buildGenieRequest(insightsPrompt, "summary", props.context, selectedFilters, props.settings.domainGuidance, props.settings.sendContextToGenie),
-            { intent: "summary", contextText: "" }
-        ).then(async (start) => {
-            setInsightsResult(prev => prev ? {
-                ...prev,
-                currentStatus: "Connecting to Genie...",
-                statusSteps: [...(prev.statusSteps ?? []), "Connecting to Genie..."]
-            } : prev);
-
+        const runStage = async (index: number, accumulated: string): Promise<string> => {
+            updateStatus(index, "running");
+            // First stage carries domain guidance; later stages don't (same
+            // guidance already priced into the first turn, and each stage is
+            // a fresh conversation anyway).
+            const includeGuidance = index === 0;
+            const req = buildGenieRequest(
+                prompts[index],
+                "summary",
+                props.context,
+                selectedFilters,
+                includeGuidance ? props.settings.domainGuidance : "",
+                props.settings.sendContextToGenie
+            );
+            const start = await client.startConversation(req, { intent: "summary", contextText: "" });
             const response = await client.waitForMessageWithProgress(
                 start.conversationId,
                 start.messageId,
@@ -566,35 +605,60 @@ function App(props: AppProps) {
                     const label = formatGenieStatus(progress);
                     setInsightsResult(prev => {
                         if (!prev) return prev;
+                        const stageLabel = prompts.length > 1 ? `Stage ${index + 1}/${prompts.length}: ${label}` : label;
                         const steps = prev.statusSteps ?? [];
-                        if (!steps.includes(label)) {
-                            return { ...prev, currentStatus: label, statusSteps: [...steps, label] };
+                        if (!steps.includes(stageLabel)) {
+                            return { ...prev, currentStatus: stageLabel, statusSteps: [...steps, stageLabel] };
                         }
-                        return { ...prev, currentStatus: label };
+                        return { ...prev, currentStatus: stageLabel };
                     });
                 }
             );
-
-            setInsightsResult({
-                ...response,
-                id: response.id || pendingInsight.id,
+            const piece = (response.content ?? "").trim();
+            const nextContent = accumulated ? `${accumulated}\n\n${piece}` : piece;
+            setInsightsResult(prev => ({
+                ...(prev ?? { id: createLocalId("insights"), role: "assistant" } as ChatMessageViewModel),
+                id: prev?.id || response.id,
                 role: "assistant",
+                status: index === prompts.length - 1 ? (response.status || "COMPLETED") : "RUNNING",
+                content: nextContent,
                 viewMode: getDefaultViewMode(response, canShowSql, canShowTrace),
-            });
-            setInsightsGeneratedAt(Date.now());
-            logSession("INFO", "AI Insights generated successfully.");
-        }).catch((error: any) => {
-            setInsightsResult({
-                id: pendingInsight.id,
-                role: "system",
-                status: "FAILED",
-                content: error?.message ?? "Failed to generate AI Insights."
-            });
-            logSession("ERROR", `AI Insights failed: ${error?.message ?? "Unknown error"}`);
-        }).finally(() => {
-            setInsightsBusy(false);
-        });
-    }, [isConfigured, props.context, props.settings, selectedFilters, roleMode, promptContextPreview, canShowSql, canShowTrace]);
+                sqlQuery: prev?.sqlQuery || response.sqlQuery,
+                queryResult: prev?.queryResult || response.queryResult,
+                trace: prev?.trace || response.trace
+            }));
+            updateStatus(index, "done");
+            return nextContent;
+        };
+
+        (async () => {
+            let acc = "";
+            try {
+                for (let i = 0; i < prompts.length; i++) {
+                    acc = await runStage(i, acc);
+                }
+                setInsightsGeneratedAt(Date.now());
+                logSession("INFO", `AI Insights generated (${prompts.length} stage${prompts.length > 1 ? "s" : ""}).`);
+            } catch (error: any) {
+                // Mark the stage that was running as errored; earlier completed
+                // stages keep their content visible so the user sees partial
+                // results instead of losing everything.
+                const failedIndex = statusesRef.findIndex(s => s === "running");
+                if (failedIndex >= 0) updateStatus(failedIndex, "error");
+                setInsightsResult(prev => prev && prev.content
+                    ? { ...prev, status: "COMPLETED" } // keep partial
+                    : {
+                        id: prev?.id ?? createLocalId("insights"),
+                        role: "system",
+                        status: "FAILED",
+                        content: error?.message ?? "Failed to generate AI Insights."
+                    });
+                logSession("ERROR", `AI Insights failed: ${error?.message ?? "Unknown error"}`);
+            } finally {
+                setInsightsBusy(false);
+            }
+        })();
+    }, [isConfigured, props.context, props.settings, selectedFilters, roleMode, canShowSql, canShowTrace]);
 
     // ── AI Insights auto-fire ─────────────────────────────────────────────────
     useEffect(() => {
@@ -619,6 +683,8 @@ function App(props: AppProps) {
         }
         insightsFiredRef.current = false;
         setInsightsResult(null);
+        setStageStatuses([]);
+        setPendingStageTitles([]);
         logSession("INFO", "Apply/Refresh pulse — re-running AI Insights.");
     }, [
         props.settings.refreshInsights,
@@ -653,6 +719,16 @@ function App(props: AppProps) {
                     </button>
                 </div>
                 <div className="gn-header-right">
+                    <button
+                        type="button"
+                        className="gn-security-badge"
+                        title={"🛡 Genie security posture\n\nRespects: Power BI page filters, slicers, cross-filters (shown as ACTIVE FILTERS scope).\nDoes NOT respect: RLS row-level security, OLS object-level security, or USERPRINCIPALNAME-based roles — Genie runs through a shared service identity.\n\nFor regulated data: enforce access with Unity Catalog row filters + column masks and OAuth on-behalf-of. Prompt-level scope is a hint, not enforcement."}
+                        aria-label="Genie security posture — respects PBI filters, does not respect RLS/OLS. Click for details."
+                        onClick={() => setShowDevModal(true)}
+                    >
+                        <span aria-hidden="true">🛡</span>
+                        <span className="gn-security-badge-label">Scope-only</span>
+                    </button>
                     <button
                         className="gn-info-btn"
                         title={"Genie for Power BI\n\nConnection Modes:\n • Auto — use proxy if API Base URL is set, else direct\n • Proxy — route via a running proxy (API Base URL required)\n • Direct — browser calls Databricks directly (Token + Space ID required)\n\nSee the Report Author Guide for full setup and troubleshooting."}
@@ -755,7 +831,12 @@ function App(props: AppProps) {
                             <h3>AI Insights</h3>
                             <p>{isConfigured ? "Generating insights..." : "Connect to Databricks to generate AI Insights."}</p>
                         </div>
-                    ) : insightsResult.status === "RUNNING" ? (
+                    ) : insightsResult.status === "RUNNING" && !(insightsResult.content || "").trim() ? (
+                        // Full-screen loader ONLY when we have zero content yet
+                        // (i.e. stage 1 hasn't returned). Once stage 1 content
+                        // arrives we fall through to the completed branch which
+                        // renders real sections + skeleton cards for pending
+                        // later stages.
                         <div className="gn-insights-loading">
                             <span className="gn-insights-icon">✨</span>
                             <h3>Generating AI Insights</h3>
@@ -809,7 +890,23 @@ function App(props: AppProps) {
                                     {insightsResult.viewMode === "sql" && insightsResult.sqlQuery ? (
                                         <pre className="gn-code" dangerouslySetInnerHTML={{ __html: highlightSql(insightsResult.sqlQuery) }} />
                                     ) : (
-                                        renderInsightsSections(insightsResult.content || "")
+                                        <>
+                                            {renderInsightsSections(insightsResult.content || "")}
+                                            {/* Progressive skeleton / error cards for stages that
+                                                haven't completed yet. One card per pending/running/
+                                                error stage, titled from pendingStageTitles so the
+                                                skeleton matches the prompt structure. */}
+                                            {stageStatuses.map((status, i) => {
+                                                const title = pendingStageTitles[i] ?? `STAGE ${i + 1}`;
+                                                if (status === "running" || status === "pending") {
+                                                    return <React.Fragment key={`sk-${i}`}>{renderStageSkeleton(title)}</React.Fragment>;
+                                                }
+                                                if (status === "error") {
+                                                    return <React.Fragment key={`se-${i}`}>{renderStageError(title)}</React.Fragment>;
+                                                }
+                                                return null;
+                                            })}
+                                        </>
                                     )}
                                 </div>
                             </div>
@@ -1668,6 +1765,33 @@ function inlineFormat(text: string): React.ReactNode {
  * Kept deliberately in this file (not visualHelpers) because it couples
  * to renderNarrative / inlineFormat which live here.
  */
+function renderStageSkeleton(title: string): React.ReactNode {
+    return (
+        <section key={`skeleton-${title}`} className="gn-insights-section gn-insights-section--skeleton" aria-busy="true" aria-label={`${title} loading`}>
+            <h3 className="gn-insights-section-title">
+                {title}
+                <span className="gn-insights-skeleton-dot" />
+            </h3>
+            <div className="gn-insights-skeleton-lines">
+                <span className="gn-insights-skeleton-line" style={{ width: "92%" }} />
+                <span className="gn-insights-skeleton-line" style={{ width: "78%" }} />
+                <span className="gn-insights-skeleton-line" style={{ width: "85%" }} />
+            </div>
+        </section>
+    );
+}
+
+function renderStageError(title: string): React.ReactNode {
+    return (
+        <section key={`error-${title}`} className="gn-insights-section gn-insights-section--error" role="alert">
+            <h3 className="gn-insights-section-title">{title}</h3>
+            <p className="gn-insights-section-error">
+                Couldn't load this section. Use ↻ Refresh to try again.
+            </p>
+        </section>
+    );
+}
+
 function renderInsightsSections(content: string): React.ReactNode {
     const text = content.trim();
     if (!text) return <div className="gn-msg-body">{renderNarrative("No response returned.")}</div>;
