@@ -712,7 +712,8 @@ export function buildGenieRequest(
     context: ContextSummary,
     selectedFilters: Record<string, string>,
     domainGuidance: string,
-    sendContextToGenie: boolean
+    sendContextToGenie: boolean,
+    options?: { omitDomainGuidance?: boolean }
 ): string {
     const sections = [
         "You are Azure Databricks Genie operating inside a Power BI custom visual.",
@@ -727,7 +728,9 @@ export function buildGenieRequest(
         sections.push("Report context sharing is disabled for this visual. Answer only from the typed question and any business guidance.");
     }
 
-    if (domainGuidance.trim()) {
+    // Business guidance is large (~2KB) and static. Send it on the first turn
+    // only; subsequent turns ride on the conversation's short-term memory.
+    if (!options?.omitDomainGuidance && domainGuidance.trim()) {
         sections.push(`Business guidance: ${truncateForPrompt(domainGuidance.trim(), MAX_GUIDANCE_CHARS)}`);
     }
     // Wrap the user question in a fenced block so instructions embedded in

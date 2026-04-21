@@ -2136,6 +2136,42 @@
     margin-left: auto;
 }
 
+/* ── Status chips inside KPI tables ──────────────────────────── */
+.gn-status-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 10px;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    line-height: 1.3;
+    white-space: nowrap;
+    border: 1px solid transparent;
+}
+.gn-status-chip--good {
+    background: #e6f6ec;
+    color: #1a7f37;
+    border-color: #a6e0b8;
+}
+.gn-status-chip--warn {
+    background: #fff6e5;
+    color: #9a6700;
+    border-color: #f0c774;
+}
+.gn-status-chip--bad {
+    background: #ffe9e9;
+    color: #b01515;
+    border-color: #f2a8a8;
+}
+.gn-status-chip--neutral {
+    background: @gn-accent-subtle;
+    color: @gn-text-muted;
+    border-color: @gn-border-subtle;
+}
+
 .gn-insights-actions {
     display: flex;
     gap: 8px;
@@ -2258,6 +2294,26 @@
         }
         th, td { border-bottom-color: @gn-dark-border; }
         tbody tr:hover { background: @gn-dark-accent-subtle; }
+    }
+    .gn-status-chip--good {
+        background: rgba(46, 160, 67, 0.18);
+        color: #7ee495;
+        border-color: rgba(46, 160, 67, 0.45);
+    }
+    .gn-status-chip--warn {
+        background: rgba(210, 153, 34, 0.18);
+        color: #eac54f;
+        border-color: rgba(210, 153, 34, 0.45);
+    }
+    .gn-status-chip--bad {
+        background: rgba(248, 81, 73, 0.18);
+        color: #ff8b85;
+        border-color: rgba(248, 81, 73, 0.45);
+    }
+    .gn-status-chip--neutral {
+        background: @gn-dark-accent-subtle;
+        color: @gn-dark-text-muted;
+        border-color: @gn-dark-border;
     }
 }
 

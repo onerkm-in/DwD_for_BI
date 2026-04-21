@@ -264,6 +264,17 @@ describe('buildGenieRequest', () => {
         const result = buildGenieRequest('Q?', 'drilldown', makeContext(), {}, 'Focus on APAC', true);
         expect(result).toContain('Focus on APAC');
     });
+
+    it('omits business guidance when omitDomainGuidance option is true', () => {
+        // Simulates the continue-turn path: guidance was sent on turn 1 and
+        // should not be re-sent on turns 2+ (token-efficiency optimisation).
+        const result = buildGenieRequest(
+            'Q?', 'drilldown', makeContext(), {}, 'Focus on APAC', true,
+            { omitDomainGuidance: true }
+        );
+        expect(result).not.toContain('Focus on APAC');
+        expect(result).not.toContain('Business guidance');
+    });
 });
 
 describe('analyzeDataShape', () => {

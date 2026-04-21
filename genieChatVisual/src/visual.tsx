@@ -374,12 +374,15 @@ function App(props: AppProps) {
                 props.context,
                 selectedFilters,
                 props.settings.domainGuidance,
-                props.settings.sendContextToGenie
+                props.settings.sendContextToGenie,
+                { omitDomainGuidance: !!conversationId }
             );
-            const contextText = props.settings.sendContextToGenie ? promptContextPreview : "";
+            // contextText is intentionally empty: buildGenieRequest already embeds
+            // context + guidance into `content`. Sending it again via the proxy's
+            // contextText field would double the prompt (and the token bill).
             const start = conversationId
-                ? await client.sendMessage(conversationId, request, { intent, contextText })
-                : await client.startConversation(request, { intent, contextText });
+                ? await client.sendMessage(conversationId, request, { intent, contextText: "" })
+                : await client.startConversation(request, { intent, contextText: "" });
             const resolvedConversationId = start.conversationId || conversationId;
             if (resolvedConversationId) {
                 setConversationId(resolvedConversationId);
@@ -544,10 +547,11 @@ function App(props: AppProps) {
         };
         setInsightsResult(pendingInsight);
 
-        const contextText = props.settings.sendContextToGenie ? promptContextPreview : "";
+        // Insights always runs as a brand-new conversation, so guidance goes on
+        // this turn. contextText stays empty to avoid the proxy double-send.
         client.startConversation(
             buildGenieRequest(insightsPrompt, "summary", props.context, selectedFilters, props.settings.domainGuidance, props.settings.sendContextToGenie),
-            { intent: "summary", contextText }
+            { intent: "summary", contextText: "" }
         ).then(async (start) => {
             setInsightsResult(prev => prev ? {
                 ...prev,
@@ -1739,6 +1743,10 @@ function renderSectionBody(body: string): React.ReactNode {
                 rows.push(lines[i].trim().slice(1, -1).split("|").map(c => c.trim()));
                 i += 1;
             }
+            // Identify the Status column (if any) so we can render status chips
+            // instead of raw emoji / keyword cells. Fall back to plain inline
+            // format for every other column.
+            const statusColIdx = header.findIndex(h => /^status$/i.test(h.trim()));
             blocks.push(
                 <table key={`t-${blocks.length}`} className="gn-insights-table">
                     <thead>
@@ -1747,7 +1755,11 @@ function renderSectionBody(body: string): React.ReactNode {
                     <tbody>
                         {rows.map((r, ri) => (
                             <tr key={ri}>
-                                {r.map((c, ci) => <td key={ci}>{inlineFormat(c)}</td>)}
+                                {r.map((c, ci) => (
+                                    <td key={ci}>
+                                        {ci === statusColIdx ? renderStatusChip(c) : inlineFormat(c)}
+                                    </td>
+                                ))}
                             </tr>
                         ))}
                     </tbody>
@@ -1761,4 +1773,38 @@ function renderSectionBody(body: string): React.ReactNode {
     }
     flushParagraph();
     return <>{blocks}</>;
+}
+
+/**
+ * Maps a free-text Status cell ("on track", "🟢 Good", "AT RISK", "critical")
+ * to a coloured chip. Unrecognised text falls back to a neutral chip so the
+ * column still looks consistent.
+ */
+function renderStatusChip(raw: string): React.ReactNode {
+    const clean = raw.replace(/[*`]/g, "").trim();
+    if (!clean) return null;
+    const lower = clean.toLowerCase();
+
+    let tone: "good" | "warn" | "bad" | "neutral" = "neutral";
+    if (
+        /🟢|✅|✔|green/.test(clean) ||
+        /\b(on[-\s]?track|good|healthy|positive|strong|improving|up)\b/.test(lower)
+    ) {
+        tone = "good";
+    } else if (
+        /🟡|⚠|amber|yellow/.test(clean) ||
+        /\b(at[-\s]?risk|watch|caution|flat|stable|neutral)\b/.test(lower)
+    ) {
+        tone = "warn";
+    } else if (
+        /🔴|❌|✖|red/.test(clean) ||
+        /\b(off[-\s]?track|bad|critical|declining|weak|down|alert|breach)\b/.test(lower)
+    ) {
+        tone = "bad";
+    }
+
+    // Strip the colour emoji from the display text — the chip colour carries
+    // that signal already, and leaving it in makes the chip look noisy.
+    const display = clean.replace(/[🟢🟡🔴✅❌✔✖⚠]/g, "").trim() || clean;
+    return <span className={`gn-status-chip gn-status-chip--${tone}`}>{display}</span>;
 }
