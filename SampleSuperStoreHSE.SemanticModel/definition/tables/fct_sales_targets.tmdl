@@ -1,0 +1,106 @@
+table fct_sales_targets
+	lineageTag: 90ea4916-001a-4436-8ff6-be93e65d944d
+
+	column region
+		dataType: string
+		lineageTag: 79370aea-0b49-40dc-a656-81d5fd7d3b02
+		summarizeBy: none
+		sourceColumn: region
+
+		annotation SummarizationSetBy = Automatic
+
+	column category
+		dataType: string
+		lineageTag: 7e8f1c4e-adbb-4566-bf79-48871c55e270
+		summarizeBy: none
+		sourceColumn: category
+
+		annotation SummarizationSetBy = Automatic
+
+	column category_id
+		dataType: string
+		lineageTag: b7c94c0c-fd18-414b-bb98-2f792c56e150
+		summarizeBy: none
+		sourceColumn: category_id
+
+		annotation SummarizationSetBy = Automatic
+
+	column target_year
+		dataType: int64
+		formatString: 0
+		lineageTag: 6c677efa-d37b-4d54-ba60-9704726819b4
+		summarizeBy: none
+		sourceColumn: target_year
+
+		annotation SummarizationSetBy = Automatic
+
+	column target_month
+		dataType: int64
+		formatString: 0
+		lineageTag: c75c15ed-1748-48d7-b274-387f379b50e0
+		summarizeBy: none
+		sourceColumn: target_month
+
+		annotation SummarizationSetBy = Automatic
+
+	column target_date
+		dataType: dateTime
+		formatString: Long Date
+		lineageTag: 721363cf-a2fb-431d-a9ba-1e8b6d92c523
+		summarizeBy: none
+		sourceColumn: target_date
+
+		annotation SummarizationSetBy = Automatic
+
+	column target_sales
+		dataType: double
+		lineageTag: e9f54bd2-1e4a-447a-bf8b-52b24fd907ae
+		summarizeBy: sum
+		sourceColumn: target_sales
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column target_profit
+		dataType: double
+		lineageTag: e1b182b8-a7db-4c1a-9fa9-4470e61c8798
+		summarizeBy: sum
+		sourceColumn: target_profit
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column target_margin_pct
+		dataType: double
+		formatString: 0.00%;-0.00%;0.00%
+		lineageTag: c916bdca-2323-462a-bb11-f4a79ac0943f
+		summarizeBy: average
+		sourceColumn: target_margin_pct
+
+		annotation SummarizationSetBy = Automatic
+
+	column growth_factor
+		dataType: double
+		formatString: 0.00%;-0.00%;0.00%
+		lineageTag: 08c17ca1-4810-4778-b51f-3fa1c2c4629d
+		summarizeBy: average
+		sourceColumn: growth_factor
+
+		annotation SummarizationSetBy = Automatic
+
+	partition fct_sales_targets = m
+		mode: import
+		source =
+				let
+				    Source = DatabricksMultiCloud.Catalogs("dbc-f88d29ce-4aa2.cloud.databricks.com", "/sql/1.0/warehouses/6510da50329f1e85", [Catalog=null, Database=null, QueryTags=null, EnableAutomaticProxyDiscovery=null, Implementation="2.0"]),
+				    workspace_Database = Source{[Name="workspace",Kind="Database"]}[Data],
+				    databrickspractice_Schema = workspace_Database{[Name="databrickspractice",Kind="Schema"]}[Data],
+				    vw_smpl_fct_sales_targets_View = databrickspractice_Schema{[Name="vw_smpl_fct_sales_targets",Kind="View"]}[Data]
+				in
+				    vw_smpl_fct_sales_targets_View
+
+	annotation PBI_ResultType = Table
+
+	annotation PBI_NavigationStepName = Navigation

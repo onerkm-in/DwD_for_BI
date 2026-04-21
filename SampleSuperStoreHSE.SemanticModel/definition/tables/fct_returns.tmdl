@@ -1,0 +1,88 @@
+table fct_returns
+	lineageTag: 3bd2a6e8-49bd-45ed-8387-c364e3c21749
+
+	column order_id
+		dataType: string
+		lineageTag: da71e024-f14d-4f04-aa85-4023b3aa6f38
+		summarizeBy: none
+		sourceColumn: order_id
+
+		annotation SummarizationSetBy = Automatic
+
+	column return_flag
+		dataType: string
+		lineageTag: db6eb39b-2b2b-4717-96a9-0df9df95d365
+		summarizeBy: none
+		sourceColumn: return_flag
+
+		annotation SummarizationSetBy = Automatic
+
+	column returned_sales
+		dataType: double
+		lineageTag: 57c15807-c035-49c5-8f3a-6fec42aa77bb
+		summarizeBy: sum
+		sourceColumn: returned_sales
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column returned_profit
+		dataType: double
+		lineageTag: 3f7db5cd-0961-4f61-9c01-19c69bbe3364
+		summarizeBy: sum
+		sourceColumn: returned_profit
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column returned_quantity
+		dataType: int64
+		formatString: 0
+		lineageTag: b8e54358-4f70-4e0b-8b2d-0f2b0f7aab11
+		summarizeBy: sum
+		sourceColumn: returned_quantity
+
+		annotation SummarizationSetBy = Automatic
+
+	column line_item_count
+		dataType: int64
+		formatString: 0
+		lineageTag: 68493b19-d3eb-4f5d-86b8-09e3f9e6b162
+		summarizeBy: sum
+		sourceColumn: line_item_count
+
+		annotation SummarizationSetBy = Automatic
+
+	column first_order_date
+		dataType: dateTime
+		formatString: Long Date
+		lineageTag: 37f1831d-36a9-4721-a840-d902d7068ebd
+		summarizeBy: none
+		sourceColumn: first_order_date
+
+		annotation SummarizationSetBy = Automatic
+
+	column region
+		dataType: string
+		lineageTag: 4da87da1-4886-44a4-bfcf-fea6ba19b487
+		summarizeBy: none
+		sourceColumn: region
+
+		annotation SummarizationSetBy = Automatic
+
+	partition fct_returns = m
+		mode: import
+		source =
+				let
+				    Source = DatabricksMultiCloud.Catalogs("dbc-f88d29ce-4aa2.cloud.databricks.com", "/sql/1.0/warehouses/6510da50329f1e85", [Catalog=null, Database=null, QueryTags=null, EnableAutomaticProxyDiscovery=null, Implementation="2.0"]),
+				    workspace_Database = Source{[Name="workspace",Kind="Database"]}[Data],
+				    databrickspractice_Schema = workspace_Database{[Name="databrickspractice",Kind="Schema"]}[Data],
+				    vw_smpl_fct_returns_View = databrickspractice_Schema{[Name="vw_smpl_fct_returns",Kind="View"]}[Data]
+				in
+				    vw_smpl_fct_returns_View
+
+	annotation PBI_ResultType = Table
+
+	annotation PBI_NavigationStepName = Navigation

@@ -1,0 +1,73 @@
+model Model
+	culture: en-IN
+	defaultPowerBIDataSourceVersion: powerBI_V3
+	sourceQueryCulture: en-US
+	dataAccessOptions
+		legacyRedirects
+		returnErrorValuesAsNull
+
+annotation PBI_QueryOrder = ["fct_orders","fct_returns","fct_sales_targets","dim_customer","dim_product","dim_sub_category","dim_category","dim_geography","dim_region_manager","dim_ship_mode","dim_date","_Measures"]
+
+annotation __PBI_TimeIntelligenceEnabled = 0
+
+annotation PBI_ProTooling = ["DevMode","TMDL-Extension"]
+
+ref table fct_orders
+ref table fct_returns
+ref table fct_sales_targets
+ref table dim_customer
+ref table dim_product
+ref table dim_sub_category
+ref table dim_category
+ref table dim_geography
+ref table dim_region_manager
+ref table dim_ship_mode
+ref table dim_date
+ref table _Measures
+
+ref cultureInfo en-IN
+
+relationship hse_rel_01
+	fromColumn: fct_orders.product_id
+	toColumn: dim_product.product_id
+
+relationship hse_rel_02
+	fromColumn: dim_product.sub_category_id
+	toColumn: dim_sub_category.sub_category_id
+
+relationship hse_rel_03
+	fromColumn: dim_sub_category.category_id
+	toColumn: dim_category.category_id
+
+relationship hse_rel_04
+	fromColumn: fct_orders.customer_id
+	toColumn: dim_customer.customer_id
+
+relationship hse_rel_05
+	fromColumn: fct_orders.geo_key
+	toColumn: dim_geography.geo_key
+
+relationship hse_rel_06
+	fromColumn: fct_orders.region
+	toColumn: dim_region_manager.region
+
+relationship hse_rel_07
+	fromColumn: fct_orders.ship_mode
+	toColumn: dim_ship_mode.ship_mode
+
+relationship hse_rel_08
+	fromColumn: fct_orders.order_date
+	toColumn: dim_date.date_key
+
+relationship hse_rel_09
+	fromColumn: fct_returns.order_id
+	toColumn: fct_orders.order_id
+
+relationship hse_rel_10
+	fromColumn: fct_sales_targets.target_date
+	toColumn: dim_date.date_key
+
+relationship hse_rel_11
+	fromColumn: fct_sales_targets.region
+	toColumn: dim_region_manager.region
+
