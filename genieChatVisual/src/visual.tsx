@@ -605,11 +605,19 @@ function App(props: AppProps) {
             });
         };
 
-        const runStage = async (index: number, accumulated: string): Promise<string> => {
+        // contentParts holds one slot per stage. Stages write to their own
+        // slot independently so parallel calls never clobber each other.
+        // After each write we join non-empty parts in index order so the
+        // rendered sections always appear in the correct sequence regardless
+        // of which stage finishes first.
+        const contentParts: string[] = new Array(prompts.length).fill("");
+        const joinParts = () => contentParts.filter(Boolean).join("\n\n");
+
+        const runStage = async (index: number): Promise<void> => {
             updateStatus(index, "running");
-            // First stage carries domain guidance; later stages don't (same
-            // guidance already priced into the first turn, and each stage is
-            // a fresh conversation anyway).
+            // Only the first stage of each batch carries domain guidance —
+            // later stages are fresh conversations anyway so the guidance
+            // is not needed again (saves tokens per call).
             const includeGuidance = index === 0;
             const req = buildGenieRequest(
                 prompts[index],
@@ -637,37 +645,51 @@ function App(props: AppProps) {
                     });
                 }
             );
-            const piece = (response.content ?? "").trim();
-            const nextContent = accumulated ? `${accumulated}\n\n${piece}` : piece;
+            contentParts[index] = (response.content ?? "").trim();
+            const assembled = joinParts();
             setInsightsResult(prev => ({
                 ...(prev ?? { id: createLocalId("insights"), role: "assistant" } as ChatMessageViewModel),
                 id: prev?.id || response.id,
                 role: "assistant",
-                status: index === prompts.length - 1 ? (response.status || "COMPLETED") : "RUNNING",
-                content: nextContent,
+                // Mark COMPLETED only when the last stage slot is filled
+                status: contentParts.every(p => p !== "") ? (response.status || "COMPLETED") : "RUNNING",
+                content: assembled,
                 viewMode: getDefaultViewMode(response, canShowSql, canShowTrace),
                 sqlQuery: prev?.sqlQuery || response.sqlQuery,
                 queryResult: prev?.queryResult || response.queryResult,
                 trace: prev?.trace || response.trace
             }));
             updateStatus(index, "done");
-            return nextContent;
         };
 
         (async () => {
-            let acc = "";
             try {
-                for (let i = 0; i < prompts.length; i++) {
-                    acc = await runStage(i, acc);
+                if (prompts.length <= 1) {
+                    // Single-stage path (override prompts, chips) — no batching needed.
+                    await runStage(0);
+                } else {
+                    // 2-2-2 batch strategy: fire pairs in parallel, inter-batch 2s
+                    // guard so we stay well under the 5 req/min/workspace rate limit.
+                    // Each pair takes ~8-15s so the 2s pause is negligible.
+                    const BATCH_SIZE = 2;
+                    const INTER_BATCH_DELAY_MS = 2000;
+                    for (let b = 0; b < prompts.length; b += BATCH_SIZE) {
+                        const batch = prompts
+                            .slice(b, b + BATCH_SIZE)
+                            .map((_, offset) => runStage(b + offset));
+                        await Promise.all(batch);
+                        // Pause between batches (skip after last batch)
+                        if (b + BATCH_SIZE < prompts.length) {
+                            await new Promise(r => setTimeout(r, INTER_BATCH_DELAY_MS));
+                        }
+                    }
                 }
                 setInsightsGeneratedAt(Date.now());
-                logSession("INFO", `AI Insights generated (${prompts.length} stage${prompts.length > 1 ? "s" : ""}).`);
+                logSession("INFO", `AI Insights generated (${prompts.length} stage${prompts.length > 1 ? "s" : ""}, 2-2-2 batch).`);
             } catch (error: any) {
-                // Mark the stage that was running as errored; earlier completed
-                // stages keep their content visible so the user sees partial
-                // results instead of losing everything.
-                const failedIndex = statusesRef.findIndex(s => s === "running");
-                if (failedIndex >= 0) updateStatus(failedIndex, "error");
+                // Mark any still-running stage as errored; completed stages
+                // keep their content visible so the user sees partial results.
+                statusesRef.forEach((s, i) => { if (s === "running") updateStatus(i, "error"); });
                 setInsightsResult(prev => prev && prev.content
                     ? { ...prev, status: "COMPLETED" } // keep partial
                     : {
