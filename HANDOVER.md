@@ -15,6 +15,23 @@
 
 ---
 
+### Session 14 — 2026-04-22 — Thorough code review + localhost latency commit
+
+**Commit:** `0575610` pushed to `origin/main`.
+
+- `[FIX]` `proxy/server.js` — four latency root causes fixed: config cache TTL 2s→30s; warehouse running TTL 60s→5min; HTTP keep-alive agent for TLS connection reuse (~200-400ms per call); dual-stack bind (127.0.0.1 + ::1).
+- `[FIX]` All client-side `localhost:8787` URLs replaced with `127.0.0.1:8787` across: `scripts/smoke-full.ps1`, `scripts/smoke-hse.ps1`, `scripts/smoke-rls-ols.ps1`, both PBIP `visual.json` files (the values PBI Desktop reads at runtime), `python/proxy_e2e_test.py`, `genieChatVisual/src/settings.ts` (placeholder and description; also corrected `https://` → `http://` for local proxy).
+- `[DOCS]` `README.md`, `SOLUTION_BLUEPRINT_V1.md`, `docs/REPORT_AUTHOR_GUIDE.md` — proxy URL references corrected to `127.0.0.1:8787`; guide includes IPv6 penalty warning.
+- `[REFACTORED]` `SampleSuperStoreHSE.SemanticModel/definition/roles.tmdl` → split into individual per-role files under `roles/` (PBI Desktop TMDL v2 normalization — no logic change; all 6 roles intact).
+- `[REFACTORED]` `dim_user.tmdl` — PBI Desktop reformatted column definitions to inferred defaults (no data change; same 6 test users).
+- `[NEW]` `.mcp.json` — `powerbi-modeling-mcp` MCP server registration at project root.
+- `[OPS]` Full test matrix pre-commit: lint PASS · tsc PASS · vitest 326/326 · jest 48/48.
+
+**`[TRIPWIRE]` — Use `127.0.0.1` not `localhost` for proxy URL everywhere**
+- `localhost` on Windows resolves to `::1` (IPv6) first; if proxy binds IPv4-only every request pays a ~2s fallback penalty. Both PBIP `visual.json` files are now `127.0.0.1`; proxy also binds `::1` as a secondary listener. Total savings: ~85s per 6-stage insights run.
+
+---
+
 ### Session 13 — 2026-04-22 — Best Practices, Code Review, Full Validation, and Docs Update
 
 - `[DOCS][UPDATED]` Added detailed best practices and prompt engineering checklist to `docs/REPORT_AUTHOR_GUIDE.md` (context size, field binding, prompt structure, author checklist).
@@ -43,11 +60,11 @@
 
 - **Git remote:** `https://github.com/onerkm-in/databricks-api-explorer`
 - **Branch:** `main`
-- **HEAD (2026-04-21 21:00):** `bfbcd56` — chore: archive stale reference docs + cleanup local noise
-- **Working tree:** not clean while this handover is being updated (`HANDOVER.md` modified; local `docs/reviews/*.md` tolerated — folder gitignored by design)
+- **HEAD (2026-04-22):** `0575610` — fix(latency): replace localhost with 127.0.0.1 everywhere + proxy perf hardening
+- **Working tree:** clean (HANDOVER.md updated post-commit; local `docs/reviews/*.md` tolerated — folder gitignored by design)
 - **Packaged visual:** `genieChatVisual/dist/genieChatVisual87799D3556EA4890BCBE3FF9F9A095F5.1.0.0.0.pbiviz` (React 19 + TypeScript 5.5 + pbiviz v7, LESS imported in `.tsx`)
 - **Deployed copy (per PBIP):** `SampleSuperStoreAnalysis.Report/CustomVisuals/genieChatVisual87799D3556EA4890BCBE3FF9F9A095F5/resources/*.pbiviz.json` and HSE equivalent under `SampleSuperStoreHSE.Report/...`
-- **Proxy:** `proxy/server.js` on `http://localhost:8787`
+- **Proxy:** `proxy/server.js` on `http://127.0.0.1:8787` (dual-stack: also binds `::1`)
 - **Proxy config:** `proxy/config.json` (gitignored — real creds) / `proxy/config.example.json` (template)
 - **Genie spaces:**
   - `default` → `01f114a5c69716cbadb1b46f75e29fd7` (Sample Super Store star)
