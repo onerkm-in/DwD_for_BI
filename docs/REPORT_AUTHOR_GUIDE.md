@@ -240,6 +240,96 @@ The visual **always** redacts detected email addresses and phone numbers from co
 
 ---
 
+## Security Posture (Scope-only → UC-enforced)
+
+The visual header carries a small **security badge** that tells every viewer
+what trust boundary is in effect. The badge reads live from the **Security
+Posture** group in the format pane and changes as you flip toggles.
+
+| Badge | Author declaration | What Genie actually sees |
+|---|---|---|
+| 🛡 **Scope-only** | `Auth Mode = Shared PAT`, both UC toggles OFF (default) | One service identity for all users. PBI RLS/OLS/`USERPRINCIPALNAME()` roles do **not** reach Genie. PBI page filters, slicers, and cross-filters still flow as an `## ACTIVE FILTERS (MANDATORY SCOPE)` prompt block. |
+| 🔒 **UC-enforced (service)** | `Auth Mode = Shared PAT`, `UC Row Filters Enforced` and/or `UC Column Masks Enforced` ON | Same service identity, but the UC row filter / column mask *that is keyed on `current_user()` returns the service principal's permissions for every viewer* — so every user sees the same governed slice. |
+| 🔐 **UC-enforced (per-user)** | `Auth Mode = OAuth on-behalf-of` + at least one UC toggle ON | Each request carries the end user's Entra identity; UC row filters + column masks discriminate per user. Requires a proxy build that performs OAuth token exchange (proxy v2). |
+
+> **The toggles describe reality; they do not create it.** Turning the UC
+> toggles on without actually deploying Unity Catalog row filters / column
+> masks will make the badge lie. Run `scripts/smoke-rls-ols.ps1` after any
+> posture change to verify.
+
+### How to enable UC-enforced (service)
+
+Use this tier when a team wants a single governed data slice for everyone
+reading the report.
+
+1. In Databricks, on each table Genie reads, attach a row filter and/or
+   column mask. A static example:
+   ```sql
+   -- Row filter: restrict the service principal to one region
+   CREATE OR REPLACE FUNCTION genie_region_filter(region STRING)
+   RETURNS BOOLEAN
+   RETURN region = 'East';
+
+   ALTER TABLE main.superstore.fct_orders
+     SET ROW FILTER genie_region_filter ON (region);
+
+   -- Column mask: hide profit unless the caller is in an allowlist
+   CREATE OR REPLACE FUNCTION mask_profit(v DOUBLE)
+   RETURNS DOUBLE
+   RETURN CASE
+     WHEN is_member('genie_margin_admins') THEN v
+     ELSE NULL
+   END;
+
+   ALTER TABLE main.superstore.fct_orders
+     ALTER COLUMN profit SET MASK mask_profit;
+   ```
+2. Grant the **shared PAT's service principal** membership in whatever UC
+   groups the policies expect.
+3. In Power BI → format visual → **Genie Settings → Security Posture**:
+   - Turn on **UC Row Filters Enforced**.
+   - Turn on **UC Column Masks Enforced** (if applicable).
+   - Leave **Auth Mode** on `Shared PAT (default)`.
+4. Save and flip **Apply / Refresh AI Insights** once so the new posture
+   flows into the next Genie prompt.
+5. Run `scripts/smoke-rls-ols.ps1` — the script is not fooled by toggles;
+   it actually probes Genie and reports whether UC is really enforcing.
+
+### How to enable UC-enforced (per-user)
+
+Use this tier when a team needs every viewer to see only their own slice
+(the real RLS/OLS replacement). This requires a different auth path.
+
+1. **Upgrade the proxy** to a build that supports OAuth on-behalf-of token
+   exchange against Entra. The current `proxy/server.js` uses a shared PAT
+   and does **not** do OBO; tracked as proxy v2 in the roadmap.
+2. Make UC policies keyed on the user, not a static value:
+   ```sql
+   CREATE OR REPLACE FUNCTION genie_region_filter(region STRING)
+   RETURNS BOOLEAN
+   RETURN EXISTS (
+     SELECT 1 FROM main.superstore.dim_user
+     WHERE user_principal_name = current_user()
+       AND (region_allowed = 'ALL' OR region_allowed = region)
+   );
+   ```
+3. In Power BI → **Genie Settings → Security Posture**:
+   - Turn on **UC Row Filters Enforced** (and masks, if used).
+   - Set **Auth Mode** to **OAuth on-behalf-of**.
+4. Validate end-to-end with two different PBI accounts; confirm
+   `scripts/smoke-rls-ols.ps1` (run under the restricted account) reports
+   `ENFORCED` on both probes.
+
+### What PBI RLS / OLS continues to do
+
+Nothing changes for report visuals *other than this one*. Native tables,
+matrices, and charts still obey the semantic model's RLS/OLS roles because
+they use Power BI's DAX engine. The Genie visual is simply a different
+data path — an external AI/BI service reached over HTTP — and therefore
+needs its own enforcement layer, which is UC.
+
+---
+
 ## AI Insights Tab
 
 The **AI Insights** tab is the default landing tab. It automatically generates descriptive analytics when the visual loads:

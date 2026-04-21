@@ -6,7 +6,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { buildContext, buildMandatoryScope, redactPII, safeContextText, type FilterDimension } from '../src/contextBuilder';
+import { buildContext, buildGovernancePosture, buildMandatoryScope, redactPII, safeContextText, type FilterDimension } from '../src/contextBuilder';
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
@@ -592,5 +592,71 @@ describe('buildContext — MANDATORY SCOPE block', () => {
         expect(result.safeContextText).toContain('MANDATORY SCOPE');
         expect(result.safeContextText).not.toContain('alice@company.com');
         expect(result.safeContextText).toContain('[redacted-email]');
+    });
+});
+
+// ── buildGovernancePosture ───────────────────────────────────────────────────
+describe('buildGovernancePosture', () => {
+    it('returns empty string for the default Shared-PAT + UC-off posture', () => {
+        const out = buildGovernancePosture({
+            ucRowFiltersEnforced: false,
+            ucColumnMasksEnforced: false,
+            authMode: 'sharedPat'
+        });
+        expect(out).toBe('');
+    });
+
+    it('emits a governance block when UC row filters are enforced', () => {
+        const out = buildGovernancePosture({
+            ucRowFiltersEnforced: true,
+            ucColumnMasksEnforced: false,
+            authMode: 'sharedPat'
+        });
+        expect(out).toContain('## DATA GOVERNANCE POSTURE');
+        expect(out).toContain('ROW FILTERS');
+        expect(out).not.toContain('COLUMN MASKS');
+        expect(out).toContain('shared service identity');
+    });
+
+    it('emits a governance block when UC column masks are enforced', () => {
+        const out = buildGovernancePosture({
+            ucRowFiltersEnforced: false,
+            ucColumnMasksEnforced: true,
+            authMode: 'sharedPat'
+        });
+        expect(out).toContain('COLUMN MASKS');
+        expect(out).not.toContain('ROW FILTERS');
+    });
+
+    it('mentions OAuth on-behalf-of when authMode is oauthObo even without UC toggles', () => {
+        const out = buildGovernancePosture({
+            ucRowFiltersEnforced: false,
+            ucColumnMasksEnforced: false,
+            authMode: 'oauthObo'
+        });
+        expect(out).toContain('## DATA GOVERNANCE POSTURE');
+        expect(out).toContain('OAuth on-behalf-of');
+        expect(out).not.toContain('ROW FILTERS');
+        expect(out).not.toContain('COLUMN MASKS');
+    });
+
+    it('combines all three declarations when everything is enabled', () => {
+        const out = buildGovernancePosture({
+            ucRowFiltersEnforced: true,
+            ucColumnMasksEnforced: true,
+            authMode: 'oauthObo'
+        });
+        expect(out).toContain('OAuth on-behalf-of');
+        expect(out).toContain('ROW FILTERS');
+        expect(out).toContain('COLUMN MASKS');
+    });
+
+    it('starts with a level-2 markdown heading so the renderer splits it cleanly', () => {
+        const out = buildGovernancePosture({
+            ucRowFiltersEnforced: true,
+            ucColumnMasksEnforced: false,
+            authMode: 'sharedPat'
+        });
+        expect(out.startsWith('## DATA GOVERNANCE POSTURE')).toBe(true);
     });
 });

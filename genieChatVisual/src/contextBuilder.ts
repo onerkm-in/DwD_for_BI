@@ -180,6 +180,60 @@ export function buildMandatoryScope(dimensions: Record<string, PrimitiveValue[]>
     return out.join("\n");
 }
 
+/**
+ * Describes the data-governance controls the report author has declared in
+ * the Security Posture settings group. The visual does NOT enforce these —
+ * they are assertions about what's in place downstream (Unity Catalog row
+ * filters, column masks, OAuth on-behalf-of). Emitting them as a prompt
+ * block lets Genie acknowledge the constraint in its narrative and avoids
+ * it making claims that would obviously violate the declared posture.
+ *
+ * Returns an empty string when nothing is declared, so callers can safely
+ * concatenate without whitespace fiddling.
+ *
+ * Exported for unit testing.
+ */
+export interface GovernancePostureInput {
+    ucRowFiltersEnforced: boolean;
+    ucColumnMasksEnforced: boolean;
+    authMode: "sharedPat" | "oauthObo";
+}
+
+export function buildGovernancePosture(input: GovernancePostureInput): string {
+    const { ucRowFiltersEnforced, ucColumnMasksEnforced, authMode } = input;
+    if (!ucRowFiltersEnforced && !ucColumnMasksEnforced && authMode === "sharedPat") {
+        return "";
+    }
+
+    const lines: string[] = ["## DATA GOVERNANCE POSTURE"];
+    lines.push(
+        "The report author has declared the following governance controls. Respect them when answering."
+    );
+
+    if (authMode === "oauthObo") {
+        lines.push(
+            "- Authentication: OAuth on-behalf-of. This request carries the end user's identity; Unity Catalog policies apply per user."
+        );
+    } else {
+        lines.push(
+            "- Authentication: shared service identity (PAT). Power BI RLS/OLS do not flow to this query."
+        );
+    }
+
+    if (ucRowFiltersEnforced) {
+        lines.push(
+            "- Unity Catalog ROW FILTERS are enforced on the underlying tables. Do not claim to see rows the current user is not permitted to see."
+        );
+    }
+    if (ucColumnMasksEnforced) {
+        lines.push(
+            "- Unity Catalog COLUMN MASKS are enforced. Treat redacted or null values for restricted columns as expected, not as data quality gaps."
+        );
+    }
+
+    return lines.join("\n");
+}
+
 const EMAIL_PATTERN = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
 // Stricter phone pattern: requires either a leading '+' (international),
 // a parenthesized area code, or a standard US/intl prefix pattern.

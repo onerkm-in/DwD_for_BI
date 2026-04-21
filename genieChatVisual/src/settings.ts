@@ -12,6 +12,17 @@ import FormattingSettingsGroup = formattingSettings.Group;
  */
 export type ConnectionMode = "auto" | "proxy" | "direct";
 
+/**
+ * Authentication mode used when talking to Databricks. Declared by the report
+ * author so the Scope-only security badge can tell the truth:
+ *  - "sharedPat": current default — one PAT for all report users. PBI RLS/OLS
+ *    do NOT flow to Genie; governance must live in Unity Catalog.
+ *  - "oauthObo": OAuth on-behalf-of. Each request carries the PBI user's
+ *    identity; UC row filters + column masks discriminate per user. Requires
+ *    a proxy build that implements token exchange (see Report Author Guide).
+ */
+export type AuthMode = "sharedPat" | "oauthObo";
+
 export interface GenieVisualSettings {
     connectionMode: ConnectionMode;
     host: string;
@@ -32,6 +43,9 @@ export interface GenieVisualSettings {
     devMode: boolean;
     insightsPrompt: string;
     refreshInsights: boolean;
+    ucRowFiltersEnforced: boolean;
+    ucColumnMasksEnforced: boolean;
+    authMode: AuthMode;
 }
 
 // ─── Group 1: Connection ─────────────────────────────────────────────────────
@@ -259,6 +273,46 @@ class DeveloperGroup extends FormattingSettingsGroup {
     ];
 }
 
+// ─── Group 6: Security Posture ───────────────────────────────────────────────
+// Opt-in declarations the report author makes about the data path. These do
+// NOT implement enforcement — they describe what governance is actually in
+// place downstream, so the header badge + prompt context can reflect reality
+// instead of a generic default. See docs/REPORT_AUTHOR_GUIDE.md for the
+// step-by-step enablement guide (Unity Catalog row filters + column masks,
+// OAuth on-behalf-of proxy wiring).
+class SecurityPostureGroup extends FormattingSettingsGroup {
+    name = "securityPosture";
+    displayName = "Security Posture";
+    description = "Declare the governance in place downstream of Genie. These toggles do not enforce anything on their own — they tell the visual what posture to advertise in the header badge and to hint to Genie in the prompt. Power BI RLS and OLS never reach Genie; enforce per-user access in Unity Catalog.";
+
+    ucRowFiltersEnforced = new formattingSettings.ToggleSwitch({
+        name: "ucRowFiltersEnforced",
+        displayName: "UC Row Filters Enforced",
+        description: "Turn on when the Unity Catalog tables Genie reads have ROW FILTER functions applied (typically keyed on current_user()). Updates the header badge and adds a governance hint to every Genie prompt.",
+        value: false
+    });
+
+    ucColumnMasksEnforced = new formattingSettings.ToggleSwitch({
+        name: "ucColumnMasksEnforced",
+        displayName: "UC Column Masks Enforced",
+        description: "Turn on when Unity Catalog column masks hide or redact restricted columns for non-privileged users. Updates the header badge and adds a governance hint to every Genie prompt.",
+        value: false
+    });
+
+    authMode = new formattingSettings.ItemDropdown({
+        name: "authMode",
+        displayName: "Auth Mode",
+        description: "How the request authenticates to Databricks. Shared PAT = one service identity for all users (default). OAuth on-behalf-of = per-user identity; requires a proxy build that supports token exchange (see Report Author Guide).",
+        items: [
+            { value: "sharedPat", displayName: "Shared PAT (default)" },
+            { value: "oauthObo",  displayName: "OAuth on-behalf-of (requires proxy v2)" }
+        ],
+        value: { value: "sharedPat", displayName: "Shared PAT (default)" }
+    });
+
+    slices = [this.ucRowFiltersEnforced, this.ucColumnMasksEnforced, this.authMode];
+}
+
 // ─── Composite card ──────────────────────────────────────────────────────────
 // The card name must stay "genieSettings" to match capabilities.json, otherwise
 // existing reports lose their bound values. Individual property names on each
@@ -274,13 +328,15 @@ class GenieSettingsCard extends FormattingSettingsCompositeCard {
     aiInsights = new InsightsGroup({} as any);
     appearance = new AppearanceGroup({} as any);
     developer = new DeveloperGroup({} as any);
+    securityPosture = new SecurityPostureGroup({} as any);
 
     groups = [
         this.connection,
         this.instructions,
         this.aiInsights,
         this.appearance,
-        this.developer
+        this.developer,
+        this.securityPosture
     ];
 }
 
@@ -293,6 +349,7 @@ export class VisualFormattingSettingsModel extends FormattingSettingsModel {
 export function toGenieVisualSettings(model: VisualFormattingSettingsModel): GenieVisualSettings {
     const g = model.genieSettings;
     const modeValue = (g.connection.connectionMode.value?.value ?? "auto") as ConnectionMode;
+    const authValue = (g.securityPosture.authMode.value?.value ?? "sharedPat") as AuthMode;
     return {
         connectionMode: modeValue,
         host: g.connection.host.value,
@@ -312,6 +369,9 @@ export function toGenieVisualSettings(model: VisualFormattingSettingsModel): Gen
         allowReportActions: g.developer.allowReportActions.value,
         devMode: g.developer.devMode.value,
         insightsPrompt: g.aiInsights.insightsPrompt.value,
-        refreshInsights: g.aiInsights.refreshInsights.value
+        refreshInsights: g.aiInsights.refreshInsights.value,
+        ucRowFiltersEnforced: g.securityPosture.ucRowFiltersEnforced.value,
+        ucColumnMasksEnforced: g.securityPosture.ucColumnMasksEnforced.value,
+        authMode: authValue
     };
 }

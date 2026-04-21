@@ -7,7 +7,7 @@ import { FormattingSettingsService } from "powerbi-visuals-utils-formattingmodel
 
 import "../style/visual.less";
 
-import { buildContext, ContextSummary, FilterDimension } from "./contextBuilder";
+import { buildContext, buildGovernancePosture, ContextSummary, FilterDimension, safeContextText } from "./contextBuilder";
 import {
     AssistantAction,
     AssistantHomePayload,
@@ -139,6 +139,18 @@ export class Visual implements IVisual {
 
         const settings = toGenieVisualSettings(this.formattingSettingsModel);
         const context = buildContext(dataView, collectHighlights(dataView));
+        // Prepend the author-declared governance posture so Genie sees the
+        // same trust boundary the header badge advertises. Emits nothing for
+        // the default Shared-PAT + UC-off state, keeping the prompt lean.
+        const governanceText = buildGovernancePosture({
+            ucRowFiltersEnforced: settings.ucRowFiltersEnforced,
+            ucColumnMasksEnforced: settings.ucColumnMasksEnforced,
+            authMode: settings.authMode
+        });
+        if (governanceText) {
+            context.contextText = [governanceText, context.contextText].filter(Boolean).join("\n\n");
+            context.safeContextText = safeContextText(context.contextText);
+        }
         const configIssues = getConfigIssues(settings);
         // Field-binding mismatches are informational: the visual still works,
         // but the author should either add the names to the override list or
@@ -719,16 +731,42 @@ function App(props: AppProps) {
                     </button>
                 </div>
                 <div className="gn-header-right">
-                    <button
-                        type="button"
-                        className="gn-security-badge"
-                        title={"🛡 Genie security posture\n\nRespects: Power BI page filters, slicers, cross-filters (shown as ACTIVE FILTERS scope).\nDoes NOT respect: RLS row-level security, OLS object-level security, or USERPRINCIPALNAME-based roles — Genie runs through a shared service identity.\n\nFor regulated data: enforce access with Unity Catalog row filters + column masks and OAuth on-behalf-of. Prompt-level scope is a hint, not enforcement."}
-                        aria-label="Genie security posture — respects PBI filters, does not respect RLS/OLS. Click for details."
-                        onClick={() => setShowDevModal(true)}
-                    >
-                        <span aria-hidden="true">🛡</span>
-                        <span className="gn-security-badge-label">Scope-only</span>
-                    </button>
+                    {(() => {
+                        // Compose the security-posture badge from the author's
+                        // declarations. Tiers:
+                        //   Shared PAT + UC off          -> 🛡 Scope-only (default, honest)
+                        //   Shared PAT + UC row/mask on  -> 🔒 UC-enforced (service)
+                        //   OAuth OBO + UC row/mask on   -> 🔐 UC-enforced (per-user)
+                        // Anything else falls back to Scope-only so the badge
+                        // never overpromises.
+                        const s = props.settings;
+                        const ucAny = s.ucRowFiltersEnforced || s.ucColumnMasksEnforced;
+                        const obo = s.authMode === "oauthObo";
+                        let icon = "🛡";
+                        let label = "Scope-only";
+                        let tooltip = "🛡 Genie security posture\n\nRespects: Power BI page filters, slicers, cross-filters (shown as ACTIVE FILTERS scope).\nDoes NOT respect: RLS row-level security, OLS object-level security, or USERPRINCIPALNAME-based roles — Genie runs through a shared service identity.\n\nFor regulated data: enable Unity Catalog row filters + column masks in Security Posture settings, and/or switch Auth Mode to OAuth on-behalf-of.";
+                        if (obo && ucAny) {
+                            icon = "🔐";
+                            label = "UC-enforced (per-user)";
+                            tooltip = "🔐 Genie security posture\n\nAuthor has declared: OAuth on-behalf-of + Unity Catalog governance.\n\nEach request carries the end user's identity; UC row filters and/or column masks apply per user. PBI filters still flow as an ACTIVE FILTERS scope hint.\n\nVerify with: scripts/smoke-rls-ols.ps1";
+                        } else if (ucAny) {
+                            icon = "🔒";
+                            label = "UC-enforced (service)";
+                            tooltip = "🔒 Genie security posture\n\nAuthor has declared: Unity Catalog row filters and/or column masks on the underlying tables, accessed via a shared service identity.\n\nAll users see the same UC-governed slice of data (no per-user differentiation). PBI RLS/OLS still do not flow to Genie. PBI filters flow as an ACTIVE FILTERS scope hint.\n\nFor per-user enforcement, switch Auth Mode to OAuth on-behalf-of (requires proxy v2).";
+                        }
+                        return (
+                            <button
+                                type="button"
+                                className="gn-security-badge"
+                                title={tooltip}
+                                aria-label={`Genie security posture — ${label}. Click for details.`}
+                                onClick={() => setShowDevModal(true)}
+                            >
+                                <span aria-hidden="true">{icon}</span>
+                                <span className="gn-security-badge-label">{label}</span>
+                            </button>
+                        );
+                    })()}
                     <button
                         className="gn-info-btn"
                         title={"Genie for Power BI\n\nConnection Modes:\n • Auto — use proxy if API Base URL is set, else direct\n • Proxy — route via a running proxy (API Base URL required)\n • Direct — browser calls Databricks directly (Token + Space ID required)\n\nSee the Report Author Guide for full setup and troubleshooting."}

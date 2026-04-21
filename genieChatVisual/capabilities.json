@@ -108,6 +108,24 @@
                     "displayName": "AI Insights Prompt (Optional)",
                     "description": "Custom prompt for the AI Insights tab. Leave blank to auto-generate a descriptive analytics summary from bound fields.",
                     "type": { "text": true }
+                },
+                "ucRowFiltersEnforced": {
+                    "displayName": "UC Row Filters Enforced",
+                    "description": "Declare that Unity Catalog row filter functions are applied to the tables Genie reads (typically keyed on current_user()). Updates the header security badge and adds a governance hint to every Genie prompt. Does not enforce anything on its own.",
+                    "type": { "bool": true }
+                },
+                "ucColumnMasksEnforced": {
+                    "displayName": "UC Column Masks Enforced",
+                    "description": "Declare that Unity Catalog column masks redact or hide restricted columns for non-privileged users. Updates the header security badge and adds a governance hint to every Genie prompt. Does not enforce anything on its own.",
+                    "type": { "bool": true }
+                },
+                "authMode": {
+                    "displayName": "Auth Mode",
+                    "description": "Shared PAT (default) = one service identity for all users. OAuth on-behalf-of = per-user identity; requires a proxy build that supports token exchange. Informational; drives the header security badge text.",
+                    "type": { "enumeration": [
+                        { "value": "sharedPat", "displayName": "Shared PAT (default)" },
+                        { "value": "oauthObo",  "displayName": "OAuth on-behalf-of (requires proxy v2)" }
+                    ] }
                 }
             }
         },
