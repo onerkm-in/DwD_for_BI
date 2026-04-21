@@ -1,7 +1,7 @@
 # Solution Blueprint v1
 
 Last updated: 2026-04-21
-Companion to: `MICROSOFT_FIRST_WHITEBOARD_REFERENCE.md`
+Companion to: `docs/archive/MICROSOFT_FIRST_WHITEBOARD_REFERENCE.md` (archived historical reference)
 Status: Architecture reference — MVP visual and proxy are working, targeting demo polish
 
 ## Implementation Status
@@ -904,8 +904,8 @@ If we had to choose today, the best architecture recommendation is:
 
 ## Companion References
 
-- [MICROSOFT_FIRST_WHITEBOARD_REFERENCE.md](d:/Working_Folder/Projects/Databricks_Explore/MICROSOFT_FIRST_WHITEBOARD_REFERENCE.md)
-- [HANDOVER.md](d:/Working_Folder/Projects/Databricks_Explore/HANDOVER.md)
+- [docs/archive/MICROSOFT_FIRST_WHITEBOARD_REFERENCE.md](docs/archive/MICROSOFT_FIRST_WHITEBOARD_REFERENCE.md) (archived)
+- [HANDOVER.md](HANDOVER.md)
 
 ## Final Blueprint Statement
 
