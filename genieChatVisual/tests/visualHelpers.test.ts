@@ -477,7 +477,7 @@ describe('text utilities', () => {
     });
 
     it('formatGenieStatus maps known statuses', () => {
-        expect(formatGenieStatus('EXECUTING_QUERY')).toBe('Executing SQL query...');
+        expect(formatGenieStatus('EXECUTING_QUERY')).toBe('Analysing your data…');
     });
 
     it('formatGenieStatus handles unknown status', () => {

@@ -1,4 +1,4 @@
-import { format as formatSql } from "sql-formatter";
+﻿import { format as formatSql } from "sql-formatter";
 import type * as React from "react";
 import powerbi from "powerbi-visuals-api";
 
@@ -94,15 +94,16 @@ export const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}(?:T[\d:.]+Z?)?$/;
 const SHORT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 const GENIE_STATUS_LABELS: Record<string, string> = {
-    "ASKING_AI": "Asking AI to interpret your question...",
-    "EXECUTING_QUERY": "Executing SQL query...",
-    "FILTERING_CONTEXT": "Filtering context...",
-    "FETCHING_METADATA": "Fetching table metadata...",
-    "GENERATING_SQL": "Generating SQL...",
-    "EVALUATING_SQL": "Evaluating generated SQL...",
-    "COMPLETED": "Done",
-    "FAILED": "Request failed",
-    "CANCELLED": "Cancelled",
+    "ASKING_AI":          "Understanding your question…",
+    "EXECUTING_QUERY":    "Analysing your data…",
+    "FILTERING_CONTEXT":  "Applying your filters…",
+    "FETCHING_METADATA":  "Reading your data…",
+    "GENERATING_SQL":     "Preparing the analysis…",
+    "EVALUATING_SQL":     "Checking the analysis…",
+    "COMPLETED":          "Done",
+    "FAILED":             "Something went wrong — please try again",
+    "CANCELLED":          "Cancelled",
+    "RETRYING":           "Retrying…",
 };
 
 const SQL_KEYWORDS = /\b(SELECT|FROM|WHERE|JOIN|INNER|LEFT|RIGHT|FULL|OUTER|CROSS|GROUP\s+BY|ORDER\s+BY|HAVING|LIMIT|OFFSET|AS|ON|AND|OR|IN|NOT|NULL|IS|DISTINCT|UNION|ALL|EXISTS|BETWEEN|LIKE|INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|INTO|VALUES|SET|CASE|WHEN|THEN|ELSE|END|WITH|OVER|PARTITION\s+BY|ROWS|RANGE|INTERVAL|DESC|ASC)\b/gi;
@@ -316,20 +317,14 @@ export function computeConnectionStatus(
     configWarnings: string[]
 ): ConnectionStatus {
     const effectiveMode = resolveEffectiveMode(settings);
-    const modeLabel = effectiveMode === "proxy" ? "Proxy" : "Direct";
+    const modeLabel = effectiveMode === "proxy" ? "Managed" : "Direct";
 
     if (configIssues.length > 0) {
         return {
             level: "error",
-            label: "Setup incomplete",
+            label: "Not connected",
             modeLabel,
-            tooltip: [
-                "Connection is not ready \u2014 the visual can't talk to Databricks yet.",
-                "",
-                ...configIssues.map(i => `\u2022 ${i}`),
-                "",
-                "Open the format pane \u2192 Genie Settings \u2192 Connection to fix."
-            ].join("\n"),
+            tooltip: "Genie is not set up yet — contact your report author to complete the configuration.",
             details: configIssues
         };
     }
@@ -337,15 +332,9 @@ export function computeConnectionStatus(
     if (configWarnings.length > 0) {
         return {
             level: "warn",
-            label: "Review security",
+            label: "Connected",
             modeLabel,
-            tooltip: [
-                `Connected via ${modeLabel} mode, but the current configuration has warnings:`,
-                "",
-                ...configWarnings.map(w => `\u26a0 ${w}`),
-                "",
-                "The visual still works. See the Report Author Guide for mitigation."
-            ].join("\n"),
+            tooltip: "Genie is connected. Your report author may want to review a few configuration notes.",
             details: configWarnings
         };
     }
@@ -355,13 +344,7 @@ export function computeConnectionStatus(
             level: "caution",
             label: "Connected",
             modeLabel: "Direct",
-            tooltip: [
-                "Connected directly to Databricks from the browser.",
-                "",
-                "Direct mode works for single-user or demo scenarios. For shared or published reports, Proxy mode is safer because it keeps the access token on the server.",
-                "",
-                "Switch via format pane \u2192 Genie Settings \u2192 Connection \u2192 Connection Mode."
-            ].join("\n"),
+            tooltip: "Genie is connected. Ask your questions below.",
             details: []
         };
     }
@@ -369,14 +352,8 @@ export function computeConnectionStatus(
     return {
         level: "ok",
         label: "Connected",
-        modeLabel: "Proxy",
-        tooltip: [
-            "Connected through the Genie proxy.",
-            "",
-            "The proxy holds the Databricks access token, enforces rate limits, and can require a shared API key. This is the recommended mode for shared reports.",
-            "",
-            "Hover the gear icon for session diagnostics."
-        ].join("\n"),
+        modeLabel: "Managed",
+        tooltip: "Genie is connected and ready. Ask your questions below.",
         details: []
     };
 }

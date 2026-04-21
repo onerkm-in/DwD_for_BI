@@ -153,7 +153,7 @@ describe('computeConnectionStatus — traffic light', () => {
         const warnings = getConfigWarnings(settings);
         const status = computeConnectionStatus(settings, issues, warnings);
         expect(status.level).toBe('error');
-        expect(status.label).toMatch(/Setup incomplete/i);
+        expect(status.label).toMatch(/Not connected/i);
         expect(status.details.length).toBeGreaterThan(0);
     });
 
@@ -166,7 +166,7 @@ describe('computeConnectionStatus — traffic light', () => {
         });
         const status = computeConnectionStatus(settings, [], getConfigWarnings(settings));
         expect(status.level).toBe('warn');
-        expect(status.tooltip).toMatch(/access token/i);
+        expect(status.tooltip).toMatch(/report author|configuration/i);
     });
 
     it('returns caution (blue) for direct mode with no token (degenerate but valid input)', () => {
@@ -192,7 +192,7 @@ describe('computeConnectionStatus — traffic light', () => {
         });
         const status = computeConnectionStatus(settings, [], []);
         expect(status.level).toBe('ok');
-        expect(status.modeLabel).toBe('Proxy');
+        expect(status.modeLabel).toBe('Managed');
     });
 
     it('error state outranks warnings (blocker wins the pill)', () => {

@@ -392,11 +392,11 @@ function App(props: AppProps) {
             id: pendingId,
             role: "assistant",
             status: "RUNNING",
-            content: "Working through the request...",
+            content: "Looking into your question…",
             viewMode: "narrative",
             sourceQuestion: trimmed,
-            currentStatus: "Routing to Genie...",
-            statusSteps: ["Routing to Genie..."]
+            currentStatus: "Getting started…",
+            statusSteps: ["Getting started…"]
         }]);
 
         try {
@@ -778,22 +778,22 @@ function App(props: AppProps) {
                         const obo = s.authMode === "oauthObo";
                         let icon = "🛡";
                         let label = "Scope-only";
-                        let tooltip = "🛡 Genie security posture\n\nRespects: Power BI page filters, slicers, cross-filters (shown as ACTIVE FILTERS scope).\nDoes NOT respect: RLS row-level security, OLS object-level security, or USERPRINCIPALNAME-based roles — Genie runs through a shared service identity.\n\nFor regulated data: enable Unity Catalog row filters + column masks in Security Posture settings, and/or switch Auth Mode to OAuth on-behalf-of.";
+                        let tooltip = "🛡 Genie answers respect your active report filters (page filters, slicers, and cross-filters).\n\nGenie does not apply row-level or column-level security rules — it uses a shared data connection. If your data has sensitivity restrictions, ask your report author to enable additional data governance settings.";
                         if (obo && ucAny) {
                             icon = "🔐";
                             label = "UC-enforced (per-user)";
-                            tooltip = "🔐 Genie security posture\n\nAuthor has declared: OAuth on-behalf-of + Unity Catalog governance.\n\nEach request carries the end user's identity; UC row filters and/or column masks apply per user. PBI filters still flow as an ACTIVE FILTERS scope hint.\n\nVerify with: scripts/smoke-rls-ols.ps1";
+                            tooltip = "🔐 Genie answers are personalised to you — only data you are permitted to see will be included in any analysis or summary.\n\nYour active report filters also apply.";
                         } else if (ucAny) {
                             icon = "🔒";
                             label = "UC-enforced (service)";
-                            tooltip = "🔒 Genie security posture\n\nAuthor has declared: Unity Catalog row filters and/or column masks on the underlying tables, accessed via a shared service identity.\n\nAll users see the same UC-governed slice of data (no per-user differentiation). PBI RLS/OLS still do not flow to Genie. PBI filters flow as an ACTIVE FILTERS scope hint.\n\nFor per-user enforcement, switch Auth Mode to OAuth on-behalf-of (requires proxy v2).";
+                            tooltip = "🔒 Genie answers are governed — data access rules set by your organisation are applied before any analysis is shown.\n\nYour active report filters also apply.";
                         }
                         return (
                             <button
                                 type="button"
                                 className="gn-security-badge"
                                 title={tooltip}
-                                aria-label={`Genie security posture — ${label}. Click for details.`}
+                                aria-label={`Data access — ${label}. Click for details.`}
                                 onClick={() => setShowDevModal(true)}
                             >
                                 <span aria-hidden="true">{icon}</span>
@@ -803,7 +803,7 @@ function App(props: AppProps) {
                     })()}
                     <button
                         className="gn-info-btn"
-                        title={"Genie for Power BI\n\nConnection Modes:\n • Auto — use proxy if API Base URL is set, else direct\n • Proxy — route via a running proxy (API Base URL required)\n • Direct — browser calls Databricks directly (Token + Space ID required)\n\nSee the Report Author Guide for full setup and troubleshooting."}
+                        title={"Genie for Power BI\n\nAsk business questions in plain language. Genie searches your organisation's data and returns answers, summaries, and insights.\n\nIf you see a connection error, contact your report author."}
                         aria-label="Help and connection info"
                         onClick={() => setShowDevModal(true)}
                     >
