@@ -225,6 +225,16 @@ function App(props: AppProps) {
         const id = window.setInterval(() => setNowTick(Date.now()), 15000);
         return () => window.clearInterval(id);
     }, []);
+    const [insightsElapsed, setInsightsElapsed] = useState(0);
+    const insightsStartTimeRef = useRef<number>(0);
+    useEffect(() => {
+        if (!insightsBusy) { setInsightsElapsed(0); return; }
+        insightsStartTimeRef.current = Date.now();
+        const id = window.setInterval(() => {
+            setInsightsElapsed(Math.floor((Date.now() - insightsStartTimeRef.current) / 1000));
+        }, 1000);
+        return () => window.clearInterval(id);
+    }, [insightsBusy]);
     const insightsFiredRef = useRef(false);
     const sessionLogRef = useRef<string[]>([]);
     const [sessionLogVersion, setSessionLogVersion] = useState(0);
@@ -617,7 +627,8 @@ function App(props: AppProps) {
                     const label = formatGenieStatus(progress);
                     setInsightsResult(prev => {
                         if (!prev) return prev;
-                        const stageLabel = prompts.length > 1 ? `Stage ${index + 1}/${prompts.length}: ${label}` : label;
+                        const elapsed = Math.floor((Date.now() - insightsStartTimeRef.current) / 1000);
+                        const stageLabel = prompts.length > 1 ? `Stage ${index + 1} — ${elapsed}s: ${label}` : label;
                         const steps = prev.statusSteps ?? [];
                         if (!steps.includes(stageLabel)) {
                             return { ...prev, currentStatus: stageLabel, statusSteps: [...steps, stageLabel] };
@@ -877,7 +888,7 @@ function App(props: AppProps) {
                         // later stages.
                         <div className="gn-insights-loading">
                             <span className="gn-insights-icon">✨</span>
-                            <h3>Generating AI Insights</h3>
+                            <h3>Generating AI Insights{insightsElapsed > 0 ? ` — ${insightsElapsed}s` : ""}</h3>
                             <div className="gn-msg-body gn-msg-loading">
                                 <div className="gn-loading-header">
                                     <span className="gn-spinner" />
