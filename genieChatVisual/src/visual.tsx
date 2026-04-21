@@ -677,14 +677,6 @@ function App(props: AppProps) {
                             </button>
                         );
                     })()}
-                    <button
-                        className="gn-gear-btn"
-                        title="Diagnostics & Session Log"
-                        aria-label="Diagnostics and session log"
-                        onClick={() => setShowDevModal(true)}
-                    >
-                        <svg width="20" height="20" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M7.07 1.003a.75.75 0 0 1 .86 0l.53.35a.25.25 0 0 0 .28.02l.57-.3a.75.75 0 0 1 .83.1l.42.42a.75.75 0 0 1 .1.83l-.3.57a.25.25 0 0 0 .02.28l.35.53a.75.75 0 0 1 0 .86l-.35.53a.25.25 0 0 0-.02.28l.3.57a.75.75 0 0 1-.1.83l-.42.42a.75.75 0 0 1-.83.1l-.57-.3a.25.25 0 0 0-.28.02l-.53.35a.75.75 0 0 1-.86 0l-.53-.35a.25.25 0 0 0-.28-.02l-.57.3a.75.75 0 0 1-.83-.1l-.42-.42a.75.75 0 0 1-.1-.83l.3-.57a.25.25 0 0 0-.02-.28l-.35-.53a.75.75 0 0 1 0-.86l.35-.53a.25.25 0 0 0 .02-.28l-.3-.57a.75.75 0 0 1 .1-.83l.42-.42a.75.75 0 0 1 .83-.1l.57.3a.25.25 0 0 0 .28-.02l.53-.35zM8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM6.5 8a1.5 1.5 0 1 1 3 0 1.5 1.5 0 0 1-3 0z" transform="scale(1.08) translate(-0.5, -0.5)"/></svg>
-                    </button>
                 </div>
             </div>
 
@@ -796,11 +788,24 @@ function App(props: AppProps) {
                                         <span className="gn-msg-sender">Genie</span>
                                         <span className="gn-msg-time">just now</span>
                                         <span className="gn-ai-badge">AI-generated</span>
+                                        {canShowSql && insightsResult.sqlQuery && (
+                                            <button
+                                                type="button"
+                                                className="gn-pill gn-pill--compact gn-insights-sql-toggle"
+                                                title="Toggle the SQL query used to generate this snapshot"
+                                                onClick={() => setInsightsResult(prev => prev ? {
+                                                    ...prev,
+                                                    viewMode: prev.viewMode === "sql" ? "narrative" : "sql"
+                                                } : prev)}
+                                            >
+                                                {insightsResult.viewMode === "sql" ? "← Back" : "View SQL"}
+                                            </button>
+                                        )}
                                     </div>
-                                    {renderMessageBody(insightsResult, insightsResult.viewMode ?? "narrative",
-                                        getAvailableMessageViews(insightsResult, canShowSql, canShowTrace),
-                                        props.settings,
-                                        (v) => setInsightsResult(prev => prev ? { ...prev, viewMode: v } : prev)
+                                    {insightsResult.viewMode === "sql" && insightsResult.sqlQuery ? (
+                                        <pre className="gn-code" dangerouslySetInnerHTML={{ __html: highlightSql(insightsResult.sqlQuery) }} />
+                                    ) : (
+                                        renderInsightsSections(insightsResult.content || "")
                                     )}
                                 </div>
                             </div>
@@ -1647,4 +1652,113 @@ function inlineFormat(text: string): React.ReactNode {
     }
 
     return parts.length > 0 ? <>{parts}</> : text;
+}
+
+/**
+ * Renders the AI Insights narrative as a sequence of independent cards,
+ * one per `## Heading` section. Each card fades in with a staggered delay
+ * so the user perceives progressive loading even though all sections come
+ * from a single Genie call. Pipe tables (`| a | b |`) are rendered as
+ * proper HTML tables rather than raw pipe characters.
+ *
+ * Kept deliberately in this file (not visualHelpers) because it couples
+ * to renderNarrative / inlineFormat which live here.
+ */
+function renderInsightsSections(content: string): React.ReactNode {
+    const text = content.trim();
+    if (!text) return <div className="gn-msg-body">{renderNarrative("No response returned.")}</div>;
+
+    // Split on `## ` headings. If the response has no headings at all, fall
+    // back to a single untitled card so the output still looks sectioned.
+    const parts = text.split(/^##\s+/m);
+    const sections: { title: string; body: string }[] = [];
+    const preamble = parts.shift();
+    if (preamble && preamble.trim()) {
+        sections.push({ title: "", body: preamble.trim() });
+    }
+    for (const chunk of parts) {
+        const nl = chunk.indexOf("\n");
+        const title = (nl === -1 ? chunk : chunk.slice(0, nl)).trim();
+        const body = nl === -1 ? "" : chunk.slice(nl + 1).trim();
+        sections.push({ title, body });
+    }
+
+    return (
+        <div className="gn-insights-sections">
+            {sections.map((s, i) => (
+                <section
+                    key={`sec-${i}`}
+                    className="gn-insights-section"
+                    style={{ animationDelay: `${i * 140}ms` }}
+                >
+                    {s.title && <h3 className="gn-insights-section-title">{s.title}</h3>}
+                    <div className="gn-insights-section-body">{renderSectionBody(s.body)}</div>
+                </section>
+            ))}
+        </div>
+    );
+}
+
+/**
+ * Section body renderer. Detects pipe tables (2+ consecutive rows starting
+ * and ending with `|`, with a `|---|---|` separator on line 2) and renders
+ * them as proper tables. Everything else falls back to renderNarrative.
+ */
+function renderSectionBody(body: string): React.ReactNode {
+    if (!body) return null;
+    const lines = body.split("\n");
+    const blocks: React.ReactNode[] = [];
+    let buffer: string[] = [];
+    let i = 0;
+
+    const flushParagraph = () => {
+        if (buffer.length > 0) {
+            blocks.push(
+                <div key={`p-${blocks.length}`} className="gn-msg-body">
+                    {renderNarrative(buffer.join("\n"))}
+                </div>
+            );
+            buffer = [];
+        }
+    };
+
+    while (i < lines.length) {
+        const line = lines[i];
+        const trimmed = line.trim();
+        const isTableStart =
+            /^\|.*\|$/.test(trimmed) &&
+            i + 1 < lines.length &&
+            /^\|[\s:|-]+\|$/.test(lines[i + 1].trim());
+
+        if (isTableStart) {
+            flushParagraph();
+            const header = trimmed.slice(1, -1).split("|").map(c => c.trim());
+            i += 2; // skip header + separator
+            const rows: string[][] = [];
+            while (i < lines.length && /^\|.*\|$/.test(lines[i].trim())) {
+                rows.push(lines[i].trim().slice(1, -1).split("|").map(c => c.trim()));
+                i += 1;
+            }
+            blocks.push(
+                <table key={`t-${blocks.length}`} className="gn-insights-table">
+                    <thead>
+                        <tr>{header.map((h, hi) => <th key={hi}>{inlineFormat(h)}</th>)}</tr>
+                    </thead>
+                    <tbody>
+                        {rows.map((r, ri) => (
+                            <tr key={ri}>
+                                {r.map((c, ci) => <td key={ci}>{inlineFormat(c)}</td>)}
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            );
+            continue;
+        }
+
+        buffer.push(line);
+        i += 1;
+    }
+    flushParagraph();
+    return <>{blocks}</>;
 }

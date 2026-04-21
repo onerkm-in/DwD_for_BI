@@ -2060,6 +2060,82 @@
     gap: 12px;
 }
 
+/* ── Insights sections (paginated cards with staggered reveal) ── */
+.gn-insights-sections {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.gn-insights-section {
+    background: @gn-surface;
+    border: 1px solid @gn-border-subtle;
+    border-radius: @gn-radius-sm;
+    padding: 10px 14px;
+    opacity: 0;
+    transform: translateY(4px);
+    animation: gn-section-reveal 280ms ease-out forwards;
+}
+
+@keyframes gn-section-reveal {
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.gn-insights-section-title {
+    margin: 0 0 6px;
+    font-size: 13px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: @gn-accent;
+}
+
+.gn-insights-section-body {
+    font-size: 13px;
+    line-height: 1.55;
+    color: @gn-text;
+    .gn-narrative-p {
+        margin: 0 0 6px;
+    }
+    .gn-narrative-p:last-child {
+        margin-bottom: 0;
+    }
+}
+
+.gn-insights-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 4px 0;
+    font-size: 12.5px;
+    th, td {
+        padding: 6px 10px;
+        border-bottom: 1px solid @gn-border-subtle;
+        text-align: left;
+        vertical-align: middle;
+    }
+    th {
+        font-weight: 600;
+        color: @gn-text-muted;
+        text-transform: uppercase;
+        font-size: 11px;
+        letter-spacing: 0.03em;
+        border-bottom: 1px solid @gn-border;
+    }
+    tbody tr:last-child td {
+        border-bottom: none;
+    }
+    tbody tr:hover {
+        background: @gn-accent-subtle;
+    }
+}
+
+.gn-insights-sql-toggle {
+    margin-left: auto;
+}
+
 .gn-insights-actions {
     display: flex;
     gap: 8px;
@@ -2168,6 +2244,20 @@
         background: @gn-dark-accent;
         color: #0d1117;
         border-color: @gn-dark-accent;
+    }
+    .gn-insights-section {
+        background: @gn-dark-surface-raised;
+        border-color: @gn-dark-border;
+    }
+    .gn-insights-section-title { color: @gn-dark-accent; }
+    .gn-insights-section-body { color: @gn-dark-text; }
+    .gn-insights-table {
+        th {
+            color: @gn-dark-text-muted;
+            border-bottom-color: @gn-dark-border;
+        }
+        th, td { border-bottom-color: @gn-dark-border; }
+        tbody tr:hover { background: @gn-dark-accent-subtle; }
     }
 }
 
