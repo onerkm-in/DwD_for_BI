@@ -1,6 +1,6 @@
 # Solution Blueprint v1
 
-Last updated: 2026-04-19
+Last updated: 2026-04-21
 Companion to: `MICROSOFT_FIRST_WHITEBOARD_REFERENCE.md`
 Status: Architecture reference — MVP visual and proxy are working, targeting demo polish
 
@@ -17,7 +17,12 @@ The following components from this blueprint have been implemented:
 | Named profile routing | ✅ Working | `config.json` supports multiple profiles |
 | Feedback capture | ✅ Working | Proxy-side JSONL logging |
 | Dark theme | ✅ Working | Full visual coverage |
-| Microsoft Entra ID auth | 🔜 Planned | `@azure/identity` scaffolded, not wired |
+| Mandatory scope filter injection | ✅ Working | `buildMandatoryScope()` emits `## ACTIVE FILTERS (MANDATORY SCOPE)` block prepended to every prompt |
+| Progressive 6-stage AI Insights | ✅ Working | `buildInsightsStagePrompts()` → HEADLINE / KPI / TRENDS / DRIVERS / RISKS / ACTIONS, sequential in `runInsights` |
+| Security posture (opt-in) | ✅ Working | Format pane: scope-only (default) / RLS-aware / OLS-aware / RLS+OLS; badge `🛡` adapts |
+| UC row-filter & column-mask guidance | ✅ Working | Author-configurable hints emitted into scope block when enabled |
+| Auth mode toggle | ✅ Working | PAT (default) / OBO guidance surfaced via `capabilities.json → objects.security` |
+| Microsoft Entra ID auth | 🔜 Planned | `@azure/identity` scaffolded, OBO wiring not yet live |
 | Azure-hosted proxy | 🔜 Planned | Currently localhost only |
 | Multi-space routing | 🔜 Planned | Infrastructure exists via profiles |
 | Supervisor Agent | 📋 Future | Architecture defined, not implemented |
