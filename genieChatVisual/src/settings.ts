@@ -82,8 +82,8 @@ class ConnectionGroup extends FormattingSettingsGroup {
     apiBaseUrl = new formattingSettings.TextInput({
         name: "apiBaseUrl",
         displayName: "API Base URL",
-        description: "Required for Proxy mode. The HTTP endpoint of your running Genie proxy, e.g. http://127.0.0.1:8787. Leave blank for Direct mode.",
-        placeholder: "http://127.0.0.1:8787",
+        description: "Required for Proxy mode. For local proxy use http://127.0.0.1:8787. For a hosted proxy use https://your-proxy-host. Leave blank for Direct mode.",
+        placeholder: "https://your-proxy-host",
         value: ""
     });
 
