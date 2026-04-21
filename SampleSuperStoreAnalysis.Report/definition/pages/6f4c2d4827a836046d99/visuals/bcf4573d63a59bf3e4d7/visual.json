@@ -135,7 +135,7 @@
             "apiBaseUrl": {
               "expr": {
                 "Literal": {
-                  "Value": "'http://localhost:8787'"
+                  "Value": "'http://127.0.0.1:8787'"
                 }
               }
             },

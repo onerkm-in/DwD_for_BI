@@ -72,7 +72,7 @@ Open **Format visual → Genie Settings** and fill in:
 | Setting | Description |
 |---------|-------------|
 | **Step 1 — Databricks Workspace URL** | Full workspace URL, e.g. `https://adb-<id>.<region>.azuredatabricks.net` |
-| **Optional — API Base URL Override** | Point to a local proxy (`http://localhost:8787`) or hosted gateway |
+| **Optional — API Base URL Override** | Point to a local proxy (`http://127.0.0.1:8787`) or hosted gateway |
 | **Step 2 — Assistant Profile** | Proxy mode: the routing profile name |
 | **Fallback — Access Token** | Direct mode: a Databricks PAT |
 | **Fallback — Genie Space ID** | Direct mode: the Genie room ID |

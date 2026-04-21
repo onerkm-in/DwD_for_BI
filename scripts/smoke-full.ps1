@@ -13,7 +13,7 @@ function Add-Result { param($label, $latency, $status, $detail, $verdict)
 }
 
 function Poll { param($convId, $msgId, $profile, $maxSeconds = 120)
-    $u = "http://localhost:8787/assistant/conversations/$convId/messages/${msgId}?assistantProfile=$profile"
+    $u = "http://127.0.0.1:8787/assistant/conversations/$convId/messages/${msgId}?assistantProfile=$profile"
     $deadline = (Get-Date).AddSeconds($maxSeconds)
     while ((Get-Date) -lt $deadline) {
         try {
@@ -39,14 +39,14 @@ function Extract-Text { param($msg)
 
 # T1 health
 $t = Get-Date
-$h = Invoke-RestMethod http://localhost:8787/health -TimeoutSec 5
+$h = Invoke-RestMethod http://127.0.0.1:8787/health -TimeoutSec 5
 $lat = [Math]::Round(((Get-Date) - $t).TotalSeconds, 2)
 $pass = ($h.ok -eq $true -and $h.profiles -contains 'default' -and $h.profiles -contains 'hse')
 Add-Result 'T1 health' $lat 200 (($h | ConvertTo-Json -Compress)) ($(if ($pass) {'PASS'} else {'FAIL'}))
 
 # T2 warehouse status
 $t = Get-Date
-$w = Invoke-RestMethod "http://localhost:8787/warehouse/status?assistantProfile=default" -TimeoutSec 15
+$w = Invoke-RestMethod "http://127.0.0.1:8787/warehouse/status?assistantProfile=default" -TimeoutSec 15
 $lat = [Math]::Round(((Get-Date) - $t).TotalSeconds, 2)
 Add-Result 'T2 warehouse/default' $lat 200 (($w | ConvertTo-Json -Compress)) 'PASS'
 
@@ -54,7 +54,7 @@ Add-Result 'T2 warehouse/default' $lat 200 (($w | ConvertTo-Json -Compress)) 'PA
 Start-Sleep 2
 $t = Get-Date
 $body = '{"assistantProfile":"default","content":"Reply with exactly the word PING and nothing else.","contextText":""}'
-$s = Invoke-RestMethod -Method POST -Uri "http://localhost:8787/assistant/conversations/start" -ContentType 'application/json' -Body $body -TimeoutSec 60
+$s = Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:8787/assistant/conversations/start" -ContentType 'application/json' -Body $body -TimeoutSec 60
 $r = Poll $s.conversation_id $s.message_id 'default' 120
 $lat = [Math]::Round(((Get-Date) - $t).TotalSeconds, 2)
 $txt = Extract-Text $r
@@ -66,7 +66,7 @@ Add-Result 'T3 default new-conv PING' $lat $r.status $txt $verdict
 Start-Sleep 15
 $t = Get-Date
 $body = '{"assistantProfile":"default","content":"Reply with exactly the word ECHO and nothing else.","contextText":""}'
-$s = Invoke-RestMethod -Method POST -Uri "http://localhost:8787/assistant/conversations/$convDef/messages" -ContentType 'application/json' -Body $body -TimeoutSec 60
+$s = Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:8787/assistant/conversations/$convDef/messages" -ContentType 'application/json' -Body $body -TimeoutSec 60
 $r = Poll $s.conversation_id $s.message_id 'default' 120
 $lat = [Math]::Round(((Get-Date) - $t).TotalSeconds, 2)
 $txt = Extract-Text $r
@@ -77,7 +77,7 @@ Add-Result 'T4 default continue ECHO' $lat $r.status $txt $verdict
 Start-Sleep 15
 $t = Get-Date
 $body = '{"assistantProfile":"hse","content":"Reply with exactly the word PONG and nothing else.","contextText":""}'
-$s = Invoke-RestMethod -Method POST -Uri "http://localhost:8787/assistant/conversations/start" -ContentType 'application/json' -Body $body -TimeoutSec 60
+$s = Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:8787/assistant/conversations/start" -ContentType 'application/json' -Body $body -TimeoutSec 60
 $r = Poll $s.conversation_id $s.message_id 'hse' 180
 $lat = [Math]::Round(((Get-Date) - $t).TotalSeconds, 2)
 $txt = Extract-Text $r
@@ -90,7 +90,7 @@ $t = Get-Date
 $ctx = ('Context noise: margin = revenue - cost; ' * 190)  # ~7600 chars
 $body = @{ assistantProfile='default'; content='Reply with exactly the word OK.'; contextText=$ctx } | ConvertTo-Json -Compress
 $bodySize = [System.Text.Encoding]::UTF8.GetByteCount($body)
-$s = Invoke-RestMethod -Method POST -Uri "http://localhost:8787/assistant/conversations/start" -ContentType 'application/json' -Body $body -TimeoutSec 60
+$s = Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:8787/assistant/conversations/start" -ContentType 'application/json' -Body $body -TimeoutSec 60
 $r = Poll $s.conversation_id $s.message_id 'default' 120
 $lat = [Math]::Round(((Get-Date) - $t).TotalSeconds, 2)
 $txt = Extract-Text $r
@@ -103,7 +103,7 @@ $huge = 'x' * 5242880
 $body = @{ assistantProfile='default'; content='ignore'; contextText=$huge } | ConvertTo-Json -Compress
 $code = 0; $msg = ''
 try {
-    Invoke-RestMethod -Method POST -Uri "http://localhost:8787/assistant/conversations/start" -ContentType 'application/json' -Body $body -TimeoutSec 30 | Out-Null
+    Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:8787/assistant/conversations/start" -ContentType 'application/json' -Body $body -TimeoutSec 30 | Out-Null
     $msg = 'unexpected success'
 } catch {
     $code = [int]$_.Exception.Response.StatusCode
@@ -118,7 +118,7 @@ $t = Get-Date
 $body = '{"assistantProfile":"nonexistent","content":"hi","contextText":""}'
 $code = 0; $msg = ''
 try {
-    Invoke-RestMethod -Method POST -Uri "http://localhost:8787/assistant/conversations/start" -ContentType 'application/json' -Body $body -TimeoutSec 10 | Out-Null
+    Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:8787/assistant/conversations/start" -ContentType 'application/json' -Body $body -TimeoutSec 10 | Out-Null
 } catch {
     $code = [int]$_.Exception.Response.StatusCode
     $msg = $_.Exception.Message
@@ -129,7 +129,7 @@ Add-Result 'T8 bad profile 400' $lat $code $msg $verdict
 
 # T9 capabilities
 $t = Get-Date
-$c = Invoke-RestMethod "http://localhost:8787/assistant/capabilities?assistantProfile=default" -TimeoutSec 10
+$c = Invoke-RestMethod "http://127.0.0.1:8787/assistant/capabilities?assistantProfile=default" -TimeoutSec 10
 $lat = [Math]::Round(((Get-Date) - $t).TotalSeconds, 2)
 Add-Result 'T9 capabilities' $lat 200 (($c | ConvertTo-Json -Compress)) 'PASS'
 
@@ -140,12 +140,12 @@ $convHse = $null
 # We need the hse convId from T5 - grab from our previous call. Re-run if not set.
 # (Simpler: just start a fresh hse conv and continue it here.)
 $body = '{"assistantProfile":"hse","content":"Reply with exactly the word ALPHA and nothing else.","contextText":""}'
-$s = Invoke-RestMethod -Method POST -Uri "http://localhost:8787/assistant/conversations/start" -ContentType 'application/json' -Body $body -TimeoutSec 60
+$s = Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:8787/assistant/conversations/start" -ContentType 'application/json' -Body $body -TimeoutSec 60
 $r1 = Poll $s.conversation_id $s.message_id 'hse' 180
 $convHse = $s.conversation_id
 Start-Sleep 15
 $body = '{"assistantProfile":"hse","content":"Reply with exactly the word BETA and nothing else.","contextText":""}'
-$s2 = Invoke-RestMethod -Method POST -Uri "http://localhost:8787/assistant/conversations/$convHse/messages" -ContentType 'application/json' -Body $body -TimeoutSec 60
+$s2 = Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:8787/assistant/conversations/$convHse/messages" -ContentType 'application/json' -Body $body -TimeoutSec 60
 $r2 = Poll $s2.conversation_id $s2.message_id 'hse' 180
 $lat = [Math]::Round(((Get-Date) - $t).TotalSeconds, 2)
 $txt1 = Extract-Text $r1

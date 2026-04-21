@@ -22,8 +22,8 @@ ref table dim_geography
 ref table dim_region_manager
 ref table dim_ship_mode
 ref table dim_date
-ref table dim_user
 ref table _Measures
+ref table dim_user
 
 ref role ExecAll
 ref role EastManagerStatic

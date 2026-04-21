@@ -28,7 +28,7 @@
 # anyone silently switching to on-behalf-of auth without updating the badge.
 
 $ErrorActionPreference = 'Stop'
-$proxy  = 'http://localhost:8787'
+$proxy  = 'http://127.0.0.1:8787'
 $profile = 'hse'
 $results = @()
 

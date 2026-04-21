@@ -3,7 +3,7 @@ the local proxy at :8787 the same way the PBI visual does."""
 from __future__ import annotations
 import json, time, urllib.request, urllib.error
 
-BASE = "http://localhost:8787"
+BASE = "http://127.0.0.1:8787"
 
 def http(method, path, body=None, headers=None):
     data = json.dumps(body).encode() if body is not None else None

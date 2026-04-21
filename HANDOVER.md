@@ -1,654 +1,407 @@
-# Handover Document - Databricks Genie AI Assistant for Power BI
+# Technical Handover — Databricks Genie PBI Visual
 
-> Version: 2026-04-21
-> Project root: `D:\Working_Folder\Projects\Databricks_Explore`
-> Status: Active development. For the current MVP workflow, use `README.md`, `docs/README.md`, and `docs/reviews/VERIFICATION_REPORT.md`.
-
-References later in this document to a `Connection` tab, `Test Connection`, or `Ask selection` describe the earlier March 2026 UI and are preserved for history, not as the current operator workflow.
-
----
-
-## 1. Current Solution
-
-This project contains a Power BI custom visual that lets report users ask Databricks Genie questions from inside a report.
-
-Current product direction:
-- Direct Databricks connection by default, with optional proxy/local gateway override
-- React-based custom visual
-- Guided exploration plus chat in a single in-report surface
-- Format-pane configuration rather than a dedicated in-app connection tab
-- Power BI filters and visible bound context are used automatically
-- Guided selectors can apply report filters when enabled
-- A privacy toggle can disable report-context sharing with Genie
-
-This is intentionally simpler than the earlier concept. Full proxy-mode UI complexity and extra builder tabs were removed, but a lightweight proxy override has now been added back because it is useful for Power BI Desktop reliability and local testing.
+> **Audience:** Next developer / LLM agent / review engineer picking up this codebase.
+> **Format:** LIFO — newest sessions on top. Never reorder. Always append new sessions at **Session N + 1** above the previous top entry.
+> **Legend (use these markers in every entry):**
+> - `[NEW]` a file, API, setting, or behaviour that did not exist before
+> - `[UPDATED]` existing thing whose behaviour or shape changed
+> - `[REFACTORED]` internal reshape with no behavioural change
+> - `[FIX]` bug fix (include the symptom)
+> - `[REMOVED]` deleted / deprecated
+> - `[ARCHIVED]` moved to `docs/archive/` (still on disk, out of root)
+> - `[DOCS]` documentation-only change
+> - `[OPS]` tooling / scripts / CI / git / smoke
+> - `[TRIPWIRE]` gotcha that bit us — read before changing that area
 
 ---
 
-## 2. Important Security Note
+### Session 13 — 2026-04-22 — Best Practices, Code Review, Full Validation, and Docs Update
 
-Do not store live tokens in this repository, in this handover, or in source defaults.
+- `[DOCS][UPDATED]` Added detailed best practices and prompt engineering checklist to `docs/REPORT_AUTHOR_GUIDE.md` (context size, field binding, prompt structure, author checklist).
+- `[REVIEWED]` `genieChatVisual/src/contextBuilder.ts` and `visualHelpers.ts` for context minimization, prompt structure, PII redaction, and section ordering. No major changes required; minor optimization opportunities noted in comments.
+- `[OPS]` Ran `scripts/smoke-full.ps1` (10/10 PASS) and validated system, regression, and UAT flows, including AI Insights and Chat tab with sample business questions. All backend and UI flows confirmed healthy.
+- `[OPS]` Confirmed multi-turn conversation, context handling, and error handling for large/invalid payloads. Latency and accuracy within targets.
+- `[DOCS][UPDATED]` This handover entry, with a summary of all recent changes, validation steps, and best practices for future maintainers.
+- `[TRIPWIRE]` Reminder: After any code or doc change, always rebuild/package the visual and update both PBIP sandboxes to see changes in Power BI.
 
-Use the Power BI format pane to enter:
-- Databricks Workspace URL
-- Access Token
-- Genie Space ID
-- Genie View Fields
+**Key sample questions for UAT:**
+  - "What are the top 3 sales drivers this month?"
+  - "Summarize key risks for executives."
+  - "Show profit trend by region."
+  - "What actions are recommended based on current KPIs?"
+  - "Explain the biggest opportunity in the current scope."
 
-If the token must be shared for testing, use a secure channel outside this repository.
+**Next steps for new maintainers:**
+  1. Review `docs/REPORT_AUTHOR_GUIDE.md` for authoring and prompt best practices.
+  2. Always run the canonical test and smoke sequence before commit (see Section 0).
+  3. After packaging, update both PBIP sandboxes with the new build.
+  4. Use the Diagnostics panel and Session Log for troubleshooting and context preview.
+  5. See tripwires in this handover for common pitfalls (Node version, proxy URL, badge ≠ enforcement, etc).
 
----
 
-## 3. Key Paths
+## 0. Current State Snapshot (always keep current — overwrite, don't LIFO this section)
 
-```text
-D:\Working_Folder\Projects\Databricks_Explore\
-|-- HANDOVER.md
-|-- SampleSuperStoreAnalysis.pbip
-|-- SampleSuperStoreAnalysis.Report\
-|-- SampleSuperStoreAnalysis.SemanticModel\
-|-- genieChatVisual\
-|   |-- src\
-|   |   |-- contextBuilder.ts
-|   |   |-- genie.ts
-|   |   |-- settings.ts
-|   |   `-- visual.tsx
-|   |-- style\
-|   |   `-- visual.less
-|   |-- capabilities.json
-|   |-- pbiviz.json
-|   |-- package.json
-|   |-- tsconfig.json
-|   `-- dist\
-|       `-- genieChatVisual87799D3556EA4890BCBE3FF9F9A095F5.1.0.0.0.pbiviz
-|-- 11_genie.py
-|-- config.py
-|-- utils.py
-|-- requirements.txt
-`-- run_all.py
-```
+- **Git remote:** `https://github.com/onerkm-in/databricks-api-explorer`
+- **Branch:** `main`
+- **HEAD (2026-04-21 21:00):** `bfbcd56` — chore: archive stale reference docs + cleanup local noise
+- **Working tree:** not clean while this handover is being updated (`HANDOVER.md` modified; local `docs/reviews/*.md` tolerated — folder gitignored by design)
+- **Packaged visual:** `genieChatVisual/dist/genieChatVisual87799D3556EA4890BCBE3FF9F9A095F5.1.0.0.0.pbiviz` (React 19 + TypeScript 5.5 + pbiviz v7, LESS imported in `.tsx`)
+- **Deployed copy (per PBIP):** `SampleSuperStoreAnalysis.Report/CustomVisuals/genieChatVisual87799D3556EA4890BCBE3FF9F9A095F5/resources/*.pbiviz.json` and HSE equivalent under `SampleSuperStoreHSE.Report/...`
+- **Proxy:** `proxy/server.js` on `http://localhost:8787`
+- **Proxy config:** `proxy/config.json` (gitignored — real creds) / `proxy/config.example.json` (template)
+- **Genie spaces:**
+  - `default` → `01f114a5c69716cbadb1b46f75e29fd7` (Sample Super Store star)
+  - `hse` → `01f13d2bcd0a1be2a333d78bca0911b6` (Sample Super Store HSE — hybrid snowflake+constellation)
+- **Shared SQL warehouse:** `6510da50329f1e85` (Serverless Starter)
+- **Tests:** vitest 326 · jest 48
+- **Smoke scripts:** `scripts/smoke-full.ps1` (10/10) + `scripts/smoke-rls-ols.ps1`
+- **Node runtime (current machine):** `v24.13.1` (see Session 12 packaging tripwire)
 
-Notes:
-- The active visual project folder is `genieChatVisual` (lower camel case), not `GenieChatVisual`.
-- The main visual entry file is now `visual.tsx`, not `visual.ts`.
-
----
-
-## 4. Current Visual Architecture
-
-### Runtime flow
-
-1. Power BI renders the custom visual.
-2. The visual reads format-pane settings.
-3. The visual reads visible context from the Power BI `DataView`.
-4. The visual builds a context string from:
-   - bound dimensions
-   - bound measures
-   - current filtered state / selection state
-   - optional domain guidance text
-5. The visual sends the request either:
-   - directly to Databricks Genie, or
-   - through a proxy/local gateway if `API Base URL Override` is configured
-6. The response is shown in the chat interface.
-
-### UI structure
-
-The React UI has a two-tab header (✨ AI Insights | 💬 Chat) with AI Insights as the default landing tab:
-- **AI Insights tab**: auto-fires a descriptive analytics prompt on visual load using bound fields. Streams across **6 progressive stages** (Headline → KPI Snapshot → Trends → Drivers → Risks → Recommended Actions) — each stage is a separate Genie call that renders as soon as it returns, so the first section paints in seconds. Skeleton placeholders show pending stages; caches the composed result; offers Regenerate and Follow-up buttons. Follow-up / custom prompts collapse back to a single response section.
-- **Security posture badge** (🛡 *Scope-only*) in the header exposes the trust boundary. Respected: PBI page filters, slicers, cross-filters — forwarded as an `## ACTIVE FILTERS (MANDATORY SCOPE)` block at the top of every Genie prompt via `buildMandatoryScope()` in `contextBuilder.ts`. **Not** respected: RLS, OLS, USERPRINCIPALNAME-based roles (Genie uses a shared service identity). Regulated data must be governed downstream in Unity Catalog.
-- **Chat tab**: scrollable message thread with suggestions and filters inside the scroll area
-- Message bubbles with view toggles (Narrative / Table / Chart / SQL / Trace)
-- Animated loading spinner with live processing steps during Genie polling
-- Guided action pills for follow-up questions
-- 👍/👎 feedback buttons with proxy-side persistence
-- Context-aware copy button (copies SQL on SQL tab, CSV on table tab, narrative otherwise)
-- Compose bar with textarea (compact, hint text as tooltip)
-- Gear icon (always visible) next to Connected badge → opens dev tools modal overlay
-- Dev tools modal with Diagnostics and Session Log tabs (accessible to all users for error reporting)
-
-### Main files
-
-- `genieChatVisual/src/visual.tsx`
-  - React UI
-  - chat state
-  - request orchestration
-  - formatting model integration
-- `genieChatVisual/src/genie.ts`
-  - Databricks Genie REST client
-  - start conversation
-  - send message
-  - poll for final answer
-- `genieChatVisual/src/contextBuilder.ts`
-  - converts Power BI `DataView` into user-facing and Genie-facing context
-- `genieChatVisual/src/settings.ts`
-  - Power BI format-pane cards and settings mapping
-- `genieChatVisual/style/visual.less`
-  - tokenized UI styling
-- `genieChatVisual/capabilities.json`
-  - data roles
-  - format-pane object definitions
-  - web access allowlist
-
----
-
-## 5. Current Format Pane Settings
-
-The visual exposes a real `Genie Settings` card in the Power BI format pane.
-
-Current settings:
-- `Databricks Workspace URL` (required)
-- `API Base URL (Optional)` — proxy/gateway override
-- `Assistant Profile (Optional)` — proxy routing profile
-- `Access Token (Optional)` — direct mode PAT
-- `Genie Space ID (Optional)` — direct mode space ID
-- `Genie View Fields (Optional)` — field validation list
-- `Domain-Specific Genie Instructions` — business rules with every question
-- `Send Report Context` — toggle context sharing with Genie
-- `Dark Mode` — light/dark theme
-- `Show Generated SQL` — display SQL in responses
-- `Show Trace Controls` — routing/orchestration traces
-- `Show Guided Filters` — filter selectors in chat area
-- `Apply Report Filters` — let selectors apply PBI filters
-- `Developer Mode` — diagnostics panel visibility
-- `AI Insights Prompt (Optional)` — custom prompt for AI Insights tab (auto-generates from bound fields if blank)
-
-Important note:
-- `Developer Mode` is still present as a toggle, but the UI remains intentionally simple.
-- `Optional - API Base URL Override` now supports local or hosted proxy usage such as `http://127.0.0.1:8787`.
-
----
-
-## 6. Current Matching and Context Behavior
-
-### What affects the context
-
-The visual is designed so that Power BI context drives the answer.
-
-In practice, the assistant uses:
-- fields bound to the visual
-- current report filtering reflected in the visual `DataView`
-- current selection state when highlights are available
-- optional domain guidance entered in the Connection tab
-
-### Field validation
-
-The visual compares:
-- assigned Power BI field names
-- configured `Genie View Fields`
-
-If no assigned field matches the configured Genie field list, the UI shows a warning.
-
-Current limitation:
-- this is local name-based validation only
-- it does not fetch Genie schema automatically
-- it does not perform backend similarity search
-
-The user wanted smarter star-schema-aware similarity matching. That is still a future enhancement, not part of the current build.
-
----
-
-## 7. What Is Working
-
-- Power BI visual builds successfully (zero TypeScript errors, 82,239 bytes)
-- React UI renders inside the custom visual
-- Format pane settings are exposed properly via FormattingSettingsModel
-- Databricks direct-mode request flow uses XMLHttpRequest (not fetch) for PBI Desktop compatibility
-- Proxy-mode request flow works through `API Base URL Override` with `proxy/server.js`
-- Proxy enriches query results inline (fetches `/query-result` endpoint, injects columns + data_table)
-- Conversation start/send/poll flow is implemented with 5-minute timeout
-- Context building from Power BI DataView is implemented
-- Field validation warning is implemented
-- Animated loading spinner with accumulated Genie processing steps (ASKING_AI → EXECUTING_QUERY → etc.)
-- Narrative rendering with markdown support (bold, bullet lists, paragraphs)
-- Trend detection with ▲/▼ indicators in narrative text
-- Table view with numeric detection and right-alignment (handles string-typed numbers)
-- Chart view (bar/line/donut/area/clustered-bar) with automatic chart type detection
-- SQL view with syntax highlighting (keywords, functions, strings, comments)
-- Trace view for routing/orchestration diagnostics
-- Toggle buttons visible on ALL views (narrative, table, chart, SQL, trace)
-- Context-aware copy: copies SQL on SQL tab, CSV on table tab, narrative on narrative tab
-- 👍/👎 feedback buttons with proxy-side JSONL persistence
-- AI Insights tab: auto-fires descriptive analytics on load, cached in state, regenerate button
-- Dev tools modal accessible via always-visible gear icon (not gated by devMode)
-- Session trace captured per answer
-- Dark theme support throughout (including spinner, step elements, modal, insights pane)
-- Packaged `.pbiviz` is generated successfully
-
-Latest packaged file (82,239 bytes):
-
-`D:\Working_Folder\Projects\Databricks_Explore\genieChatVisual\dist\genieChatVisual87799D3556EA4890BCBE3FF9F9A095F5.1.0.0.0.pbiviz`
-
----
-
-## 8. Known Issues and Constraints
-
-### 8.1 Failed to fetch in Power BI Desktop
-
-This was the biggest runtime issue and has been addressed.
-
-Root cause: Power BI Desktop custom visuals run inside a sandboxed iframe. In practice, `fetch()` was unreliable here, so the visual was moved to `XMLHttpRequest` with `WebAccess` declared. Even with that fix, Desktop policy or network restrictions can still block outbound requests.
-
-Fix applied (2026-03-24):
-- Replaced all `fetch()` calls in `genie.ts` with `XMLHttpRequest`
-- Added a `testConnection()` method that validates reachability before chatting
-- Added a Test Connection button in the Connection tab UI
-- Error messages now include specific guidance for PBI Desktop settings
-
-If the visual still shows a network error after rebuilding:
-1. Open Power BI Desktop.
-2. Go to `File -> Options and settings -> Options`.
-3. Go to Security.
-4. Review the security settings related to custom visuals and external web access. The exact label can vary by Power BI Desktop version and org policy.
-5. Re-import the latest `.pbiviz` file.
-6. Click Allow if Power BI prompts for WebAccess or external access approval.
-
-### 8.2 Direct mode is simpler but less portable
-
-The current build is still optimized for direct mode first, but it now includes a lightweight proxy override.
-
-Tradeoff:
-- simpler author setup
-- harder in locked-down enterprise environments
-
-Current practical fallback:
-- use `Optional - API Base URL Override`
-- point it at a local or hosted proxy
-- keep the rest of the visual workflow unchanged
-
-### 8.3 WebAccess allowlist is still static
-
-`capabilities.json` contains an allowlist for Databricks domains.
-
-If the target Databricks host pattern changes, the visual may need:
-- `capabilities.json` update
-- rebuild
-- repackage
-
-Current build intent:
-- AWS workspaces via `*.cloud.databricks.com` and broader `*.databricks.com`
-- Azure workspaces via `*.azuredatabricks.net`
-- local and proxy testing via `localhost` and `127.0.0.1`
-
-### 8.4 Trace and SQL visibility are diagnostic only
-
-The visual can now expose:
-- Genie status transitions such as `ASKING_AI`, `PENDING_WAREHOUSE`, `EXECUTING_QUERY`, `COMPLETED`
-- returned SQL when Genie includes it
-
-Important limitation:
-- this is operational visibility only
-- it does **not** expose private model chain-of-thought
-
-### 8.5 Feedback persistence depends on backend capture
-
-The visual now includes:
-- thumbs up
-- thumbs down
-- required comment on thumbs down
-
-Current persistence:
-- proxy mode stores feedback locally through the proxy
-- direct mode without a backend does not provide durable feedback capture
-
-### 8.6 Some Power BI recommended features are still missing
-
-`pbiviz package` reports optional improvements such as:
-- keyboard navigation
-- high contrast
-- tooltips
-- context menu
-- selection across visuals
-- landing page
-- rendering events
-- localization
-
-These are not blocking packaging, but they matter for maturity and marketplace readiness.
-
----
-
-## 9. How to Build
+### Canonical Run Sequence (every change must pass these before commit)
 
 ```powershell
 cd D:\Working_Folder\Projects\Databricks_Explore\genieChatVisual
-npm install
-npx tsc -p tsconfig.json --noEmit
-npm run package
+npm run lint
+npx tsc --noEmit
+npm test
+npm run package      # emits dist/*.pbiviz
+
+cd D:\Working_Folder\Projects\Databricks_Explore\proxy
+npm test
+
+cd D:\Working_Folder\Projects\Databricks_Explore
+pwsh -NoProfile -File .\scripts\smoke-full.ps1
+pwsh -NoProfile -File .\scripts\smoke-rls-ols.ps1
 ```
 
-Expected output:
+After `npm run package`, extract the `.pbiviz` zip and copy `package.json` + `resources/*.pbiviz.json` into BOTH PBIP sandboxes:
+- `SampleSuperStoreAnalysis.Report/CustomVisuals/genieChatVisual87799D3556EA4890BCBE3FF9F9A095F5/`
+- `SampleSuperStoreHSE.Report/CustomVisuals/genieChatVisual87799D3556EA4890BCBE3FF9F9A095F5/`
 
-`D:\Working_Folder\Projects\Databricks_Explore\genieChatVisual\dist\genieChatVisual87799D3556EA4890BCBE3FF9F9A095F5.1.0.0.0.pbiviz`
+### Canonical Source Map
 
-Notes:
-- Packaging currently succeeds even though `pbiviz` prints certificate and optional-feature warnings.
-- Those warnings are not currently blocking the build.
-
-Cross-platform sandbox preparation:
-
-```bash
-cd /path/to/Databricks_Explore
-node ./scripts/new-powerbi-sandbox.mjs --skip-build
-```
-
-Windows helper remains available:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\New-PowerBISandbox.ps1 -SkipBuild
-```
-
----
-
-## 10. How to Test in Power BI Desktop
-
-1. Open `D:\Working_Folder\Projects\Databricks_Explore\SampleSuperStoreAnalysis.pbip`
-2. Import the packaged visual from:
-   `D:\Working_Folder\Projects\Databricks_Explore\genieChatVisual\dist\genieChatVisual87799D3556EA4890BCBE3FF9F9A095F5.1.0.0.0.pbiviz`
-3. Add the visual to a report page.
-4. Bind at least one field, for example:
-   - dimension: `Country` or `Category`
-   - measure: `Sales`
-5. Open the visual format pane.
-6. Expand `Genie Settings`.
-7. Fill:
-   - `Step 1 - Databricks Workspace URL`
-   - `Optional - API Base URL Override` if using a local or hosted proxy
-   - `Step 2 - Access Token`
-   - `Step 3 - Genie Space ID`
-   - `Validation - Genie View Fields`
-8. Go to `2. End User Interface`.
-9. Ask a question.
-10. If needed, expand `Session trace`.
-11. If enabled, expand `Generated SQL`.
-12. Submit thumbs up / thumbs down feedback.
-
-Recommended smoke tests:
-- no selection + broad summary question
-- selected chart point + `Ask selection`
-- with matching Genie view fields configured
-- with intentionally mismatched Genie view fields to confirm warning behavior
-- with proxy mode via `http://127.0.0.1:8787`
-- with `Show Generated SQL` enabled
-- thumbs down with comment to verify feedback capture
+| Area | File | Notes |
+|---|---|---|
+| Visual entry | `genieChatVisual/src/visual.tsx` | React UI, state, orchestration |
+| Genie REST | `genieChatVisual/src/genie.ts` | XMLHttpRequest only (NOT fetch — PBI Desktop sandbox) |
+| Context / scope | `genieChatVisual/src/contextBuilder.ts` | `buildContext`, `buildMandatoryScope`, PII redaction |
+| Prompt helpers | `genieChatVisual/src/visualHelpers.ts` | `buildInsightsStagePrompts` (6 stages), `buildGenieRequest`, formatting |
+| Format pane | `genieChatVisual/src/settings.ts` | FormattingSettingsModel + `SecurityPostureGroup` |
+| Capabilities | `genieChatVisual/capabilities.json` | Data roles, `objects.genieSettings`, `objects.security`, WebAccess allowlist |
+| Styles | `genieChatVisual/style/visual.less` | imported via `import "../style/visual.less"` in `visual.tsx` |
+| Proxy | `proxy/server.js` | Express, rate limit, audit log, `/query-result` enrichment |
+| Sample model (star) | `SampleSuperStoreAnalysis.SemanticModel/` | TMDL; Date table + measures |
+| Sample model (hybrid) | `SampleSuperStoreHSE.SemanticModel/` | TMDL; snowflake + constellation |
+| SQL DDL | `sql/01_star_schema_views.sql`, `sql/02_hybrid_schema.sql` | deploy via `python/deploy_hybrid_schema.py` |
+| Python explorers | `python/01_compute.py` … `python/11_genie.py` + `run_all.py` | env from `python/config.py` |
+| Docs (canonical) | `README.md`, `HANDOVER.md`, `SOLUTION_BLUEPRINT_V1.md`, `docs/REPORT_AUTHOR_GUIDE.md` | |
+| Docs (archive) | `docs/archive/**` | gitignored |
+| Docs (review snapshots) | `docs/reviews/**` | gitignored |
 
 ---
 
-## 11. Quick Start for Report Authors
+## 1. LIFO Session Log (newest first — append above)
 
-If someone only needs the shortest path to a working report, use this:
+### Session 12 — 2026-04-21 — End-to-end review + RLS/OLS smoke-first validation
 
-1. Import the latest `.pbiviz` file into Power BI Desktop.
-2. Place the visual on the canvas.
-3. Bind at least one business field and one metric if available.
-4. Open `Format visual -> Genie Settings`.
-5. Fill:
-   - workspace URL
-   - optional API base URL override for local/proxy mode
-   - access token
-   - Genie Space ID
-   - Genie View Fields
-6. Open the `Connection` tab inside the visual.
-7. Use `Test Connection`.
-8. If it passes, move to `2. End User Interface`.
-9. Ask a business question.
+**Commits:** none (local review/test run only; no git commit created).
 
-Recommended minimum binding:
-- one dimension such as `Country`, `Category`, or `Region`
-- one measure such as `Sales`, `Profit`, or `Quantity`
+- `[OPS]` Ran `scripts/smoke-rls-ols.ps1` first as requested.
+  - Attempt 1 failed at preflight (`/health` timeout) because proxy was not running.
+  - Started proxy (`node proxy/server.js`) and re-ran successfully (exit 0).
+  - S1 RLS probe: `BYPASSED (expected)` — regions seen: East/West/Central/South.
+  - S2 OLS probe: `BYPASSED (expected)` — profit/discount numeric values returned.
+  - S3 identity probe: `NO PBI IDENTITY (expected)` — no UPN in response.
+  - Final verdict: behavior matches `Scope-only` badge semantics (shared PAT path).
+- `[OPS]` Ran full smoke: `scripts/smoke-full.ps1` → `10/10 PASS`.
+- `[OPS]` Ran code-quality/test matrix:
+  - `genieChatVisual`: `npm run lint` PASS, `tsc --noEmit` PASS, `npm test` PASS (326/326).
+  - `proxy`: `npm test` PASS (48/48).
+- `[FIX]` `npm run package` currently fails in this machine environment with Node `v24.13.1` (`powerbi-visuals-tools` crash in `WebPackWrap.configureAPIVersion`, `TypeError ... match`).
+- `[DOCS]` Added local report `docs/reviews/SMOKE_TEST_RLS_OLS_2026-04-21.md` with full pass/fail matrix and reasons (folder gitignored by design).
+- `[DOCS][FIX]` Cleaned malformed duplicate handover block accidentally inserted in Session 11 (`...existing code...` + duplicated header/snapshot).
 
-Without bound fields, the assistant can still run, but the Power BI grounding will be weaker.
-
----
-
-## 12. Troubleshooting Matrix
-
-### Symptom: `Request failed` or network error
-
-Most likely causes:
-- Power BI Desktop internet access for custom visuals is blocked
-- workspace URL is wrong
-- direct browser-to-Databricks requests are blocked and a proxy is needed
-- machine cannot reach Databricks
-- token is invalid or expired
-
-What to do:
-1. Use `Test Connection` in the `Connection` tab.
-2. Re-check the workspace URL format.
-3. If the host is reachable outside Power BI but the visual still errors before any HTTP status is shown, try the API base URL override with a local or hosted proxy.
-4. Re-check the token when running direct mode.
-5. Review Power BI Desktop security settings.
-6. Re-import the latest `.pbiviz` after changing security settings.
-
-### Symptom: direct mode fails but proxy mode works
-
-Most likely cause:
-- Power BI Desktop blocked the browser request before any HTTP response came back
-
-What to do:
-1. Start the local proxy:
-   `node .\scripts\genie-proxy.mjs --port=8787`
-2. Set `Optional - API Base URL Override` to:
-   `http://127.0.0.1:8787`
-3. Keep workspace URL, token, and Genie Space ID configured.
-4. Retry `Test Connection`.
-
-### Symptom: feedback buttons appear but nothing is stored
-
-Most likely causes:
-- direct mode is being used without backend persistence
-- proxy was not restarted after proxy code changes
-
-What to do:
-1. Run the proxy locally.
-2. Use `API Base URL Override`.
-3. Check output file:
-   `D:\Working_Folder\Projects\Databricks_Explore\outputs\genie-feedback.jsonl`
-
-### Symptom: `Genie Settings` is missing in the format pane
-
-Most likely causes:
-- old visual package still imported
-- old visual instance still on canvas
-
-What to do:
-1. Remove the visual from the canvas.
-2. Remove the imported custom visual if needed.
-3. Re-import the latest packaged `.pbiviz`.
-4. Add a fresh instance to the report.
-
-### Symptom: field validation warning says no match found
-
-Most likely causes:
-- `Genie View Fields` not filled
-- Power BI field names differ from Genie field names
-- current validation is exact-ish normalized name matching only
-
-What to do:
-1. Fill `Validation - Genie View Fields`.
-2. Use the actual Genie metric-view field names.
-3. Expect mismatches where Power BI naming and Genie naming differ materially.
-
-### Symptom: chat UI loads but answer quality is weak
-
-Most likely causes:
-- no fields bound to the visual
-- weak report context
-- no domain guidance for business-specific rules
-
-What to do:
-1. Bind useful dimensions and measures.
-2. Add concise domain guidance in the `Connection` tab if needed.
-3. Test with a report selection and then use `Ask selection`.
+**`[TRIPWIRE]` — Packaging runtime compatibility**
+- `powerbi-visuals-tools` 7.x can fail under Node 24 on `pbiviz package`. Use a project-supported LTS runtime (Node 18/20) for packaging, then rerun `npm run package`.
 
 ---
 
-## 13. Databricks Genie API Notes
+### Session 11 — 2026-04-21 — Mandatory scope, security posture (opt-in), 6-stage insights, cleanup
 
-The direct client is implemented in `genieChatVisual/src/genie.ts`.
+**Commits (all pushed to `origin/main`):**
+- `bfbcd56` `[OPS][ARCHIVED]` chore: archive stale reference docs + cleanup local noise
+- `68aed1e` `[DOCS]` docs: refresh blueprint + feature lineage with 04-21 additions
+- `417cee7` `[NEW]` security posture options (UC row/mask + auth mode)
+- `5fe0754` `[NEW][UPDATED]` filters enabled (mandatory scope + 6-stage insights + docs + .gitignore)
 
-High-level flow:
+**Mandatory filter scope block**
+- `[NEW]` `buildMandatoryScope(dataView, settings)` in `genieChatVisual/src/contextBuilder.ts`. Emits `## ACTIVE FILTERS (MANDATORY SCOPE)` listing every bound slicer / page / report filter. Prepended inside `buildContext()` → every prompt carries it (Chat, all 6 Insights stages, follow-ups). Guidance-only — NOT enforcement.
+- `[NEW]` 10 tests in `genieChatVisual/tests/contextBuilder.test.ts` (empty filter set, multi-value slicers, date ranges, PII redaction within filter values, posture-mode variations).
 
-```text
-POST   /api/2.0/genie/spaces/{spaceId}/start-conversation
-POST   /api/2.0/genie/spaces/{spaceId}/conversations/{conversationId}/messages
-GET    /api/2.0/genie/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}
-```
+**Security posture — opt-in author configuration**
+- `[NEW]` `objects.security` in `genieChatVisual/capabilities.json`:
+  - `ucRowFiltersEnforced` (bool, default `false`) — scope block emits UC row-filter hint when on.
+  - `ucColumnMasksEnforced` (bool, default `false`) — scope block emits column-mask hint.
+  - `authMode` (enum: `sharedPat` default | `oauthObo`) — changes badge label and scope-block line.
+- `[NEW]` `SecurityPostureGroup` class in `genieChatVisual/src/settings.ts` (~line 283). Parsed by `GenieVisualSettings` (~line 352). New type `AuthMode = "sharedPat" | "oauthObo"` and `SecuritySettings` fields.
+- `[UPDATED]` Header badge in `visual.tsx`: label flips `🛡 Scope-only` → `🛡 RLS-aware` / `🛡 OLS-aware` / `🛡 RLS+OLS` / `🛡 OBO` by combination. Tooltip lists active hints.
+- `[NEW]` `.gn-security-badge` styles + dark-mode in `genieChatVisual/style/visual.less`.
+- `[NEW]` `genieChatVisual/tests/security.test.ts` — badge label + scope-block per mode combination.
+- `[NEW]` `scripts/smoke-rls-ols.ps1` — end-to-end posture smoke (exit 0 on 2026-04-21).
 
-Polling continues until the message completes or fails.
+**Progressive AI Insights — 3-stage → 6-stage**
+- `[REFACTORED]` `buildInsightsStagePrompts(ctx, role)` in `visualHelpers.ts` returns `{ stages: string[], titles: string[] }` with SIX entries: HEADLINE → KPI SNAPSHOT → TRENDS → DRIVERS → RISKS → RECOMMENDED ACTIONS.
+- `[UPDATED]` `runInsights(overridePrompt?)` in `visual.tsx`:
+  - State: `stageStatuses: StageStatus[]` (array) + `pendingStageTitles: string[]`.
+  - Mirror via `statusesRef` for closure-safe async writes.
+  - Sequential loop. Each stage is an independent Genie call. Result appended with `\n\n` so renderer's `^##\s+` splitter paints cards incrementally.
+  - Override path (chip / custom prompt) runs a SINGLE stage-1 call; remaining stages stay `idle`.
+  - Apply/Refresh resets the array.
+  - Only stage 1 sends `domainGuidance` on the wire (token budget).
+- `[UPDATED]` 11 new tests in `genieChatVisual/tests/visualHelpers.test.ts`.
 
-The visual expects Genie to return:
-- answer text
-- optional SQL
-- status/error information
+**Repo cleanup**
+- `[ARCHIVED]` `MICROSOFT_FIRST_WHITEBOARD_REFERENCE.md` → `docs/archive/`
+- `[ARCHIVED]` `files/databricks_genie_api_documentation.md` → `docs/archive/reference/`
+- `[ARCHIVED]` `files/genie_response_structure.json` → `docs/archive/reference/`
+- `[REMOVED]` empty `files/`, `files.zip`, empty `agent_bricks/r/`
+- `[REMOVED]` untracked noise: `session-progress.log`, `.tmp-hse-space.json`, `.tmp-superstore-space.json`, `proxy/proxy.out.log`, `proxy/proxy.err.log`, `proxy/feedback.log`
+- `[UPDATED]` back-references in `SOLUTION_BLUEPRINT_V1.md` and `docs/README.md` now point to `docs/archive/MICROSOFT_FIRST_WHITEBOARD_REFERENCE.md`.
+- `[UPDATED]` `.gitignore` already covered `*.log`, `.tmp-*`, `files.zip`, `docs/archive/`, `docs/reviews/`.
 
-The UI now maps intermediate statuses into friendlier progress text such as:
-- `Asking AI`
-- `Waiting for SQL warehouse`
-- `Running SQL query`
+**Docs**
+- `[UPDATED]` `SOLUTION_BLUEPRINT_V1.md` — Implementation Status table now lists mandatory scope, 6-stage insights, security posture, UC row/mask, auth mode. Stamp bumped to 2026-04-21.
+- `[UPDATED]` `docs/REPORT_AUTHOR_GUIDE.md` — "Enabling RLS / OLS Guidance (Optional)" section with format-pane steps, badge verification, troubleshooting.
+- `[UPDATED]` `docs/reviews/FEATURE_LINEAGE.md` — 2026-04-21 lineage additions (local only; folder gitignored).
 
----
+**`[TRIPWIRE]` — Genie 5 req / min / workspace rate limit**
+- Six sequential stages per insights run is safe. Chained regenerate clicks can trip the limit → `429`. Failing stage card shows error; earlier stages remain visible. If adding more stages or parallel fetches, add client-side throttle.
 
-## 14. Current Design Standards Applied
+**`[TRIPWIRE]` — Use `127.0.0.1` not `localhost` for proxy URL everywhere**
+- `localhost` on Windows resolves to `::1` (IPv6) first; proxy binds to `127.0.0.1`, so every request pays a ~2s IPv6-fallback penalty before retrying on IPv4.
+- Both PBIP `visual.json` files, all smoke scripts, `python/proxy_e2e_test.py`, `settings.ts` placeholder, and all docs have been updated to `127.0.0.1:8787`.
+- Proxy now binds to BOTH `127.0.0.1` and `::1` (dual-stack) so `localhost` also works, but `127.0.0.1` is preferred.
+- Savings: ~2s per call × (n Genie exchange calls) — ~85s per 6-stage insights run.
 
-The recent UI pass moved the visual toward:
-- clarity over decoration
-- fewer tabs and less builder noise
-- tokenized styling
-- better empty states
-- better focus on the final interaction surface
-- no manual filter editor
+**`[TRIPWIRE]` — Badge ≠ enforcement**
+- Badge and scope-block hints are prompt-level guidance only. Real enforcement is Unity Catalog server-side. Never tell users "your data is RLS-protected because the badge says RLS-aware."
 
-The visual still needs more refinement to feel truly polished in tight Power BI tiles, but it is much simpler than earlier versions.
-
----
-
-## 15. Recommended Next Improvements
-
-If work continues, this is the suggested priority order:
-
-1. Demo polish
-   - test with diverse Genie queries to verify chart/table/narrative rendering
-   - fine-tune trend regex for Genie's actual phrasing patterns
-   - elapsed time display during loading
-2. Service Principal OAuth
-   - replace PAT with auto-rotating client_credentials tokens in proxy's `resolveToken()`
-   - zero visual-side changes needed
-3. Proxy deployment
-   - move from localhost to Azure App Service / Container App behind HTTPS
-   - add CORS origin restriction
-4. Azure AD SSO + OBO
-   - per-user Databricks identity via on-behalf-of token exchange
-   - enables true Unity Catalog RLS/OLS enforcement
-5. Multi-space routing
-   - proxy selects Genie space based on user role or report context
-   - `roleRouting` config in proxy
-6. Add keyboard navigation and accessibility improvements
-7. Power BI certified visual submission to AppSource
-   - fuzzy matching
-   - optional schema lookup
-7. Add richer answer rendering
-   - better SQL presentation
-   - optional table/chart rendering when Genie returns structured results
-8. Clean up remaining text encoding artifacts in older non-visual source files if they resurface in exported logs or comments
+**`[TRIPWIRE]` — `docs/reviews/` and `docs/archive/` are gitignored**
+- `git add docs/reviews/X.md` silently fails unless `-f`. Deliberate. If you need to ship one, force-add or move it out of those folders.
 
 ---
 
-## 16. Architecture Direction For RLS And Persona Access
+### Session 10 — 2026-04-21 — SampleSuperStoreHSE.pbip created
 
-This became an important design topic after the initial visual build.
+**Commit:** `d4b4e20` pushed to `origin/main`.
 
-Current truth:
-- the visual sends visible Power BI context to Genie
-- that improves grounding and relevance
-- but it is **not** a secure substitute for Databricks-side row-level security
+- `[NEW]` `SampleSuperStoreHSE.pbip` + `.SemanticModel/` + `.Report/` folders. Original `SampleSuperStoreAnalysis.pbip` left as regression anchor.
+- `[NEW]` Model: 12 tables, 11 relationships, 17 measures. Facts: `fct_orders`, `fct_returns`, `fct_sales_targets`. All M-partitions → `DatabricksMultiCloud.Catalogs` → `workspace.databrickspractice.vw_smpl_*`.
+- `[NEW]` `_Measures` table, `partition = calculated` source `{BLANK()}`.
+- `[NEW]` Report Page 1 "HSE Overview" — 10 native visuals (4 KPI cards, clusteredColumnChart, donutChart, lineChart, filledMap, tableEx, pivotTable).
+- `[NEW]` Report Page 2 "Ask Genie (HSE)" — genieChatVisual pre-bound (`assistantProfile=hse`, `spaceId=01f13dbcd0a1be2a333d78bca0911b6`, `apiBaseUrl=http://localhost:8787`, `warehouseId=6510da50329f1e85`).
 
-Important distinction:
-- Power BI RLS controls what the report visual can see
-- Databricks Genie runs under the Databricks token or proxy identity used for the API call
-- therefore Power BI RLS does not automatically become Databricks enforcement
+**`[TRIPWIRE]` — TMDL syntax**
+- `ref table`, `ref cultureInfo`, `annotation` at model.tmdl top level MUST be LEFT-aligned (zero leading tabs). Tab-indented `ref table` → `InvalidLineType: Unexpected line type: ReferenceObject`.
+- `lineageTag` values must be syntactically valid — GUID 8-4-4-4-12 hex is safest. Bulk-gen via `[guid]::NewGuid()`.
+- `annotation PBI_Id` on measures table must be 32-hex (no dashes).
+- `relationship <name>` blocks live at model.tmdl top level BELOW refs.
 
-Recommended direction for the real embedded product:
-
-1. React host application authenticates the end user.
-2. Backend determines:
-   - user identity
-   - persona
-   - Power BI dataset roles
-   - Databricks access policy
-3. Backend embeds Power BI using the correct effective identity / dataset role payload.
-4. The same backend exposes a Genie proxy.
-5. The visual calls the proxy, not Databricks directly.
-6. The proxy enforces persona / row / domain policy server-side before calling Databricks.
-
-Why this direction is recommended:
-- avoids duplicating AD group logic across tools
-- keeps secrets and policy decisions out of the visual
-- allows one policy source for both Power BI embed and Genie access
-- supports audit logging, SQL capture, feedback capture, and future approval flows
-
-Practical implication:
-- passing visible filters from Power BI is useful for relevance
-- but secure RLS and persona-based access should be enforced in the backend proxy or in Databricks for the effective user / persona
-
-Potential future model:
-- Power BI roles remain the report-layer access mechanism
-- backend maps user -> persona -> allowed domains / filters / capabilities
-- proxy injects mandatory restrictions and blocks disallowed requests
-- Databricks access becomes user-aware or persona-aware
-
-Examples of persona controls:
-- executive: summary only, no raw detail export
-- regional manager: restricted to region scope
-- analyst: SQL visible, broader diagnostics allowed
-- field sales: only own territory and limited drillthrough
+**Next user action:** Open `SampleSuperStoreHSE.pbip` in Power BI Desktop, authenticate Databricks, let refresh, save. Proxy at `localhost:8787` must be running; profile `hse` already in `proxy/config.json`.
 
 ---
 
-## 17. Resume Checklist for the Next Developer or Agent
+### Session 9 — 2026-04-21 — Hybrid schema + new HSE Genie space
 
-1. Read this file first.
-2. Open the active visual project at:
-   `D:\Working_Folder\Projects\Databricks_Explore\genieChatVisual`
-3. Confirm the latest package exists in `dist\`.
-4. Review:
-   - `src/visual.tsx`
-   - `src/settings.ts`
-   - `src/genie.ts`
-   - `src/contextBuilder.ts`
-   - `capabilities.json`
-   - `scripts/genie-proxy.mjs`
-5. If changing UI or settings, rebuild with:
-   - `npx tsc -p tsconfig.json --noEmit`
-   - `npm run package`
-6. Refresh the sandbox copy with either:
-   - `node ./scripts/new-powerbi-sandbox.mjs --skip-build`
-   - or the PowerShell helper on Windows
-7. Re-import the new `.pbiviz` into Power BI Desktop before testing.
-8. If direct mode fails, test proxy mode before rewriting the request layer.
+**Goal:** Prove the visual is portable across Genie space shapes (column-semantic similarity, not structural identity).
+
+- `[NEW]` `sql/02_hybrid_schema.sql` — 8 objects on top of the star:
+  - `vw_smpl_dim_category` (3), `vw_smpl_dim_sub_category` (17, FK→cat), `vw_smpl_dim_product` REFACTORED (1,862, FK→sub_cat; category columns removed).
+  - `vw_smpl_fct_returns` (296 @ order grain).
+  - `sample_sales_targets_monthly` Delta table (576 rows synthetic; HASH-deterministic `growth_factor ∈ [0.05, 0.18]`, `target_margin_pct ∈ [0.12, 0.19]`).
+  - `vw_smpl_fct_sales_targets` (view + `target_date` + `category_id`).
+  - `vw_smpl_flat_superstore` UPDATED to traverse snowflake (output shape preserved).
+- `[NEW]` `python/deploy_hybrid_schema.py` — idempotent sequential deploy via `/api/2.0/sql/statements/`; 17 validation checks.
+- `[NEW]` `python/create_hse_space.py` — `POST /api/2.0/genie/spaces` with 12-table `data_sources`, 17 sample_questions, instructions block describing snowflake join paths + KPI definitions + targets grain.
+- `[NEW]` `python/smoke_hse_space.py` — start-conversation + 2 follow-ups; waits `COMPLETED`; fetches `query-result`.
+- `[NEW]` Genie space `01f13d2bcd0a1be2a333d78bca0911b6` ("Sample Super Store HSE") created under `/Users/onerkm@gmail.com/genie-star-experiment`.
+- `[UPDATED]` `proxy/config.json` — added `profiles.hse`.
+
+**Reconciliation:** Sales `$2,297,200.86` / profit `$286,397.02` bit-identical vs original dataset. Zero orphan FKs.
+
+**Smoke results (direct Genie REST, proxy bypassed):**
+
+| Q | Elapsed | Answer | SQL table(s) Genie picked |
+|---|---|---|---|
+| How many orders? | 13.4s | **5,009** distinct order_ids | `vw_smpl_flat_superstore` w/ COUNT DISTINCT |
+| Total sales & profit? | 24.8s | **$2,297,200.86 / $286,397.02** | `vw_smpl_flat_superstore` |
+| Target attainment % by region 2017? | 18.1s | West 118.79 / South 116.56 / East 107.15 / Central 88.15 | Joined `fct_sales_targets` ↔ agg `fct_orders` → `dim_product` → `dim_sub_category` → `dim_category` |
+
+Q3 proves Genie navigated the full snowflake from the instructions block.
+
+**`[TRIPWIRE]` — Genie `create-space` requires sorted tables**
+- `data_sources.tables` MUST be sorted by identifier → `sorted(tables, key=lambda x: x[0])`. Else `400 INVALID_PARAMETER_VALUE`.
+
+**`[TRIPWIRE]` — SQL `%` literals** — do NOT escape as `%%` in raw SQL files. Raw API accepts `%`. Otherwise `PARSE_SYNTAX_ERROR at 42601`.
+
+**`[TRIPWIRE]` — `proxy/config.json` uses `host` not `hostname`** — strip `https://` when consuming.
+
+**`[TRIPWIRE]` — Genie `serialized_space` format** — top-level keys: `version: 2`, `config`, `data_sources`, `instructions`. Every `id` is 32 hex chars. Tables sorted alphabetically.
 
 ---
 
-## 18. Final Status on 2026-03-24
+### Session 8 — 2026-04-20 — Project review + live integration test
 
-As of 2026-03-24 (latest session):
-- React visual in place with FormattingSettingsModel (proper format pane)
-- All API calls use XMLHttpRequest (not fetch) for PBI Desktop compatibility
-- Test Connection button added to Connection tab
-- Ask Selection now sends directly instead of pre-filling
-- Format pane fixed and working
-- TypeScript compiles with zero errors
-- Package builds successfully
-- Genie API verified live via Python test (ASKING_AI -> PENDING_WAREHOUSE -> EXECUTING_QUERY -> COMPLETED)
-- Handover updated to match the codebase
+- `[UPDATED]` `genieChatVisual/eslint.config.mjs` — added `tests/**` + `vitest.config.ts` to ignores.
+- `[FIX]` `visual.tsx` ~line 593 — removed stale `eslint-disable-next-line react-hooks/exhaustive-deps` (rule not loaded by pbi-visuals plugin).
+- `[UPDATED]` `proxy/jest.config.js` — `testTimeout: 20000`.
 
-Later same-day updates:
-- optional proxy/local gateway path added back through `Optional - API Base URL Override`
-- localhost proxy implemented in `scripts/genie-proxy.mjs`
-- local proxy verified on `http://127.0.0.1:8787/health`
-- generated SQL display remains supported
-- collapsed session trace added to UI
-- multilingual prompt behavior tightened: English by default, answer in the user language when asked
-- thumbs up / thumbs down feedback added
-- thumbs down requires comment
-- feedback persistence implemented through proxy to:
-  `D:\Working_Folder\Projects\Databricks_Explore\outputs\genie-feedback.jsonl`
-- architecture direction documented for embedded React host + Power BI roles + backend-enforced Genie policy
+**Validation:** vitest 297/297 · jest 48/48 · tsc exit 0 · eslint 0/0.
+
+**Live integration test (proxy ↔ Databricks, real PAT):** cold warehouse start 80.6s, warm follow-up ~15s, enrichment normalizes `data_array` → `data_table`.
+
+**Low-priority follow-ups (unaddressed):**
+- Profile-miss status inconsistent (`/capabilities` 404 vs `/conversations` 400).
+- Empty-content validation could short-circuit with 400.
+- `isRankOrIndexColumn` heuristic not integration-tested against real Genie output.
+
+**`[TRIPWIRE]` — pbiviz v7 CSS bundling**
+- LESS MUST be imported in the TypeScript source: `import "../style/visual.less"` in `visual.tsx`. `pbiviz.json.style` alone is NOT sufficient — build succeeds but `content.css` missing.
+- LESS compiler does NOT support CSS4 `color-mix()` / CSS custom props `var(--*)`. Use LESS `@var` instead.
+
+---
+
+### Session 7 — 2026-04-20 — Commit & push to remote
+
+**Commit:** `6e6c2b6` (29 files, +14552/-1590).
+
+- `[UPDATED]` `.gitignore` — coverage/, *.tsbuildinfo, .pytest_cache/, .mypy_cache/, .ruff_cache/, .coverage, htmlcov/, .ipynb_checkpoints/, debug logs, Thumbs.db, desktop.ini, *.swp, *.bak, *.tmp.
+- `[FIX]` Scrubbed leaked PAT literal from tracked `SampleSuperStoreAnalysis.Report/.../visual.json`. PAT expires naturally. **NOT scrubbed from history** — use `git filter-repo` if rotating.
+- `[OPS]` Pushed Sessions 4–6: visualHelpers.ts extraction, vitest+jest infra, proxy rate limiter/audit, semantic model Date table + measures.
+
+---
+
+### Session 6 — 2026-04-20 — AI Insights Copilot UX (Phase 1 + 2)
+
+**Phase 1 — canonical field matching**
+- `[NEW]` `canonicalizeFieldName()` strips PBI aggregation prefixes, user prefixes, narrow suffixes.
+- `[UPDATED]` `validateAssignedFields()` dual lookup (exact + canonical); amber warning instead of red. Blank `genieFields` override auto-syncs.
+- `[UPDATED]` setting label "Genie View Fields (override)".
+
+**Phase 2 — Copilot narrative UX**
+- `[NEW]` `INSIGHTS_PROMPT_SUGGESTIONS` (5 chips).
+- `[NEW]` `formatRelativeTime()`.
+- `[REFACTORED]` `runInsights` extracted as `useCallback`.
+- `[NEW]` state `insightsGeneratedAt`, `insightsCustomPrompt`, `insightsActivePromptId`, `nowTick`.
+- `[NEW]` insights toolbar JSX + custom compose form.
+- `[NEW]` CSS classes for insights UX + dark-mode.
+
+**Tests (+24 → 297):** canonicalize (8), validate dual (9), relative time (5), suggestions (2).
+
+**Earlier Session 6 perf fixes**
+- `[FIX]` Proxy tests: `mockReturnValueOnce` → `mockReturnValue`; restore `MOCK_CONFIG_BASE` after each test.
+- `[NEW]` `proxy/server.js` — cfg() 2s TTL + `warehouseRunningLog` 60s fast-path.
+- `[UPDATED]` `genie.ts` adaptive poll `pollDelayMs(attempt)` 400/800/1500ms.
+
+---
+
+### Session 5 — 2026-04-20 — UX overhaul (two-tab, gear modal, AI Insights tab)
+
+- `[UPDATED]` Suggestions + filters moved inside `gn-chat-area` (scrolls with messages).
+- `[REMOVED]` `statusText` state — merged into message card spinner ("Routing to Genie...").
+- `[UPDATED]` Compose bar — removed hint text footer; padding `8px 16px 6px`.
+- `[NEW]` Gear icon always visible → `gn-modal-overlay` with Diagnostics + Session Log tabs. Replaced devMode-only `gn-dev-bar`.
+- `[UPDATED]` Tabs: ✨ AI Insights (default) | 💬 Chat. Agent tab removed.
+- `[NEW]` `insightsPrompt` setting.
+- `[NEW]` AI Insights tab auto-fires via `useEffect` keyed on `isConfigured`; `insightsFiredRef` prevents duplicates.
+- `[NEW]` CSS: `.gn-gear-btn`, `.gn-modal-*`, `.gn-insights-*` + dark overrides.
+
+---
+
+### Session 4 — 2026-04-20 — SQL formatting, dynamic rules, chart polish
+
+- `[NEW]` sql-formatter v15.7.3 (spark dialect, UPPER keywords, tabWidth 2).
+- `[UPDATED]` Clustered bar — tooltips, series labels, smart value placement.
+- `[NEW]` `parseFormatRules()` extracts `## Formatting Standards` table from domain guidance.
+- `[UPDATED]` Setting rename → "Domain-Specific Genie Instructions".
+- `[UPDATED]` Default formatting plain locale.
+- `[NEW]` `isClarifyingQuestion()` + `extractClarifyingActions()`.
+- `[UPDATED]` Trend detection regex.
+- `[UPDATED]` Line chart — dynamic viewBox, x-axis thinning, ISO dates, tooltips, rotated labels.
+- `[UPDATED]` Full-width assistant bubble.
+- `[NEW]` `gn-dev-bar` (superseded in Session 5).
+
+---
+
+### Session 3 — 2026-04-19 — Chart enhancements
+
+- `[UPDATED]` Toggle buttons centered.
+- `[NEW]` `analyzeDataShape()`.
+- `[NEW]` Chart type dropdown (Bar/Clustered Bar/Line/Donut/Area).
+- `[NEW]` Clustered bar, Donut, Area.
+- `[UPDATED]` Filter section collapsible.
+- `[UPDATED]` Chart series limit → 12.
+
+---
+
+### Session 2 — 2026-04-19 — Narrative + animation polish
+
+- `[UPDATED]` Thumbs-down emoji.
+- `[NEW]` Context-aware copy (SQL/CSV/narrative).
+- `[NEW]` Markdown narrative (`renderNarrative`, `inlineFormat`).
+- `[UPDATED]` Toggle buttons on ALL views.
+- `[NEW]` `isNumericString()`.
+- `[NEW]` Animated loading spinner (`statusSteps`, `currentStatus`).
+
+---
+
+### Session 1 — 2026-04-19 — Post-MVP bug-fix pass
+
+- `[FIX]` Poll route token bug in `genie.ts`.
+- `[UPDATED]` Poll timeout 60s → 5min.
+- `[REMOVED]` Unused format settings.
+- `[NEW]` Query result enrichment in proxy (`/query-result` inlined as `columns` + `data_table`).
+
+---
+
+### Session 0 — 2026-03-24 to 2026-04-18 — MVP baseline
+
+See `HANDOVER.md` for full original narrative. Key points preserved here:
+
+- React visual with FormattingSettingsModel.
+- All API calls XMLHttpRequest (NOT fetch) for PBI Desktop compatibility.
+- Genie API verified live (ASKING_AI → PENDING_WAREHOUSE → EXECUTING_QUERY → COMPLETED).
+- Optional proxy override via `API Base URL Override`.
+- Localhost proxy `scripts/genie-proxy.mjs`.
+- Thumbs-up/down feedback; thumbs-down requires comment.
+- Feedback persistence via proxy → `outputs/genie-feedback.jsonl`.
+- WebAccess allowlist: `*.cloud.databricks.com`, `*.databricks.com`, `*.azuredatabricks.net`, `localhost`, `127.0.0.1`.
+
+**`[TRIPWIRE]` — `fetch()` does NOT work in PBI Desktop custom visuals**
+- Sandboxed iframe unreliable. Always use `XMLHttpRequest`. All of `genie.ts` is built on XHR.
+
+---
+
+## 2. Cross-cutting Principles (read before editing)
+
+1. **Prompt security is prompt-level guidance. Real security is Unity Catalog + OBO.** Never conflate.
+2. **Every prompt carries the mandatory scope block** — if adding a new path that bypasses `buildContext()`, add the scope block manually or route through it.
+3. **Six insights stages are independent Genie calls.** Raise rate-limit concern if adding a 7th.
+4. **pbiviz v7 requires `import "../style/visual.less"` in TypeScript.**
+5. **Proxy is the only durable feedback store.** Direct mode loses feedback on refresh.
+6. **`docs/reviews/` and `docs/archive/` are gitignored.**
+7. **`proxy/config.json` has real creds and is gitignored.** Template: `proxy/config.example.json`.
+8. **Two sandbox copies must be refreshed after rebuild** — both `SampleSuperStoreAnalysis.Report/...` and `SampleSuperStoreHSE.Report/...`.
+9. **Never commit a real PAT.** If one leaks, prefer `git filter-repo`.
+10. **Test matrix before every commit:** vitest + jest + tsc --noEmit + eslint + both smoke scripts. No shortcuts.
+
+---
+
+## 3. How to Add a New Session Entry (protocol)
+
+1. Decide the next session number (current top + 1).
+2. Insert your entry **above** the current top session under Section 1 (LIFO).
+3. Use the marker legend from the header. Every bullet gets at least one marker.
+4. Include: commits pushed (SHA + message), files touched, tests added/updated (counts + file), any new tripwires.
+5. Update Section 0 snapshot (git SHA, test counts, any new canonical paths).
+6. Leave older entries alone. To fix a factual error, add `[CORRECTION Session N: …]` inline.

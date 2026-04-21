@@ -20,7 +20,7 @@ const CONFIG_PATH = path.join(__dirname, 'config.json');
 // exchange (middleware, profile resolution, warehouse probe, each poll).
 // In tests we bypass the cache so mocked fs.readFileSync values still flow
 // through on every call.
-const CONFIG_CACHE_TTL_MS = 2000;
+const CONFIG_CACHE_TTL_MS = 30000;
 let _cfgCache = null;
 let _cfgCacheAt = 0;
 function cfg() {
@@ -124,6 +124,10 @@ async function resolveToken(profile) {
 }
 
 // ── Databricks HTTP ───────────────────────────────────────────────────────────
+// Persistent keep-alive agent: reuses TCP+TLS connections across requests,
+// saving ~200-400ms per call vs creating a fresh handshake every time.
+const keepAliveAgent = new https.Agent({ keepAlive: true, maxSockets: 4, maxFreeSockets: 4 });
+
 function databricksRequest(profile, method, urlPath, body) {
     return new Promise(async (resolve, reject) => {
         let token;
@@ -155,7 +159,8 @@ function databricksRequest(profile, method, urlPath, body) {
                 'Content-Type': 'application/json',
                 ...(bodyStr ? { 'Content-Length': Buffer.byteLength(bodyStr) } : {})
             },
-            timeout: 35000
+            timeout: 35000,
+            agent: isHttps ? keepAliveAgent : undefined
         };
 
         const req = lib.request(options, resp => {
@@ -198,7 +203,7 @@ const warehouseStartLog = new Map(); // warehouseId → last-start timestamp (ms
 // probe-before-every-Genie-call round trip. TTL is short (60s) because a
 // warehouse auto-stops on idle — once it does, Databricks will surface the
 // STOPPED state on the next request and we simply refill the cache.
-const WAREHOUSE_RUNNING_TTL_MS = 60 * 1000;
+const WAREHOUSE_RUNNING_TTL_MS = 5 * 60 * 1000;
 const warehouseRunningLog = new Map(); // warehouseId → lastSeenRunning timestamp
 
 async function ensureWarehouseRunning(profile) {
@@ -592,12 +597,23 @@ app.post('/feedback', (req, res) => {
 if (require.main === module) {
     const config = cfg();
     const port = config.port || 8787;
-    app.listen(port, '127.0.0.1', () => {
-        console.log(`\nGenie for Power BI proxy  →  http://localhost:${port}`);
+
+    // Bind IPv4 loopback — primary address; use http://127.0.0.1:<port> in clients.
+    // Using 127.0.0.1 explicitly avoids the ~2s Windows localhost/IPv6 fallback
+    // penalty that occurs when clients use the "localhost" hostname.
+    http.createServer(app).listen(port, '127.0.0.1', () => {
+        console.log(`\nGenie for Power BI proxy  →  http://127.0.0.1:${port}`);
         console.log(`Profiles     →  ${Object.keys(config.profiles ?? {}).join(', ')}`);
         console.log(`Auth         →  ${azureIdentity ? 'PAT + Azure Identity fallback' : 'PAT only (install @azure/identity for managed identity)'}`);
-        console.log(`Health check →  http://localhost:${port}/health\n`);
+        console.log(`Health check →  http://127.0.0.1:${port}/health`);
+        console.log(`Visual URL   →  set apiBaseUrl = http://127.0.0.1:${port} (NOT localhost)\n`);
     });
+
+    // Also bind IPv6 loopback so clients using "localhost" (which resolves to ::1
+    // first on Windows) connect immediately instead of timing out and retrying.
+    const server6 = http.createServer(app);
+    server6.on('error', () => {}); // IPv6 loopback may be disabled; silently skip
+    server6.listen(port, '::1');
 }
 
 module.exports = { app, conversationMap };

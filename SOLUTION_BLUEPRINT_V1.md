@@ -12,7 +12,7 @@ The following components from this blueprint have been implemented:
 |---|---|---|
 | Power BI custom visual | ✅ Working | React 19 + TypeScript, 82 KB packaged |
 | Databricks Genie integration | ✅ Working | Start conversation, poll, parse response |
-| Local proxy / orchestrator | ✅ Working | `proxy/server.js` on localhost:8787 |
+| Local proxy / orchestrator | ✅ Working | `proxy/server.js` on 127.0.0.1:8787 |
 | Query result enrichment | ✅ Working | Proxy fetches and inlines table data |
 | Named profile routing | ✅ Working | `config.json` supports multiple profiles |
 | Feedback capture | ✅ Working | Proxy-side JSONL logging |

@@ -21,6 +21,32 @@
 - **X-axis label rotation** — -35° rotation for readability on dense charts
 - **Proxy query enrichment** — proxy automatically fetches and inlines query result data
 
+---
+
+## Best Practices: Context & Prompt Engineering
+
+### Why it matters
+Efficient context and prompt construction directly impact Genie’s performance, cost, and answer quality. Large, noisy, or redundant context slows down AI Insights and increases latency/cost. Well-structured, concise prompts yield faster, more accurate, and more actionable results.
+
+### Author Checklist
+- [ ] **Bind only essential fields**: Add only the dimensions and measures needed for the intended analysis. Avoid over-binding (e.g., all columns) — this bloats context and can confuse the model.
+- [ ] **Use clear, business-friendly names**: Rename fields in the semantic model for clarity. Genie uses these names in its answers and prompts.
+- [ ] **Leverage User Role**: Bind the User Role measure to tailor context and answers per audience (executive, manager, analyst, frontline, etc.).
+- [ ] **Review context preview**: Use the Diagnostics panel (gear icon) to see exactly what context is sent. Remove unnecessary fields or filters.
+- [ ] **Test with real filters**: Apply realistic slicers/filters and check that the context remains concise and relevant.
+- [ ] **Redact sensitive data**: Genie auto-redacts emails/phones, but avoid binding PII fields unless required for analysis.
+- [ ] **Keep custom prompts focused**: If overriding the AI Insights prompt, be specific about the analysis needed. Avoid vague or open-ended instructions.
+- [ ] **Iterate and validate**: Use the Session Log to review prompt/response pairs. Refine bindings and prompts based on answer quality and latency.
+
+### Prompt Engineering Guidelines
+- **Structure matters**: Prompts are built in sections (e.g., context, filters, user role, question). Each section should be clear and minimal.
+- **Mandatory scope**: Filters and slicers are always included as a dedicated section. Avoid duplicating this info elsewhere in the prompt.
+- **Section ordering**: Use the default order (context → filters → user role → question) for best results.
+- **Truncation logic**: Genie will automatically truncate context if it exceeds model limits, prioritizing mandatory scope and user question. Authors should still aim to keep context lean.
+- **Progressive rendering**: For large/slow queries, Genie streams partial results. Authors should design prompts to allow for partial, progressive answers when possible.
+
+---
+
 ## Quick Start
 
 1. Add the **Genie for Power BI** visual to your report canvas
@@ -400,7 +426,7 @@ The visual can reach Databricks Genie in two different ways. The **Connection Mo
 |---|---|---|---|
 | Connection Mode | *Auto* or *Proxy* | *Auto* or *Direct* | Explicit modes give clearer error messages in the banner |
 | Databricks Workspace URL | **Required** | **Required** | Used for routing (proxy) or as the direct endpoint |
-| API Base URL | **Required** | Leave blank | e.g. `http://localhost:8787` |
+| API Base URL | **Required** | Leave blank | e.g. `http://127.0.0.1:8787` (use IP, not `localhost` — avoids 2s IPv6 penalty on Windows) |
 | Assistant Profile | Optional | Ignored | Only needed when the proxy has multiple named profiles |
 | Access Token (PAT) | Ignored (proxy owns auth) | **Required** | Direct mode only. **Stored in the .pbix — treat the file as sensitive** |
 | Genie Space ID | Optional (profile provides one) | **Required** | Direct mode's only routing target |

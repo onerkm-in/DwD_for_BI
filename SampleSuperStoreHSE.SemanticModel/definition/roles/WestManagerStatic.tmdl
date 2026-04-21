@@ -1,0 +1,11 @@
+role WestManagerStatic
+	modelPermission: read
+
+	tablePermission fct_orders = [region] = "West"
+
+	tablePermission fct_sales_targets = [region] = "West"
+
+	tablePermission dim_region_manager = [region] = "West"
+
+	annotation PBI_Id = abc4b49ad3194290b1084e0a4219bed7
+

@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 $t0 = Get-Date
 $payload = '{"profile":"hse","content":"Reply with exactly the word PONG and nothing else.","contextText":""}'
 Write-Host "=== POST /assistant/conversations/start (hse) ==="
-$start = Invoke-RestMethod -Method POST -Uri "http://localhost:8787/assistant/conversations/start" -ContentType 'application/json' -Body $payload -TimeoutSec 60
+$start = Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:8787/assistant/conversations/start" -ContentType 'application/json' -Body $payload -TimeoutSec 60
 $start | ConvertTo-Json -Depth 6
 
 $convId = $start.conversation_id
@@ -12,7 +12,7 @@ $msgId  = $start.message_id
 if (-not $msgId) { $msgId = $start.message.id }
 Write-Host "convId=$convId msgId=$msgId"
 
-$pollUrl = "http://localhost:8787/assistant/conversations/$convId/messages/${msgId}?profile=hse"
+$pollUrl = "http://127.0.0.1:8787/assistant/conversations/$convId/messages/${msgId}?profile=hse"
 Write-Host "=== poll $pollUrl (up to 120s) ==="
 $final = $null
 for ($i = 0; $i -lt 40; $i++) {

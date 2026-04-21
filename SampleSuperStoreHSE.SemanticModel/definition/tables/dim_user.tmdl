@@ -8,49 +8,33 @@ table dim_user
 	lineageTag: 354dfd77-331d-46c1-b74f-64602d323f71
 
 	column user_principal_name
-		dataType: string
-		isKey
-		lineageTag: 501926ed-8a6c-40b2-83fe-37a7b84b1bfd
-		summarizeBy: none
-		sourceColumn: user_principal_name
-
-		annotation SummarizationSetBy = Automatic
+		lineageTag: 962ea990-9994-4c86-9c4a-2b007b73642b
+		isNameInferred
+		sourceColumn: [user_principal_name]
 
 	column display_name
-		dataType: string
-		lineageTag: 89cf3fe0-a648-4ff8-b363-28676ff10204
-		summarizeBy: none
-		sourceColumn: display_name
-
-		annotation SummarizationSetBy = Automatic
+		lineageTag: 5953d289-010e-494d-8422-579c611fb97a
+		isNameInferred
+		sourceColumn: [display_name]
 
 	column role_label
-		dataType: string
-		lineageTag: 367d5703-934a-42e4-86a1-ff3af8d35632
-		summarizeBy: none
-		sourceColumn: role_label
-
-		annotation SummarizationSetBy = Automatic
+		lineageTag: 9b267b24-fc30-4cce-a2ce-24bdfff9412c
+		isNameInferred
+		sourceColumn: [role_label]
 
 	column region_allowed
-		dataType: string
-		lineageTag: 963316df-c9c1-4eaf-a869-92b92274650d
-		summarizeBy: none
-		sourceColumn: region_allowed
-
-		annotation SummarizationSetBy = Automatic
+		lineageTag: b4223e43-ad20-416d-977e-b3e5496c554c
+		isNameInferred
+		sourceColumn: [region_allowed]
 
 	column segment_allowed
-		dataType: string
-		lineageTag: 32ae710d-5b9a-490e-8004-1012ff90057d
-		summarizeBy: none
-		sourceColumn: segment_allowed
-
-		annotation SummarizationSetBy = Automatic
+		lineageTag: d4bf7f40-fa9d-4d49-ac5a-ca0fba47e900
+		isNameInferred
+		sourceColumn: [segment_allowed]
 
 	partition dim_user = calculated
 		mode: import
-		source = ```
+		source =
 				DATATABLE(
 				    "user_principal_name", STRING,
 				    "display_name", STRING,
@@ -68,6 +52,6 @@ table dim_user
 				        { "analyst.nomargin@contoso.com","Volume Analyst (No Margin)","Analyst",     "ALL",     "ALL" }
 				    }
 				)
-				```
 
 	annotation PBI_ResultType = Table
+
