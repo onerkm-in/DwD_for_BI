@@ -84,52 +84,116 @@
         {
           "properties": {
             "token": {
-              "expr": { "Literal": { "Value": "''" } }
+              "expr": {
+                "Literal": {
+                  "Value": "''"
+                }
+              }
             },
             "spaceId": {
-              "expr": { "Literal": { "Value": "'01f13d2bcd0a1be2a333d78bca0911b6'" } }
+              "expr": {
+                "Literal": {
+                  "Value": "'01f13d2bcd0a1be2a333d78bca0911b6'"
+                }
+              }
             },
             "host": {
-              "expr": { "Literal": { "Value": "'https://dbc-f88d29ce-4aa2.cloud.databricks.com'" } }
+              "expr": {
+                "Literal": {
+                  "Value": "'https://dbc-f88d29ce-4aa2.cloud.databricks.com'"
+                }
+              }
             },
             "genieFields": {
-              "expr": { "Literal": { "Value": "'region, sales'" } }
+              "expr": {
+                "Literal": {
+                  "Value": "'region, sales'"
+                }
+              }
             },
             "showSql": {
-              "expr": { "Literal": { "Value": "true" } }
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
             },
             "devMode": {
-              "expr": { "Literal": { "Value": "true" } }
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
             },
             "darkMode": {
-              "expr": { "Literal": { "Value": "true" } }
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
             },
             "apiBaseUrl": {
-              "expr": { "Literal": { "Value": "'http://localhost:8787'" } }
+              "expr": {
+                "Literal": {
+                  "Value": "'http://localhost:8787'"
+                }
+              }
             },
             "showTrace": {
-              "expr": { "Literal": { "Value": "true" } }
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
             },
             "assistantProfile": {
-              "expr": { "Literal": { "Value": "'hse'" } }
+              "expr": {
+                "Literal": {
+                  "Value": "'hse'"
+                }
+              }
             },
             "sendContextToGenie": {
-              "expr": { "Literal": { "Value": "true" } }
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
             },
             "domainGuidance": {
-              "expr": { "Literal": { "Value": "'# Superstore HSE \u2014 Hybrid Schema Guidance\n\n## Schema Overview\n\nGenie space **Sample Super Store HSE** is built on a hybrid star/snowflake model in `workspace.databrickspractice`. All objects use snake_case.\n\n### Fact tables\n- `vw_smpl_fct_orders` \u2014 line-item grain, 9,994 rows, columns: row_id, order_id, order_date, ship_date, days_to_ship, customer_id, product_id, geo_key, region, ship_mode, sales, quantity, discount, profit, is_returned\n- `vw_smpl_fct_returns` \u2014 order grain, returned_sales, returned_profit, returned_quantity\n- `vw_smpl_fct_sales_targets` \u2014 monthly targets by region \u00D7 category, target_sales, target_profit\n\n### Dimensions\n- `vw_smpl_dim_customer` (customer_id, customer_name, segment)\n- `vw_smpl_dim_product` (product_id, product_name, sub_category_id)\n- `vw_smpl_dim_sub_category` (sub_category_id, sub_category, category_id, category) \u2014 snowflake bridge\n- `vw_smpl_dim_category` (category_id, category)\n- `vw_smpl_dim_geography` (geo_key, country, region, state, city, postal_code)\n- `vw_smpl_dim_region_manager` (region, manager_name)\n- `vw_smpl_dim_ship_mode` (ship_mode, ship_mode_priority)\n- `vw_smpl_dim_date` (date_key, year, quarter, month, month_name, year_month, is_weekend)\n\n### Join keys\n- orders.product_id \u2192 product.product_id \u2192 sub_category.sub_category_id \u2192 category.category_id\n- orders.customer_id \u2192 customer.customer_id\n- orders.geo_key \u2192 geography.geo_key\n- orders.order_date \u2192 date.date_key\n- orders.region \u2192 region_manager.region\n- orders.ship_mode \u2192 ship_mode.ship_mode\n- returns.order_id \u2192 orders.order_id\n- targets.target_date \u2192 date.date_key, targets.region \u2192 region_manager.region\n\n## Query Rules\n- Join through sub_category to reach category (snowflake hop)\n- Use `is_returned = true` for returned items on fct_orders; fct_returns already filtered\n- Targets are monthly (target_date = first-of-month); aggregate with `date_trunc(\"month\", ...)` before comparing\n- Always aggregate measures using `MEASURE()` with `GROUP BY ALL`\n\n## Formatting Standards\n| Range | Format |\n|---|---|\n| < 1,000 | #,###.## |\n| >= 1,000 && < 1MM | ##.##M |\n| >= 1MM && < 1B | ##.##MM |\n| Percentages | ##.##% |\n| Dates | MMM-DD-YYYY |'" } }
+              "expr": {
+                "Literal": {
+                  "Value": "'# Superstore HSE — Hybrid Schema Guidance\n\n## Schema Overview\n\nGenie space **Sample Super Store HSE** is built on a hybrid star/snowflake model in `workspace.databrickspractice`. All objects use snake_case.\n\n### Fact tables\n- `vw_smpl_fct_orders` — line-item grain, 9,994 rows. Columns: row_id, order_id, order_date, ship_date, days_to_ship, customer_id, product_id, geo_key, region, ship_mode, sales, quantity, discount, profit, is_returned (boolean). **All returns analysis is derived from `is_returned = true` on this table.**\n- `vw_smpl_fct_sales_targets` — monthly targets by region × category, target_sales, target_profit, target_date (first-of-month), growth_factor.\n\n### Dimensions\n- `vw_smpl_dim_customer` (customer_id, customer_name, segment)\n- `vw_smpl_dim_product` (product_id, product_name, sub_category_id)\n- `vw_smpl_dim_sub_category` (sub_category_id, sub_category, category_id, category) — snowflake bridge\n- `vw_smpl_dim_category` (category_id, category)\n- `vw_smpl_dim_geography` (geo_key, country, region, state, city, postal_code)\n- `vw_smpl_dim_region_manager` (region, manager_name)\n- `vw_smpl_dim_ship_mode` (ship_mode, ship_mode_priority)\n- `vw_smpl_dim_date` (date_key, year, quarter, month, month_name, year_month, is_weekend)\n\n### Join keys\n- orders.product_id → product.product_id → sub_category.sub_category_id → category.category_id\n- orders.customer_id → customer.customer_id\n- orders.geo_key → geography.geo_key\n- orders.order_date → date.date_key\n- orders.region → region_manager.region\n- orders.ship_mode → ship_mode.ship_mode\n- targets.target_date → date.date_key, targets.region → region_manager.region\n\n## Query Rules\n- Join through sub_category to reach category (snowflake hop).\n- For returns, use `WHERE is_returned = true` on fct_orders. Do NOT reference `fct_returns` (removed).\n- Targets are monthly (target_date = first-of-month); aggregate facts with `date_trunc(\"month\", order_date)` before comparing to targets.\n- Always aggregate measures using `MEASURE()` with `GROUP BY ALL`.\n\n## Formatting Standards\n| Range | Format |\n|---|---|\n| < 1,000 | #,###.## |\n| >= 1,000 && < 1MM | ##.##M |\n| >= 1MM && < 1B | ##.##MM |\n| Percentages | ##.##% |\n| Dates | MMM-DD-YYYY |'"
+                }
+              }
             },
             "allowReportActions": {
-              "expr": { "Literal": { "Value": "true" } }
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
             },
             "showGuidedFilters": {
-              "expr": { "Literal": { "Value": "true" } }
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
             },
             "insightsPrompt": {
-              "expr": { "Literal": { "Value": "'Which region missed its monthly target the most in 2017, and which category drove that miss?'" } }
+              "expr": {
+                "Literal": {
+                  "Value": "'You are preparing a **single-page, read-only executive snapshot** of the Superstore HSE business. The reader should understand the state of the business in under 60 seconds without clicking anything. Be narrative, prescriptive, and decisive. Never ask a question back.\n\nReturn exactly the following sections, in this order, using markdown:\n\n## 1. Headline (one paragraph, 2–3 sentences)\nOpen with the single most important finding this period — the number, the direction, and the one thing that matters most. End with a one-line verdict: **On track / At risk / Off track**.\n\n## 2. KPI Cards (markdown table, exactly 6 rows)\nColumns: **KPI | Current | Prior | Δ | Trend | Status**. Include: Total Sales, Total Profit, Profit Margin %, Target Attainment %, Return Rate %, Order Count. Use ▲ for up / ▼ for down / ◆ for flat. Status = 🟢 good / 🟡 watch / 🔴 act.\n\n## 3. Trend Snapshot (one paragraph + ASCII sparkline)\nDescribe the 12-month trajectory of Sales and Profit in plain language (seasonality, inflection points). Embed a 12-character sparkline for Sales using the block characters ▁▂▃▄▅▆▇█.\n\n## 4. What is Altering (3 bullets)\nThree biggest *changes* versus prior period — who / what / how much. Lead each bullet with an ▲ or ▼ and a bold dimension name.\n\n## 5. What is Probable (3 bullets — forward-looking)\nThree short projections for the next period if current trajectories hold. Flag confidence as **(high / medium / low)**.\n\n## 6. Decision Intelligence — Recommended Actions (3 bullets)\nThree prescriptive, specific actions the business should take **this week**. Each bullet: action verb, target segment/region/category, expected impact. No vague advice.\n\n## 7. Watchlist (table, 3–5 rows)\nColumns: **Entity | Metric | Current | Threshold | Why it matters**. List the regions, categories, or customers most at risk of missing target or showing anomalous returns.\n\nRules:\n- Do not ask follow-up questions.\n- Do not hedge with words like might, maybe, seems, appears.\n- Every number must come from the data; never invent.\n- Keep the full response under 450 words.\n- Apply the formatting standards in the business guidance (##.##MM, ##.##%).\n'"
+                }
+              }
             },
             "warehouseId": {
-              "expr": { "Literal": { "Value": "'6510da50329f1e85'" } }
+              "expr": {
+                "Literal": {
+                  "Value": "'6510da50329f1e85'"
+                }
+              }
             }
           }
         }
@@ -140,7 +204,11 @@
         {
           "properties": {
             "show": {
-              "expr": { "Literal": { "Value": "false" } }
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
             }
           }
         }
