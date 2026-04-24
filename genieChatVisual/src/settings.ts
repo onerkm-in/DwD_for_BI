@@ -47,6 +47,17 @@ export interface GenieVisualSettings {
     ucRowFiltersEnforced: boolean;
     ucColumnMasksEnforced: boolean;
     authMode: AuthMode;
+    // Theme
+    themeName: string;
+    brandAccentColor: string;
+    brandTextColor: string;
+    brandBgColor: string;
+    brandFontFamily: string;
+    // Knowledge Base
+    kbEnabled: boolean;
+    kbChartRules: boolean;
+    kbStatRules: boolean;
+    kbReportingRules: boolean;
 }
 
 // ─── Group 1 · Connection ──────────────────────────────────────────────────────
@@ -242,29 +253,128 @@ class InsightsGroup extends FormattingSettingsGroup {
     slices = [this.insightsPrompt, this.refreshInsights];
 }
 
-// ─── Group 5 · Appearance ────────────────────────────────────────────────────
+// ─── Group 5 · Appearance & Theme ────────────────────────────────────────────
+// Pick a built-in theme to match your organisation's brand, then optionally
+// override the accent colour, text colour, background, and font.
+// Custom overrides are merged on top of the selected theme — only fill in the
+// values you want to change.
 class AppearanceGroup extends FormattingSettingsGroup {
     name = "appearance";
-    displayName = "🎨 5 · Appearance";
-    description = "Visual presentation settings for the report viewer.";
+    displayName = "🎨 5 · Appearance & Theme";
+    description = "Choose a visual theme that matches your organisation's brand. Use Custom Brand Overrides to apply specific colours or fonts without changing everything else.";
+
+    themeName = new formattingSettings.ItemDropdown({
+        name: "themeName",
+        displayName: "Theme",
+        description: "Built-in themes tuned for different use cases. Default: clean light. Corporate Blue: Microsoft/enterprise palette. Forest: sustainability/ESG green. Slate Dark: dark mode for ops centres. High Contrast: WCAG AAA accessible. Custom: start from Default and apply your brand overrides below.",
+        items: [
+            { value: "default",        displayName: "Default  —  clean light" },
+            { value: "corporate-blue", displayName: "Corporate Blue  —  enterprise" },
+            { value: "forest",         displayName: "Forest  —  sustainability / ESG" },
+            { value: "slate-dark",     displayName: "Slate Dark  —  ops / NOC" },
+            { value: "high-contrast",  displayName: "High Contrast  —  WCAG AAA" },
+            { value: "custom",         displayName: "Custom  —  use brand overrides below" }
+        ],
+        value: { value: "default", displayName: "Default  —  clean light" }
+    });
 
     darkMode = new formattingSettings.ToggleSwitch({
         name: "darkMode",
-        displayName: "Dark Mode",
-        description: "Switch to a dark background and light text. Match this to your Power BI report theme for a cohesive look. Applies immediately — no refresh needed.",
+        displayName: "Dark Mode Override",
+        description: "Force dark mode regardless of the selected theme. When ON, overrides light themes (Default, Corporate Blue, Forest) with a dark background. The Slate Dark theme is always dark — this toggle adds no effect there.",
+        value: false
+    });
+
+    brandAccentColor = new formattingSettings.TextInput({
+        name: "brandAccentColor",
+        displayName: "Brand Accent Colour  (optional)",
+        description: "Override the primary accent colour used for buttons, active tabs, send button, chart fills, and links. Enter a hex value e.g. #E63329 for red, #F7941D for orange. Leave blank to use the selected theme's accent.",
+        placeholder: "#1a6fd4",
+        value: ""
+    });
+
+    brandTextColor = new formattingSettings.TextInput({
+        name: "brandTextColor",
+        displayName: "Brand Text Colour  (optional)",
+        description: "Override the primary text colour. Leave blank to use the theme default. Ensure at least 4.5:1 contrast ratio against your background colour (WCAG AA).",
+        placeholder: "#1a1f24",
+        value: ""
+    });
+
+    brandBgColor = new formattingSettings.TextInput({
+        name: "brandBgColor",
+        displayName: "Brand Background Colour  (optional)",
+        description: "Override the canvas background colour. Leave blank to use the theme default. Works best with light colours — for dark backgrounds use Slate Dark theme instead.",
+        placeholder: "#f3f5f8",
+        value: ""
+    });
+
+    brandFontFamily = new formattingSettings.TextInput({
+        name: "brandFontFamily",
+        displayName: "Brand Font Family  (optional)",
+        description: "Override the font stack. Must be a font already available in Power BI Desktop or your browser. Examples: 'Arial, sans-serif' or 'Georgia, serif'. Leave blank to use Segoe UI (default).",
+        placeholder: '"Segoe UI", sans-serif',
+        value: ""
+    });
+
+    slices = [
+        this.themeName,
+        this.darkMode,
+        this.brandAccentColor,
+        this.brandTextColor,
+        this.brandBgColor,
+        this.brandFontFamily
+    ];
+}
+
+// ─── Group 6 · Analytics Knowledge Base ──────────────────────────────────────
+// The visual ships with an embedded analytics intelligence layer (chart
+// selection rules, statistical standards, reporting best practices) that is
+// injected into every Genie prompt. Toggle sections off to reduce token usage
+// or when your domain guidance already covers these rules.
+class KnowledgeBaseGroup extends FormattingSettingsGroup {
+    name = "knowledgeBase";
+    displayName = "🧠 6 · Analytics Knowledge Base";
+    description = "Built-in analytics intelligence injected into every Genie prompt. Helps Genie choose the right chart type, apply statistical best practices, and structure responses following reporting standards. Toggle off sections to reduce prompt size if needed.";
+
+    kbEnabled = new formattingSettings.ToggleSwitch({
+        name: "kbEnabled",
+        displayName: "Enable Analytics Intelligence",
+        description: "When ON, the visual injects analytics best-practice rules into Genie prompts — improving chart recommendations, statistical accuracy, and response structure. Turn OFF to send only your domain guidance and report context.",
         value: true
     });
 
-    slices = [this.darkMode];
+    kbChartRules = new formattingSettings.ToggleSwitch({
+        name: "kbChartRules",
+        displayName: "Chart Selection Rules",
+        description: "Inject chart-type decision rules: which chart to use for comparison, composition, distribution, correlation, flow. Helps Genie recommend the right visualisation when asked.",
+        value: true
+    });
+
+    kbStatRules = new formattingSettings.ToggleSwitch({
+        name: "kbStatRules",
+        displayName: "Statistical Standards",
+        description: "Inject statistical best practices: mean vs median, outlier detection, YoY calculation, percentage-point vs % distinction, moving averages. Reduces common data communication errors.",
+        value: true
+    });
+
+    kbReportingRules = new formattingSettings.ToggleSwitch({
+        name: "kbReportingRules",
+        displayName: "Reporting & Storytelling Standards",
+        description: "Inject reporting principles: BLUF (bottom line up front), KPI context requirements, precision rules, annotation standards. Improves the structure and actionability of AI Insights.",
+        value: true
+    });
+
+    slices = [this.kbEnabled, this.kbChartRules, this.kbStatRules, this.kbReportingRules];
 }
 
-// ─── Group 6 · Developer & Diagnostics ───────────────────────────────────────
+// ─── Group 7 · Developer & Diagnostics ───────────────────────────────────────
 // Power-user panel. Keep all toggles OFF for end-user reports. Turn on
 // Developer Mode to open the on-canvas diagnostics panel for troubleshooting
 // connection issues, inspecting the context payload, or reviewing SQL.
 class DeveloperGroup extends FormattingSettingsGroup {
     name = "developer";
-    displayName = "🛠 6 · Developer & Diagnostics";
+    displayName = "🛠 7 · Developer & Diagnostics";
     description = "Power-user tools for building, testing, and troubleshooting. Keep all OFF for published end-user reports. Developer Mode reveals the on-canvas diagnostics panel with connection status, context preview, and routing detail.";
 
     devMode = new formattingSettings.ToggleSwitch({
@@ -326,6 +436,7 @@ class GenieSettingsCard extends FormattingSettingsCompositeCard {
     instructions    = new InstructionsGroup({} as any);
     aiInsights      = new InsightsGroup({} as any);
     appearance      = new AppearanceGroup({} as any);
+    knowledgeBase   = new KnowledgeBaseGroup({} as any);
     developer       = new DeveloperGroup({} as any);
 
     groups = [
@@ -334,6 +445,7 @@ class GenieSettingsCard extends FormattingSettingsCompositeCard {
         this.instructions,
         this.aiInsights,
         this.appearance,
+        this.knowledgeBase,
         this.developer
     ];
 }
@@ -348,27 +460,38 @@ export function toGenieVisualSettings(model: VisualFormattingSettingsModel): Gen
     const modeValue = (g.connection.connectionMode.value?.value ?? "auto") as ConnectionMode;
     const authValue = (g.securityPosture.authMode.value?.value ?? "sharedPat") as AuthMode;
     return {
-        connectionMode:       modeValue,
-        host:                 g.connection.host.value,
-        apiBaseUrl:           g.connection.apiBaseUrl.value,
-        assistantProfile:     g.connection.assistantProfile.value,
-        token:                g.connection.token.value,
-        spaceId:              g.connection.spaceId.value,
-        warehouseId:          g.connection.warehouseId.value,
-        proxyKey:             g.connection.proxyKey.value,
-        genieFields:          g.instructions.genieFields.value,
-        domainGuidance:       g.instructions.domainGuidance.value,
-        sendContextToGenie:   g.instructions.sendContextToGenie.value,
-        darkMode:             g.appearance.darkMode.value,
-        showSql:              g.developer.showSql.value,
-        showTrace:            g.developer.showTrace.value,
-        showGuidedFilters:    g.developer.showGuidedFilters.value,
-        allowReportActions:   g.developer.allowReportActions.value,
-        devMode:              g.developer.devMode.value,
-        insightsPrompt:       g.aiInsights.insightsPrompt.value,
-        refreshInsights:      g.aiInsights.refreshInsights.value,
-        ucRowFiltersEnforced: g.securityPosture.ucRowFiltersEnforced.value,
-        ucColumnMasksEnforced:g.securityPosture.ucColumnMasksEnforced.value,
-        authMode:             authValue
+        connectionMode:        modeValue,
+        host:                  g.connection.host.value,
+        apiBaseUrl:            g.connection.apiBaseUrl.value,
+        assistantProfile:      g.connection.assistantProfile.value,
+        token:                 g.connection.token.value,
+        spaceId:               g.connection.spaceId.value,
+        warehouseId:           g.connection.warehouseId.value,
+        proxyKey:              g.connection.proxyKey.value,
+        genieFields:           g.instructions.genieFields.value,
+        domainGuidance:        g.instructions.domainGuidance.value,
+        sendContextToGenie:    g.instructions.sendContextToGenie.value,
+        darkMode:              g.appearance.darkMode.value,
+        showSql:               g.developer.showSql.value,
+        showTrace:             g.developer.showTrace.value,
+        showGuidedFilters:     g.developer.showGuidedFilters.value,
+        allowReportActions:    g.developer.allowReportActions.value,
+        devMode:               g.developer.devMode.value,
+        insightsPrompt:        g.aiInsights.insightsPrompt.value,
+        refreshInsights:       g.aiInsights.refreshInsights.value,
+        ucRowFiltersEnforced:  g.securityPosture.ucRowFiltersEnforced.value,
+        ucColumnMasksEnforced: g.securityPosture.ucColumnMasksEnforced.value,
+        authMode:              authValue,
+        // Theme
+        themeName:             String(g.appearance.themeName.value?.value ?? "default"),
+        brandAccentColor:      g.appearance.brandAccentColor.value,
+        brandTextColor:        g.appearance.brandTextColor.value,
+        brandBgColor:          g.appearance.brandBgColor.value,
+        brandFontFamily:       g.appearance.brandFontFamily.value,
+        // Knowledge Base
+        kbEnabled:             g.knowledgeBase.kbEnabled.value,
+        kbChartRules:          g.knowledgeBase.kbChartRules.value,
+        kbStatRules:           g.knowledgeBase.kbStatRules.value,
+        kbReportingRules:      g.knowledgeBase.kbReportingRules.value
     };
 }

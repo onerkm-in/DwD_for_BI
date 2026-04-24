@@ -1,26 +1,54 @@
 /* DwD AI Assistant for PBI — production design system (LESS) */
 
-/* ── Light theme tokens ── */
-@gn-bg:             #f3f5f8;
-@gn-surface:        #ffffff;
-@gn-surface-raised: #ffffff;
-@gn-border:         #d0d7de;
-@gn-border-subtle:  #e4e9ef;
-@gn-text:           #1a1f24;
-@gn-text-muted:     #5d6673;
-@gn-accent:         #1a6fd4;
-@gn-accent-subtle:  rgba(26, 111, 212, 0.09);
+/*
+ * ── Adaptive theme layer ──
+ * All colour tokens are defined as CSS custom properties on :root (fallback)
+ * and overridden per-instance via inline style on .gn-shell (set by
+ * themeConfig.ts → buildThemeStyle()). LESS variables below reference the
+ * CSS vars so the entire visual re-themes from a single JS object — no
+ * recompile needed when an org changes brand colours.
+ */
+:root {
+    --gn-bg:             #f3f5f8;
+    --gn-surface:        #ffffff;
+    --gn-surface-raised: #ffffff;
+    --gn-border:         #d0d7de;
+    --gn-border-subtle:  #e4e9ef;
+    --gn-text:           #1a1f24;
+    --gn-text-muted:     #5d6673;
+    --gn-accent:         #1a6fd4;
+    --gn-accent-subtle:  rgba(26,111,212,0.09);
+    --gn-accent-border:  rgba(26,111,212,0.38);
+    --gn-user-bubble:    #1a6fd4;
+    --gn-success:        #1a7f37;
+    --gn-warning:        #8a5c00;
+    --gn-error:          #c8202a;
+    --gn-font:           "Segoe UI", -apple-system, system-ui, sans-serif;
+    --gn-radius:         12px;
+    --gn-radius-sm:      8px;
+}
+
+/* ── Light theme tokens (LESS vars that proxy to CSS custom props) ── */
+@gn-bg:             var(--gn-bg,             #f3f5f8);
+@gn-surface:        var(--gn-surface,        #ffffff);
+@gn-surface-raised: var(--gn-surface-raised, #ffffff);
+@gn-border:         var(--gn-border,         #d0d7de);
+@gn-border-subtle:  var(--gn-border-subtle,  #e4e9ef);
+@gn-text:           var(--gn-text,           #1a1f24);
+@gn-text-muted:     var(--gn-text-muted,     #5d6673);
+@gn-accent:         var(--gn-accent,         #1a6fd4);
+@gn-accent-subtle:  var(--gn-accent-subtle,  rgba(26,111,212,0.09));
 @gn-accent-hover:   rgba(26, 111, 212, 0.16);
-@gn-accent-border:  rgba(26, 111, 212, 0.38);
-@gn-user-bubble:    #1a6fd4;
+@gn-accent-border:  var(--gn-accent-border,  rgba(26,111,212,0.38));
+@gn-user-bubble:    var(--gn-user-bubble,    #1a6fd4);
 @gn-user-text:      #ffffff;
-@gn-success:        #1a7f37;
+@gn-success:        var(--gn-success,        #1a7f37);
 @gn-success-subtle: rgba(26, 127, 55, 0.09);
 @gn-success-border: rgba(26, 127, 55, 0.35);
-@gn-warning:        #8a5c00;
+@gn-warning:        var(--gn-warning,        #8a5c00);
 @gn-warning-subtle: rgba(138, 92, 0, 0.08);
 @gn-warning-border: rgba(138, 92, 0, 0.32);
-@gn-error:          #c8202a;
+@gn-error:          var(--gn-error,          #c8202a);
 @gn-error-subtle:   rgba(200, 32, 42, 0.07);
 @gn-error-border:   rgba(200, 32, 42, 0.25);
 
@@ -30,14 +58,14 @@
 @gn-shadow-md:  0 4px 16px rgba(0,0,0,0.10), 0 2px 4px rgba(0,0,0,0.06);
 @gn-shadow-lg:  0 8px 32px rgba(0,0,0,0.14), 0 4px 8px rgba(0,0,0,0.08);
 
-/* Geometry */
-@gn-radius:      12px;
+/* Geometry — also CSS-var-backed for theme control */
+@gn-radius:      var(--gn-radius,    12px);
 @gn-radius-pill: 999px;
-@gn-radius-sm:   8px;
+@gn-radius-sm:   var(--gn-radius-sm, 8px);
 @gn-radius-xs:   6px;
 
-/* Typography */
-@gn-font: "Segoe UI", -apple-system, system-ui, sans-serif;
+/* Typography — font-family is CSS-var-backed */
+@gn-font: var(--gn-font, "Segoe UI", -apple-system, system-ui, sans-serif);
 @gn-mono: "Cascadia Code", "Consolas", monospace;
 
 /* Motion */

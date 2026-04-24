@@ -138,7 +138,27 @@
                         { "value": "azure-openai", "displayName": "Azure OpenAI  —  via proxy" },
                         { "value": "bedrock",      "displayName": "AWS Bedrock  —  via proxy" }
                     ] }
-                }
+                },
+                "themeName": {
+                    "displayName": "Theme",
+                    "description": "Built-in visual theme. Select Custom to apply brand colour overrides.",
+                    "type": { "enumeration": [
+                        { "value": "default",        "displayName": "Default" },
+                        { "value": "corporate-blue", "displayName": "Corporate Blue" },
+                        { "value": "forest",         "displayName": "Forest" },
+                        { "value": "slate-dark",     "displayName": "Slate Dark" },
+                        { "value": "high-contrast",  "displayName": "High Contrast" },
+                        { "value": "custom",         "displayName": "Custom" }
+                    ] }
+                },
+                "brandAccentColor":  { "displayName": "Brand Accent Colour",     "type": { "text": true } },
+                "brandTextColor":    { "displayName": "Brand Text Colour",        "type": { "text": true } },
+                "brandBgColor":      { "displayName": "Brand Background Colour",  "type": { "text": true } },
+                "brandFontFamily":   { "displayName": "Brand Font Family",        "type": { "text": true } },
+                "kbEnabled":         { "displayName": "Enable Analytics Intelligence", "type": { "bool": true } },
+                "kbChartRules":      { "displayName": "Chart Selection Rules",    "type": { "bool": true } },
+                "kbStatRules":       { "displayName": "Statistical Standards",    "type": { "bool": true } },
+                "kbReportingRules":  { "displayName": "Reporting Standards",      "type": { "bool": true } }
             }
         },
         "general": {

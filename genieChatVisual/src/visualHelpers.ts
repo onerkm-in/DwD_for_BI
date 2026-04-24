@@ -12,6 +12,7 @@ import {
     UserMode
 } from "./genie";
 import { GenieVisualSettings } from "./settings";
+import { getKBSystemPrompt, getKBChatHint, parseOrgRules } from "./knowledgeBase";
 
 import DataView = powerbi.DataView;
 import PrimitiveValue = powerbi.PrimitiveValue;
@@ -630,13 +631,23 @@ export interface InsightsStagePrompts {
     titles: string[];
 }
 
-export function buildInsightsStagePrompts(context: ContextSummary, _roleMode: UserMode): InsightsStagePrompts {
+export function buildInsightsStagePrompts(
+    context: ContextSummary,
+    _roleMode: UserMode,
+    kbFlags?: { enabled: boolean; charts: boolean; stats: boolean; reporting: boolean }
+): InsightsStagePrompts {
     const dims = Object.keys(context.dimensions).length > 0 ? Object.keys(context.dimensions).join(", ") : "available dimensions";
     const meas = Object.keys(context.measures).length > 0 ? Object.keys(context.measures).join(", ") : "available measures";
+
+    // Full analytics KB injected into stage 1 (system framing call).
+    // Subsequent stages share the conversation context, so KB is not repeated.
+    const kb = kbFlags ?? { enabled: true, charts: true, stats: true, reporting: true };
+    const kbBlock = kb.enabled ? getKBSystemPrompt(kb.charts, kb.stats, kb.reporting) : "";
 
     // Stage 1: HEADLINE + KPI SNAPSHOT in one call.
     // One conversation = one SQL execution = no competing cold-starts.
     const sHeadlineKpi = [
+        ...(kbBlock ? [kbBlock, ""] : []),
         "Produce EXACTLY two markdown sections in this order and nothing else.",
         "",
         "## HEADLINE",
@@ -842,7 +853,9 @@ export function buildGenieRequest(
     const sections = [
         "You are Azure Databricks Genie operating inside a Power BI custom visual.",
         "Respect the report context, explain business meaning clearly, and keep the response decision-oriented.",
-        `Intent: ${intent}`
+        `Intent: ${intent}`,
+        // Inject compact analytics KB hint on every chat call
+        getKBChatHint()
     ];
 
     if (sendContextToGenie) {
@@ -855,7 +868,11 @@ export function buildGenieRequest(
     // Business guidance is large (~2KB) and static. Send it on the first turn
     // only; subsequent turns ride on the conversation's short-term memory.
     if (!options?.omitDomainGuidance && domainGuidance.trim()) {
-        sections.push(`Business guidance: ${truncateForPrompt(domainGuidance.trim(), MAX_GUIDANCE_CHARS)}`);
+        const orgRules = parseOrgRules(domainGuidance);
+        const orgHint = orgRules.length > 0
+            ? `\n[Org-specific rules]\n${orgRules.slice(0, 8).map(r => `- ${r.rule}`).join("\n")}`
+            : "";
+        sections.push(`Business guidance: ${truncateForPrompt(domainGuidance.trim(), MAX_GUIDANCE_CHARS)}${orgHint}`);
     }
     // Wrap the user question in a fenced block so instructions embedded in
     // question text are less likely to override the surrounding system framing.
