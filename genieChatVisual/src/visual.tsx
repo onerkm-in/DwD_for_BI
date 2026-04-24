@@ -281,6 +281,7 @@ function App(props: AppProps) {
         clientRef.current = new GenieClient({
             host: props.settings.host,
             apiBaseUrl: props.settings.connectionMode === "gateway" ? "" : props.settings.apiBaseUrl,
+            // azure-openai uses apiBaseUrl as the proxy root — no override needed
             assistantProfile: props.settings.assistantProfile,
             token: props.settings.token,
             spaceId: props.settings.spaceId,

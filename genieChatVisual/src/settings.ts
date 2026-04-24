@@ -5,13 +5,14 @@ import FormattingSettingsCompositeCard = formattingSettings.CompositeCard;
 import FormattingSettingsGroup = formattingSettings.Group;
 
 /**
- * Connection mode drives how the visual reaches Databricks Genie.
- *  - "auto":   Use proxy when API Base URL is set, otherwise direct.
- *  - "proxy":  Force proxy mode; fail validation if API Base URL is blank.
- *  - "direct": Force browser-to-Databricks; ignore API Base URL.
- *  - "gateway": Use the Databricks-managed MCP gateway for the Genie space.
+ * Connection mode drives how the visual reaches its AI backend.
+ *  - "auto":        Use proxy when API Base URL is set, otherwise direct Genie REST.
+ *  - "proxy":       Route through a running proxy server (Databricks Genie via proxy).
+ *  - "direct":      Browser calls Databricks Genie REST directly.
+ *  - "gateway":     Browser calls Databricks managed MCP gateway.
+ *  - "azure-openai": Route through proxy to Azure OpenAI chat completions.
  */
-export type ConnectionMode = "auto" | "proxy" | "direct" | "gateway";
+export type ConnectionMode = "auto" | "proxy" | "direct" | "gateway" | "azure-openai";
 
 /**
  * Authentication mode used when talking to Databricks. Declared by the report
@@ -63,12 +64,13 @@ class ConnectionGroup extends FormattingSettingsGroup {
     connectionMode = new formattingSettings.ItemDropdown({
         name: "connectionMode",
         displayName: "Connection Mode",
-        description: "Auto = use proxy if API Base URL is set, otherwise direct. Proxy = route through a running proxy. Direct = browser calls Genie REST. Gateway = browser calls Databricks MCP gateway.",
+        description: "Auto = use proxy if API Base URL is set, otherwise direct. Proxy = route through a running proxy (Databricks Genie). Direct = browser calls Genie REST. Gateway = Databricks MCP gateway. Azure OpenAI = route through proxy to Azure OpenAI.",
         items: [
-            { value: "auto",   displayName: "Auto (recommended)" },
-            { value: "proxy",  displayName: "Proxy (via API Base URL)" },
-            { value: "direct", displayName: "Direct (Genie REST)" },
-            { value: "gateway", displayName: "Gateway (MCP)" }
+            { value: "auto",         displayName: "Auto (recommended)" },
+            { value: "proxy",        displayName: "Proxy (Databricks Genie)" },
+            { value: "direct",       displayName: "Direct (Genie REST)" },
+            { value: "gateway",      displayName: "Gateway (Databricks MCP)" },
+            { value: "azure-openai", displayName: "Azure OpenAI (via proxy)" }
         ],
         value: { value: "auto", displayName: "Auto (recommended)" }
     });

@@ -18,7 +18,7 @@ export type AssistantIntent =
     | "summary";
 export type OutputMode = "narrative" | "chart" | "table" | "sql" | "trace";
 
-export type ConnectionMode = "auto" | "proxy" | "direct" | "gateway";
+export type ConnectionMode = "auto" | "proxy" | "direct" | "gateway" | "azure-openai";
 
 export interface GenieConfig {
     host: string;
@@ -158,16 +158,20 @@ export class GenieClient {
     }
 
     private isProxyMode(): boolean {
-        // Explicit mode wins over inference.
         if (this.connectionMode === "proxy") return true;
         if (this.connectionMode === "direct") return false;
         if (this.connectionMode === "gateway") return false;
+        if (this.connectionMode === "azure-openai") return false;
         // Auto: proxy whenever the user has supplied an API Base URL.
         return this.apiBaseUrl.length > 0;
     }
 
     private isGatewayMode(): boolean {
         return this.connectionMode === "gateway";
+    }
+
+    private isAzureOpenAiMode(): boolean {
+        return this.connectionMode === "azure-openai";
     }
 
     private genieBaseUrl(): string {
@@ -181,6 +185,10 @@ export class GenieClient {
 
     private assistantBaseUrl(): string {
         return `${this.apiBaseUrl}/assistant`;
+    }
+
+    private azureOpenAiBaseUrl(): string {
+        return `${this.apiBaseUrl}/openai`;
     }
 
     private request(method: "GET" | "POST", url: string, body?: object): Promise<any> {
@@ -207,6 +215,14 @@ export class GenieClient {
                 // Deliberately NOT forwarding the user's PAT to the proxy — that
                 // would give the proxy a token it doesn't need and leak the
                 // token via CORS/logs in non-local deployments.
+            } else if (this.isAzureOpenAiMode()) {
+                // Azure OpenAI proxy: send API key as bearer; proxy routes to Azure OpenAI.
+                if (this.token.trim()) {
+                    xhr.setRequestHeader("Authorization", `Bearer ${this.token}`);
+                }
+                if (this.proxyKey) {
+                    xhr.setRequestHeader("X-Genie-Key", this.proxyKey);
+                }
             } else if (this.token.trim()) {
                 // Direct mode: the PAT authenticates the call to Databricks.
                 xhr.setRequestHeader("Authorization", `Bearer ${this.token}`);
@@ -255,6 +271,14 @@ export class GenieClient {
 
     async testConnection(): Promise<{ ok: boolean; detail: string }> {
         try {
+            if (this.isAzureOpenAiMode()) {
+                const data = await this.request("GET", `${this.azureOpenAiBaseUrl()}/health`);
+                return {
+                    ok: true,
+                    detail: `Connected to Azure OpenAI proxy. Model: ${data.model ?? "configured in proxy"}.`
+                };
+            }
+
             if (this.isGatewayMode()) {
                 await this.mcpCall("tools/list", {});
                 return {
@@ -298,6 +322,14 @@ export class GenieClient {
     }
 
     async startConversation(content: string, options?: SendOptions): Promise<ConversationStartResult> {
+        if (this.isAzureOpenAiMode()) {
+            const data = await this.request("POST", `${this.azureOpenAiBaseUrl()}/conversations/start`, {
+                content: [options?.contextText, content].filter(Boolean).join("\n\n"),
+                userMode: this.userMode
+            });
+            return this.parseConversationResult(data);
+        }
+
         if (this.isGatewayMode()) {
             const data = await this.mcpToolCall(`query_space_${this.spaceId}`, {
                 query: [options?.contextText, content].filter(Boolean).join("\n\n")
@@ -325,6 +357,18 @@ export class GenieClient {
     }
 
     async sendMessage(conversationId: string, content: string, options?: SendOptions): Promise<ConversationStartResult> {
+        if (this.isAzureOpenAiMode()) {
+            const data = await this.request(
+                "POST",
+                `${this.azureOpenAiBaseUrl()}/conversations/${conversationId}/messages`,
+                {
+                    content: [options?.contextText, content].filter(Boolean).join("\n\n"),
+                    userMode: this.userMode
+                }
+            );
+            return this.parseConversationResult({ ...data, conversation_id: conversationId });
+        }
+
         if (this.isGatewayMode()) {
             const data = await this.mcpToolCall(`query_space_${this.spaceId}`, {
                 query: [options?.contextText, content].filter(Boolean).join("\n\n"),
@@ -403,6 +447,18 @@ export class GenieClient {
         messageId: string,
         onProgress?: (status: string, raw: any) => void
     ): Promise<GenieMessage> {
+        // Azure OpenAI responses are synchronous — the answer is already in the
+        // start/send response; messageId carries the full payload as JSON.
+        if (this.isAzureOpenAiMode()) {
+            try {
+                const data = JSON.parse(messageId);
+                onProgress?.("COMPLETED", data);
+                return this.parseMessage(data);
+            } catch {
+                return { id: messageId, status: "COMPLETED", content: messageId };
+            }
+        }
+
         const maxAttempts = 200;
         let consecutiveErrors = 0;
         let lastError: Error | null = null;

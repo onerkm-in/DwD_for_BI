@@ -231,6 +231,10 @@ export function getConfigIssues(settings: GenieVisualSettings): string[] {
         if (settings.apiBaseUrl.trim()) {
             issues.push("Gateway mode calls the Databricks MCP endpoint directly. Clear API Base URL.");
         }
+    } else if (mode === "azure-openai") {
+        if (!settings.apiBaseUrl.trim()) {
+            issues.push("Azure OpenAI mode requires an API Base URL pointing to the DwD proxy (e.g. http://localhost:8787).");
+        }
     } else {
         // Auto \u2014 infer from whether apiBaseUrl is set.
         if (settings.apiBaseUrl.trim() && !settings.host.trim()) {
@@ -268,6 +272,12 @@ export function getConfigWarnings(settings: GenieVisualSettings): string[] {
     if (usingDirect && settings.token.trim()) {
         warnings.push(
             "Direct/Gateway mode stores the Databricks access token inside the .pbix file. Anyone with read access to the report inherits the token's permissions. Use Proxy mode for shared or published reports."
+        );
+    }
+
+    if (mode === "azure-openai" && settings.token.trim()) {
+        warnings.push(
+            "Azure OpenAI mode stores the API key inside the .pbix file. Use the proxy's server-side config for shared or published reports."
         );
     }
 
@@ -311,11 +321,12 @@ export interface ConnectionStatus {
     details: string[];
 }
 
-function resolveEffectiveMode(settings: GenieVisualSettings): "proxy" | "direct" | "gateway" {
+function resolveEffectiveMode(settings: GenieVisualSettings): "proxy" | "direct" | "gateway" | "azure-openai" {
     const mode = settings.connectionMode ?? "auto";
     if (mode === "proxy") return "proxy";
     if (mode === "direct") return "direct";
     if (mode === "gateway") return "gateway";
+    if (mode === "azure-openai") return "azure-openai";
     return settings.apiBaseUrl.trim() ? "proxy" : "direct";
 }
 
@@ -331,7 +342,10 @@ export function computeConnectionStatus(
     configWarnings: string[]
 ): ConnectionStatus {
     const effectiveMode = resolveEffectiveMode(settings);
-    const modeLabel = effectiveMode === "proxy" ? "Managed" : effectiveMode === "gateway" ? "Gateway" : "Direct";
+    const modeLabel = effectiveMode === "proxy" ? "Managed"
+        : effectiveMode === "gateway" ? "Gateway"
+        : effectiveMode === "azure-openai" ? "Azure OpenAI"
+        : "Direct";
 
     if (configIssues.length > 0) {
         return {

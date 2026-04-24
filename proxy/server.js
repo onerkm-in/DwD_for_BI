@@ -669,6 +669,112 @@ app.post('/feedback', (req, res) => {
     res.json({ ok: true });
 });
 
+// ── Azure OpenAI routes ───────────────────────────────────────────────────────
+// The visual sends questions to /openai/conversations/* when connectionMode is
+// "azure-openai". The proxy holds the Azure OpenAI endpoint + API key in its
+// profile config so no secrets are stored in the .pbix file.
+//
+// Profile fields used (add to config.json profiles):
+//   azureOpenAiEndpoint  — e.g. https://<resource>.openai.azure.com
+//   azureOpenAiKey       — Azure OpenAI API key
+//   azureOpenAiDeployment — deployment name, e.g. gpt-4o
+//   azureOpenAiApiVersion — e.g. 2024-02-01 (defaults below if omitted)
+//
+// The proxy maintains a simple in-memory conversation history keyed by
+// conversationId so follow-up questions carry full context.
+
+const openAiConversationHistory = new Map(); // conversationId → messages[]
+
+function resolveOpenAiProfile(body, headers) {
+    const profileName = headers['x-assistant-profile'] || body?.assistantProfile || 'default';
+    const c = cfg();
+    const profile = c.profiles?.[profileName] || c.profiles?.['default'];
+    if (!profile?.azureOpenAiEndpoint) return null;
+    return { profile, name: profileName };
+}
+
+async function azureOpenAiRequest(profile, messages) {
+    const endpoint = profile.azureOpenAiEndpoint.replace(/\/$/, '');
+    const deployment = profile.azureOpenAiDeployment || 'gpt-4o';
+    const apiVersion = profile.azureOpenAiApiVersion || '2024-02-01';
+    const url = `${endpoint}/openai/deployments/${deployment}/chat/completions?api-version=${apiVersion}`;
+
+    const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'api-key': profile.azureOpenAiKey
+        },
+        body: JSON.stringify({ messages, max_tokens: 2048 })
+    });
+
+    if (!response.ok) {
+        const text = await response.text();
+        throw new Error(`Azure OpenAI returned ${response.status}: ${text.substring(0, 300)}`);
+    }
+    return response.json();
+}
+
+app.get('/openai/health', (req, res) => {
+    const resolved = resolveOpenAiProfile({}, req.headers);
+    if (!resolved) {
+        return res.status(503).json({ ok: false, error: 'No Azure OpenAI profile configured. Add azureOpenAiEndpoint, azureOpenAiKey, and azureOpenAiDeployment to the proxy profile.' });
+    }
+    res.json({ ok: true, model: resolved.profile.azureOpenAiDeployment || 'gpt-4o' });
+});
+
+app.post('/openai/conversations/start', async (req, res) => {
+    const resolved = resolveOpenAiProfile(req.body, req.headers);
+    if (!resolved) return res.status(400).json({ error: 'No Azure OpenAI profile configured.' });
+
+    const { content } = req.body;
+    const convId = `aoai-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const messages = [{ role: 'user', content }];
+    openAiConversationHistory.set(convId, messages);
+
+    try {
+        const data = await azureOpenAiRequest(resolved.profile, messages);
+        const answer = data.choices?.[0]?.message?.content ?? '';
+        messages.push({ role: 'assistant', content: answer });
+
+        const responsePayload = {
+            conversation_id: convId,
+            message_id: JSON.stringify({ id: convId, status: 'COMPLETED', content: answer }),
+            status: 'COMPLETED',
+            content: answer
+        };
+        console.log(`[openai/start] profile=${resolved.name} conv=${convId}`);
+        res.json(responsePayload);
+    } catch (err) {
+        console.error('[openai/start]', err.message);
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.post('/openai/conversations/:conversationId/messages', async (req, res) => {
+    const { conversationId } = req.params;
+    const resolved = resolveOpenAiProfile(req.body, req.headers);
+    if (!resolved) return res.status(400).json({ error: 'No Azure OpenAI profile configured.' });
+
+    const { content } = req.body;
+    const history = openAiConversationHistory.get(conversationId) || [];
+    history.push({ role: 'user', content });
+
+    try {
+        const data = await azureOpenAiRequest(resolved.profile, history);
+        const answer = data.choices?.[0]?.message?.content ?? '';
+        history.push({ role: 'assistant', content: answer });
+        openAiConversationHistory.set(conversationId, history);
+
+        const msgId = JSON.stringify({ id: `${conversationId}-${history.length}`, status: 'COMPLETED', content: answer });
+        console.log(`[openai/send] profile=${resolved.name} conv=${conversationId}`);
+        res.json({ conversation_id: conversationId, message_id: msgId, status: 'COMPLETED', content: answer });
+    } catch (err) {
+        console.error('[openai/send]', err.message);
+        res.status(500).json({ error: err.message });
+    }
+});
+
 // ── Start ─────────────────────────────────────────────────────────────────────
 if (require.main === module) {
     const config = cfg();
