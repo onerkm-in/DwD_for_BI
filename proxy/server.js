@@ -15,6 +15,27 @@ try {
 
 const CONFIG_PATH = path.join(__dirname, 'config.json');
 
+function envConfig() {
+    const host = process.env.DATABRICKS_HOST || '';
+    const profileName = process.env.ASSISTANT_PROFILE || 'default';
+    const profile = {
+        host,
+        token: process.env.DATABRICKS_TOKEN || process.env.DATABRICKS_PAT || '',
+        spaceId: process.env.GENIE_SPACE_ID || process.env.DATABRICKS_GENIE_SPACE_ID || '',
+        warehouseId: process.env.WAREHOUSE_ID || process.env.DATABRICKS_WAREHOUSE_ID || '',
+    };
+    const profiles = { [profileName]: profile };
+    if (profileName !== 'default') profiles.default = profile;
+
+    return {
+        port: Number(process.env.PORT || process.env.DATABRICKS_APP_PORT || 8787),
+        feedbackLog: process.env.FEEDBACK_LOG || '',
+        sharedKey: process.env.GENIE_PROXY_SHARED_KEY || '',
+        profiles,
+        configSource: 'environment',
+    };
+}
+
 // Re-read config on every request so profile changes take effect without restart.
 // A short in-memory TTL avoids re-parsing the JSON file 50+ times per Genie
 // exchange (middleware, profile resolution, warehouse probe, each poll).
@@ -24,16 +45,20 @@ const CONFIG_CACHE_TTL_MS = 30000;
 let _cfgCache = null;
 let _cfgCacheAt = 0;
 function cfg() {
+    if (!fs.existsSync(CONFIG_PATH)) {
+        return envConfig();
+    }
+
     if (process.env.NODE_ENV !== 'test') {
         const now = Date.now();
         if (_cfgCache && (now - _cfgCacheAt) < CONFIG_CACHE_TTL_MS) {
             return _cfgCache;
         }
-        _cfgCache = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
+        _cfgCache = { ...JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8')), configSource: 'config.json' };
         _cfgCacheAt = now;
         return _cfgCache;
     }
-    return JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
+    return { ...JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8')), configSource: 'config.json' };
 }
 
 // ── In-memory conversation → context mapping ──────────────────────────────────
@@ -88,6 +113,44 @@ function resolveProfile(body, query, headers) {
 const DATABRICKS_SCOPE = '2ff814a6-3304-4ab8-85cb-cd0e6f879c1d/.default'; // Databricks resource ID
 let azureCredential = null;
 const tokenCache = new Map(); // host → { token, expiresAt }
+const oauthTokenCache = new Map(); // host+client → { token, expiresAt }
+
+async function resolveDatabricksOAuthToken(profile) {
+    const clientId = process.env.DATABRICKS_CLIENT_ID;
+    const clientSecret = process.env.DATABRICKS_CLIENT_SECRET;
+    if (!clientId || !clientSecret) return null;
+
+    const host = profile.host.replace(/\/$/, '');
+    const cacheKey = `${host}|${clientId}`;
+    const cached = oauthTokenCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now() + 60000) {
+        return cached.token;
+    }
+
+    const tokenUrl = `${host}/oidc/v1/token`;
+    const auth = Buffer.from(`${clientId}:${clientSecret}`).toString('base64');
+    const response = await fetch(tokenUrl, {
+        method: 'POST',
+        headers: {
+            Authorization: `Basic ${auth}`,
+            'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: 'grant_type=client_credentials&scope=all-apis',
+    });
+
+    if (!response.ok) {
+        const detail = await response.text();
+        throw new Error(`Databricks OAuth token request failed (${response.status}): ${detail.slice(0, 300)}`);
+    }
+
+    const data = await response.json();
+    const expiresInMs = Math.max(1, Number(data.expires_in || 3600)) * 1000;
+    oauthTokenCache.set(cacheKey, {
+        token: data.access_token,
+        expiresAt: Date.now() + expiresInMs,
+    });
+    return data.access_token;
+}
 
 async function resolveToken(profile) {
     // If a PAT is explicitly configured, use it
@@ -95,11 +158,17 @@ async function resolveToken(profile) {
         return profile.token.trim();
     }
 
+    const oauthToken = await resolveDatabricksOAuthToken(profile);
+    if (oauthToken) {
+        return oauthToken;
+    }
+
     // Try Azure Identity
     if (!azureIdentity) {
         throw new Error(
             'No access token configured and @azure/identity is not installed. '
-            + 'Either set a PAT in config.json or run: npm install @azure/identity'
+            + 'Either set a PAT in config.json, run inside Databricks Apps with service principal credentials, '
+            + 'or run: npm install @azure/identity'
         );
     }
 
@@ -344,7 +413,14 @@ function auditLog(req, { profileName, spaceId, action, status, detail }) {
 // ── Health ────────────────────────────────────────────────────────────────────
 app.get('/health', (_req, res) => {
     const c = cfg();
-    res.json({ ok: true, profiles: Object.keys(c.profiles ?? {}), port: c.port });
+    res.json({
+        ok: true,
+        profiles: Object.keys(c.profiles ?? {}),
+        port: c.port,
+        configSource: c.configSource || 'config.json',
+        databricksApp: Boolean(process.env.DATABRICKS_APP_NAME),
+        appName: process.env.DATABRICKS_APP_NAME || null,
+    });
 });
 
 // ── Capabilities (visual connection test) ─────────────────────────────────────
@@ -596,24 +672,33 @@ app.post('/feedback', (req, res) => {
 // ── Start ─────────────────────────────────────────────────────────────────────
 if (require.main === module) {
     const config = cfg();
-    const port = config.port || 8787;
+    const port = Number(process.env.PORT || process.env.DATABRICKS_APP_PORT || config.port || 8787);
+    const runAsDatabricksApp = Boolean(process.env.PORT || process.env.DATABRICKS_APP_PORT);
 
-    // Bind IPv4 loopback — primary address; use http://127.0.0.1:<port> in clients.
-    // Using 127.0.0.1 explicitly avoids the ~2s Windows localhost/IPv6 fallback
-    // penalty that occurs when clients use the "localhost" hostname.
-    http.createServer(app).listen(port, '127.0.0.1', () => {
-        console.log(`\nGenie for Power BI proxy  →  http://127.0.0.1:${port}`);
-        console.log(`Profiles     →  ${Object.keys(config.profiles ?? {}).join(', ')}`);
-        console.log(`Auth         →  ${azureIdentity ? 'PAT + Azure Identity fallback' : 'PAT only (install @azure/identity for managed identity)'}`);
-        console.log(`Health check →  http://127.0.0.1:${port}/health`);
-        console.log(`Visual URL   →  set apiBaseUrl = http://127.0.0.1:${port} (NOT localhost)\n`);
-    });
+    if (runAsDatabricksApp) {
+        http.createServer(app).listen(port, '0.0.0.0', () => {
+            console.log(`Genie for Power BI proxy running for Databricks Apps on 0.0.0.0:${port}`);
+            console.log(`Profiles → ${Object.keys(config.profiles ?? {}).join(', ')}`);
+            console.log(`Config   → ${config.configSource || 'config.json'}`);
+        });
+    } else {
+        // Bind IPv4 loopback — primary address; use http://127.0.0.1:<port> in clients.
+        // Using 127.0.0.1 explicitly avoids the ~2s Windows localhost/IPv6 fallback
+        // penalty that occurs when clients use the "localhost" hostname.
+        http.createServer(app).listen(port, '127.0.0.1', () => {
+            console.log(`\nGenie for Power BI proxy  →  http://127.0.0.1:${port}`);
+            console.log(`Profiles     →  ${Object.keys(config.profiles ?? {}).join(', ')}`);
+            console.log(`Auth         →  ${azureIdentity ? 'PAT + Azure Identity fallback' : 'PAT only (install @azure/identity for managed identity)'}`);
+            console.log(`Health check →  http://127.0.0.1:${port}/health`);
+            console.log(`Visual URL   →  set apiBaseUrl = http://127.0.0.1:${port} (NOT localhost)\n`);
+        });
 
-    // Also bind IPv6 loopback so clients using "localhost" (which resolves to ::1
-    // first on Windows) connect immediately instead of timing out and retrying.
-    const server6 = http.createServer(app);
-    server6.on('error', () => {}); // IPv6 loopback may be disabled; silently skip
-    server6.listen(port, '::1');
+        // Also bind IPv6 loopback so clients using "localhost" (which resolves to ::1
+        // first on Windows) connect immediately instead of timing out and retrying.
+        const server6 = http.createServer(app);
+        server6.on('error', () => {}); // IPv6 loopback may be disabled; silently skip
+        server6.listen(port, '::1');
+    }
 }
 
 module.exports = { app, conversationMap };
