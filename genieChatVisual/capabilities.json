@@ -120,21 +120,23 @@
                     "type": { "bool": true }
                 },
                 "authMode": {
-                    "displayName": "Auth Mode",
-                    "description": "Shared PAT (default) = one service identity for all users. OAuth on-behalf-of = per-user identity; requires a proxy build that supports token exchange. Informational; drives the header security badge text.",
+                    "displayName": "Authentication Model",
+                    "description": "Shared PAT: one Databricks identity for all report viewers (default). OAuth on-behalf-of: per-viewer identity via token exchange; requires proxy v2. Drives the header security badge.",
                     "type": { "enumeration": [
-                        { "value": "sharedPat", "displayName": "Shared PAT (default)" },
-                        { "value": "oauthObo",  "displayName": "OAuth on-behalf-of (requires proxy v2)" }
+                        { "value": "sharedPat", "displayName": "Shared PAT  —  single service identity  (default)" },
+                        { "value": "oauthObo",  "displayName": "OAuth on-behalf-of  —  per-viewer identity  (proxy v2)" }
                     ] }
                 },
                 "connectionMode": {
                     "displayName": "Connection Mode",
-                    "description": "Auto uses proxy if API Base URL is set. Proxy routes through an assistant proxy. Direct calls Genie REST. Gateway calls the Databricks MCP gateway.",
+                    "description": "Auto: proxy when API Base URL is set, else Direct. Proxy: route through proxy server (recommended). Direct: browser calls Genie REST (dev/demo). Gateway: Databricks AI Gateway. Azure OpenAI / AWS Bedrock: route through proxy to those backends.",
                     "type": { "enumeration": [
-                        { "value": "auto", "displayName": "Auto (recommended)" },
-                        { "value": "proxy", "displayName": "Proxy (via API Base URL)" },
-                        { "value": "direct", "displayName": "Direct (Genie REST)" },
-                        { "value": "gateway", "displayName": "Gateway (MCP)" }
+                        { "value": "auto",         "displayName": "Auto  —  proxy if URL set, else direct" },
+                        { "value": "proxy",        "displayName": "Proxy  —  via proxy server  (recommended)" },
+                        { "value": "direct",       "displayName": "Direct  —  Genie REST  (dev / demo)" },
+                        { "value": "gateway",      "displayName": "Gateway  —  Databricks AI Gateway" },
+                        { "value": "azure-openai", "displayName": "Azure OpenAI  —  via proxy" },
+                        { "value": "bedrock",      "displayName": "AWS Bedrock  —  via proxy" }
                     ] }
                 }
             }
