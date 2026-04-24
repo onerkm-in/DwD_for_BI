@@ -1,7 +1,7 @@
 {
   "visual": {
     "name": "dwdForBI",
-    "displayName": "Dialogue with Data for BI",
+    "displayName": "DwD AI Assistant for PBI",
     "guid": "genieChatVisual87799D3556EA4890BCBE3FF9F9A095F5",
     "visualClassName": "Visual",
     "version": "2.0.0.0",
@@ -10,7 +10,7 @@
     "gitHubUrl": "https://github.com/onerkm-in/DwD_for_BI"
   },
   "apiVersion": "5.3.0",
-  "author": { "name": "DwD for BI", "email": "onerkm@gmail.com" },
+  "author": { "name": "DwD AI Assistant for PBI", "email": "onerkm@gmail.com" },
   "assets": { "icon": "assets/icon.png" },
   "externalJS": null,
   "style": "style/visual.less",

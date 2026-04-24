@@ -749,7 +749,7 @@ function App(props: AppProps) {
             <div className="gn-header">
                 <div className="gn-header-left">
                     <span className="gn-logo"><svg aria-hidden="true" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M3 3h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-4l-3 3v-3H3a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" fill="#fff"/><path d="M10 5l.9 2.1L13 8l-2.1.9L10 11l-.9-2.1L7 8l2.1-.9L10 5z" fill="currentColor"/></svg></span>
-                    <span className="gn-header-title">Dialogue with Data for BI</span>
+                    <span className="gn-header-title">DwD AI Assistant for PBI</span>
                 </div>
                 <div className="gn-header-tabs">
                     <button
@@ -804,7 +804,7 @@ function App(props: AppProps) {
                     })()}
                     <button
                         className="gn-info-btn"
-                        title={"Dialogue with Data for BI\n\nAsk business questions in plain language. Your AI assistant searches your organisation's data and returns answers, summaries, and insights.\n\nIf you see a connection error, contact your report author."}
+                        title={"DwD AI Assistant for PBI\n\nAsk business questions in plain language. Your AI assistant searches your organisation's data and returns answers, summaries, and insights.\n\nIf you see a connection error, contact your report author."}
                         aria-label="Help and connection info"
                         onClick={() => setShowDevModal(true)}
                     >
@@ -1181,7 +1181,7 @@ function WelcomeSection(props: {
     return (
         <div className="gn-welcome">
             <div className="gn-welcome-icon"><svg aria-hidden="true" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M3 3h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-4l-3 3v-3H3a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" fill="#fff"/><path d="M10 5l.9 2.1L13 8l-2.1.9L10 11l-.9-2.1L7 8l2.1-.9L10 5z" fill="currentColor"/></svg></div>
-            <h3>Dialogue with Data for BI</h3>
+            <h3>DwD AI Assistant for PBI</h3>
             <p>{getRoleSubtitle(props.roleMode)}</p>
 
             {props.home.snapshot.length > 0 && (

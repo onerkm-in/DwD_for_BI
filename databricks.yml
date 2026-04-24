@@ -11,5 +11,5 @@ resources:
   apps:
     dwd_for_bi_proxy:
       name: dwd-for-bi-proxy
-      description: Dialogue with Data for BI — universal AI proxy hosted on Databricks Apps
+      description: DwD AI Assistant for PBI — universal AI proxy hosted on Databricks Apps
       source_code_path: proxy
