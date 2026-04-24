@@ -15,6 +15,24 @@
 
 ---
 
+### Session 18 — 2026-04-24 — Databricks UC multi-space demo provisioned
+
+**Commits:** pending.
+
+- `[NEW]` Databricks Genie spaces created/updated through Databricks CLI on `https://dbc-f88d29ce-4aa2.cloud.databricks.com`, warehouse `6510da50329f1e85`:
+  - `sales` → `Sample Superstore - Sales Performance` → `01f13fe275b515608abb4182d0a37373`
+  - `customer` → `Sample Superstore - Customer and Returns` → `01f13fe2c42f13c4a8f80254aab32c0f`
+  - `ops` → `Sample Superstore - Targets Fulfillment HSE` → `01f13fe2ca67114cbe3d056765823125`
+- `[NEW]` `sql/03_multispace_genie_views.sql` — UC synthetic demo layer in `workspace.databrickspractice`: customer-experience monthly table, fulfillment/HSE monthly table, and three Genie-ready views with comments/metadata.
+- `[NEW]` `scripts/Provision-MultiGenieSpaces.ps1` — repeatable CLI provisioning script. It deploys UC SQL, upserts Genie spaces, writes `docs/multispace-genie-spaces.json`, and writes gitignored `proxy/config.json`.
+- `[UPDATED]` `SampleSuperStoreHSE.pbip` visual JSON — multi-space enabled on the Genie visual: primary `hse`, Space 2 `sales`, Space 3 `customer`, Space 4 `ops`; connection mode `proxy`, URL `http://127.0.0.1:8787`.
+- `[DOCS]` `docs/MULTI_GENIE_SPACES_SETUP.md` — records workspace, profiles, UC objects, repro command, and smoke evidence.
+- `[OPS]` Local proxy restarted and verified health profiles: `sales`, `default`, `customer`, `hse`, `ops`.
+- `[OPS]` Validation: new-space proxy conversations completed for `sales`, `customer`, `ops`; UC row counts: CX 560, HSE 573, sales/customer views 9,994, ops view 573; standard smoke `10/10 PASS`; RLS/OLS smoke `4/4 PASS`.
+- `[TRIPWIRE]` `proxy/config.json` contains a local Databricks token and is gitignored. Re-run `scripts/Provision-MultiGenieSpaces.ps1 -RotateProxyToken` to generate a fresh 7-day local proxy token.
+
+---
+
 ### Session 17 — 2026-04-24 — Multi-Genie-Space routing + sandbox build
 
 **Commits:** pending.

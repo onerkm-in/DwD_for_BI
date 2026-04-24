@@ -1,0 +1,17 @@
+[
+  {
+    "key": "sales",
+    "title": "Sample Superstore - Sales Performance",
+    "spaceId": "01f13fe275b515608abb4182d0a37373"
+  },
+  {
+    "key": "customer",
+    "title": "Sample Superstore - Customer and Returns",
+    "spaceId": "01f13fe2c42f13c4a8f80254aab32c0f"
+  },
+  {
+    "key": "ops",
+    "title": "Sample Superstore - Targets Fulfillment HSE",
+    "spaceId": "01f13fe2ca67114cbe3d056765823125"
+  }
+]
