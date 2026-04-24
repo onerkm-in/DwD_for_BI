@@ -280,7 +280,7 @@ function App(props: AppProps) {
     useEffect(() => {
         clientRef.current = new GenieClient({
             host: props.settings.host,
-            apiBaseUrl: props.settings.apiBaseUrl,
+            apiBaseUrl: props.settings.connectionMode === "gateway" ? "" : props.settings.apiBaseUrl,
             assistantProfile: props.settings.assistantProfile,
             token: props.settings.token,
             spaceId: props.settings.spaceId,

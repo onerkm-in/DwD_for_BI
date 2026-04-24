@@ -218,6 +218,19 @@ export function getConfigIssues(settings: GenieVisualSettings): string[] {
         if (settings.apiBaseUrl.trim()) {
             issues.push("Direct mode ignores the API Base URL. Clear it or switch Connection Mode to Auto/Proxy.");
         }
+    } else if (mode === "gateway") {
+        if (!settings.host.trim()) {
+            issues.push("Gateway mode needs the Databricks workspace URL.");
+        }
+        if (!settings.token.trim()) {
+            issues.push("Gateway mode needs an access token.");
+        }
+        if (!settings.spaceId.trim()) {
+            issues.push("Gateway mode needs a Genie space ID.");
+        }
+        if (settings.apiBaseUrl.trim()) {
+            issues.push("Gateway mode calls the Databricks MCP endpoint directly. Clear API Base URL.");
+        }
     } else {
         // Auto \u2014 infer from whether apiBaseUrl is set.
         if (settings.apiBaseUrl.trim() && !settings.host.trim()) {
@@ -251,10 +264,10 @@ export function getConfigWarnings(settings: GenieVisualSettings): string[] {
     // The PAT is embedded in the .pbix when saved. Any user with read access to
     // the file inherits the token's permissions. Proxy mode is strongly
     // preferred in shared environments.
-    const usingDirect = mode === "direct" || (mode === "auto" && !settings.apiBaseUrl.trim());
+    const usingDirect = mode === "direct" || mode === "gateway" || (mode === "auto" && !settings.apiBaseUrl.trim());
     if (usingDirect && settings.token.trim()) {
         warnings.push(
-            "Direct mode stores the Databricks access token inside the .pbix file. Anyone with read access to the report inherits the token's permissions. Use Proxy mode for shared or published reports."
+            "Direct/Gateway mode stores the Databricks access token inside the .pbix file. Anyone with read access to the report inherits the token's permissions. Use Proxy mode for shared or published reports."
         );
     }
 
@@ -266,9 +279,9 @@ export function getConfigWarnings(settings: GenieVisualSettings): string[] {
     }
 
     // Proxy key is only honoured over the wire in proxy mode.
-    if (mode === "direct" && settings.proxyKey.trim()) {
+    if ((mode === "direct" || mode === "gateway") && settings.proxyKey.trim()) {
         warnings.push(
-            "Proxy Shared Key is ignored in Direct mode. Clear the field or switch Connection Mode to Proxy/Auto."
+            "Proxy Shared Key is ignored in Direct/Gateway mode. Clear the field or switch Connection Mode to Proxy/Auto."
         );
     }
 
@@ -298,10 +311,11 @@ export interface ConnectionStatus {
     details: string[];
 }
 
-function resolveEffectiveMode(settings: GenieVisualSettings): "proxy" | "direct" {
+function resolveEffectiveMode(settings: GenieVisualSettings): "proxy" | "direct" | "gateway" {
     const mode = settings.connectionMode ?? "auto";
     if (mode === "proxy") return "proxy";
     if (mode === "direct") return "direct";
+    if (mode === "gateway") return "gateway";
     return settings.apiBaseUrl.trim() ? "proxy" : "direct";
 }
 
@@ -317,7 +331,7 @@ export function computeConnectionStatus(
     configWarnings: string[]
 ): ConnectionStatus {
     const effectiveMode = resolveEffectiveMode(settings);
-    const modeLabel = effectiveMode === "proxy" ? "Managed" : "Direct";
+    const modeLabel = effectiveMode === "proxy" ? "Managed" : effectiveMode === "gateway" ? "Gateway" : "Direct";
 
     if (configIssues.length > 0) {
         return {
@@ -345,6 +359,16 @@ export function computeConnectionStatus(
             label: "Connected",
             modeLabel: "Direct",
             tooltip: "Genie is connected. Ask your questions below.",
+            details: []
+        };
+    }
+
+    if (effectiveMode === "gateway") {
+        return {
+            level: "caution",
+            label: "Connected",
+            modeLabel: "Gateway",
+            tooltip: "Genie is connected through Databricks MCP Gateway. Ask your questions below.",
             details: []
         };
     }

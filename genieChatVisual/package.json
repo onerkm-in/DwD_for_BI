@@ -1,7 +1,7 @@
 {
   "name": "genie-for-powerbi",
   "description": "Genie for Power BI — enterprise AI/BI assistant powered by Databricks Genie, embedded inside Power BI reports",
-  "version": "1.0.0.0",
+  "version": "1.0.1.0",
   "private": true,
   "license": "MIT",
   "scripts": {

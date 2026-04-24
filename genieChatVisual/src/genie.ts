@@ -18,7 +18,7 @@ export type AssistantIntent =
     | "summary";
 export type OutputMode = "narrative" | "chart" | "table" | "sql" | "trace";
 
-export type ConnectionMode = "auto" | "proxy" | "direct";
+export type ConnectionMode = "auto" | "proxy" | "direct" | "gateway";
 
 export interface GenieConfig {
     host: string;
@@ -130,6 +130,7 @@ export class GenieClient {
     private cancelled: boolean = false;
     /** Memoised warehouse-state check so direct mode doesn't probe every call. */
     private warehouseKnownRunning: boolean = false;
+    private rpcId: number = 1;
 
     constructor(config: GenieConfig) {
         this.host = config.host.replace(/\/$/, "");
@@ -160,13 +161,22 @@ export class GenieClient {
         // Explicit mode wins over inference.
         if (this.connectionMode === "proxy") return true;
         if (this.connectionMode === "direct") return false;
+        if (this.connectionMode === "gateway") return false;
         // Auto: proxy whenever the user has supplied an API Base URL.
         return this.apiBaseUrl.length > 0;
+    }
+
+    private isGatewayMode(): boolean {
+        return this.connectionMode === "gateway";
     }
 
     private genieBaseUrl(): string {
         const root = this.apiBaseUrl || this.host;
         return `${root}/api/2.0/genie/spaces/${this.spaceId}`;
+    }
+
+    private mcpBaseUrl(): string {
+        return `${this.host}/api/2.0/mcp/genie/${this.spaceId}`;
     }
 
     private assistantBaseUrl(): string {
@@ -184,6 +194,7 @@ export class GenieClient {
             const cleanup = () => this.inflight.delete(xhr);
             xhr.open(method, url, true);
             const proxyMode = this.isProxyMode();
+            const gatewayMode = this.isGatewayMode();
             if (proxyMode) {
                 // Proxy routes authenticate via config.json / managed identity;
                 // send only the routing headers the proxy actually consumes.
@@ -244,6 +255,14 @@ export class GenieClient {
 
     async testConnection(): Promise<{ ok: boolean; detail: string }> {
         try {
+            if (this.isGatewayMode()) {
+                await this.mcpCall("tools/list", {});
+                return {
+                    ok: true,
+                    detail: "Connected through Databricks MCP gateway."
+                };
+            }
+
             if (this.isProxyMode()) {
                 const data = await this.request(
                     "GET",
@@ -266,7 +285,7 @@ export class GenieClient {
     }
 
     async getHome(reportContext: unknown): Promise<AssistantHomePayload | null> {
-        if (!this.isProxyMode()) {
+        if (!this.isProxyMode() || this.isGatewayMode()) {
             return null;
         }
 
@@ -279,6 +298,13 @@ export class GenieClient {
     }
 
     async startConversation(content: string, options?: SendOptions): Promise<ConversationStartResult> {
+        if (this.isGatewayMode()) {
+            const data = await this.mcpToolCall(`query_space_${this.spaceId}`, {
+                query: [options?.contextText, content].filter(Boolean).join("\n\n")
+            });
+            return this.parseGatewayConversationResult(data);
+        }
+
         if (this.isProxyMode()) {
             const data = await this.request("POST", `${this.assistantBaseUrl()}/conversations/start`, {
                 assistantProfile: this.assistantProfile,
@@ -299,6 +325,14 @@ export class GenieClient {
     }
 
     async sendMessage(conversationId: string, content: string, options?: SendOptions): Promise<ConversationStartResult> {
+        if (this.isGatewayMode()) {
+            const data = await this.mcpToolCall(`query_space_${this.spaceId}`, {
+                query: [options?.contextText, content].filter(Boolean).join("\n\n"),
+                conversation_id: conversationId
+            });
+            return this.parseGatewayConversationResult(data);
+        }
+
         if (this.isProxyMode()) {
             const data = await this.request(
                 "POST",
@@ -387,11 +421,15 @@ export class GenieClient {
             }
             await sleep(pollDelayMs(i));
             try {
-                const pollUrl = this.isProxyMode()
+                const data = this.isGatewayMode()
+                    ? await this.mcpToolCall(`poll_response_${this.spaceId}`, {
+                        conversation_id: conversationId,
+                        message_id: messageId
+                    })
+                    : await this.request("GET", this.isProxyMode()
                     ? `${this.assistantBaseUrl()}/conversations/${conversationId}/messages/${messageId}` +
                       `?assistantProfile=${encodeURIComponent(this.assistantProfile)}&spaceId=${encodeURIComponent(this.spaceId)}`
-                    : `${this.genieBaseUrl()}/conversations/${conversationId}/messages/${messageId}`;
-                const data = await this.request("GET", pollUrl);
+                    : `${this.genieBaseUrl()}/conversations/${conversationId}/messages/${messageId}`);
 
                 consecutiveErrors = 0;
                 lastError = null;
@@ -441,7 +479,44 @@ export class GenieClient {
         };
     }
 
+    private async mcpCall(method: string, params: object): Promise<any> {
+        const data = await this.request("POST", this.mcpBaseUrl(), {
+            jsonrpc: "2.0",
+            id: this.rpcId++,
+            method,
+            params
+        });
+        if (data?.error) {
+            throw new Error(data.error.message ?? "Databricks MCP gateway returned an error.");
+        }
+        return data?.result ?? data;
+    }
+
+    private async mcpToolCall(name: string, args: object): Promise<any> {
+        const result = await this.mcpCall("tools/call", {
+            name,
+            ["arguments"]: args
+        });
+        return unwrapMcpToolResult(result);
+    }
+
+    private parseGatewayConversationResult(data: any): ConversationStartResult {
+        return {
+            conversationId: data.conversationId ?? data.conversation_id ?? "",
+            messageId: data.messageId ?? data.message_id ?? "",
+            route: {
+                routedSpaceId: this.spaceId,
+                routeLabel: "Databricks MCP Gateway",
+                source: "gateway"
+            }
+        };
+    }
+
     private parseMessage(data: any): GenieMessage {
+        if (data?.conversationId || data?.messageId || data?.content?.textAttachments || data?.content?.queryAttachments) {
+            return parseGatewayMessage(data, this.spaceId);
+        }
+
         const msg: GenieMessage = {
             id: data.id ?? data.message_id ?? "",
             status: data.status ?? "UNKNOWN",
@@ -503,6 +578,72 @@ function parseRouteMeta(data: any): AssistantRouteMeta | undefined {
         routeLabel: raw.routeLabel ?? raw.route_label,
         source: raw.source
     };
+}
+
+function unwrapMcpToolResult(result: any): any {
+    if (result?.structuredContent) {
+        return result.structuredContent;
+    }
+
+    const text = result?.content?.find((item: any) => item?.type === "text")?.text;
+    if (typeof text === "string" && text.trim()) {
+        try {
+            return JSON.parse(text);
+        } catch {
+            return {
+                content: { textAttachments: [text], queryAttachments: [], suggestedQuestions: [] },
+                status: result?.isError ? "FAILED" : "COMPLETED"
+            };
+        }
+    }
+
+    return result;
+}
+
+function parseGatewayMessage(data: any, spaceId: string): GenieMessage {
+    const content = data.content ?? {};
+    const textAttachments: string[] = content.textAttachments ?? [];
+    const queryAttachments: any[] = content.queryAttachments ?? [];
+    const firstQuery = queryAttachments[0];
+    const statement = firstQuery?.statement_response;
+    const columns = statement?.manifest?.schema?.columns ?? [];
+    const rows = statement?.result?.data_array ?? [];
+
+    const msg: GenieMessage = {
+        id: data.messageId ?? data.message_id ?? "",
+        status: data.status ?? "UNKNOWN",
+        content: textAttachments.join("\n\n") || undefined,
+        sqlQuery: firstQuery?.query,
+        route: {
+            routedSpaceId: spaceId,
+            routeLabel: "Databricks MCP Gateway",
+            source: "gateway"
+        },
+        suggestedActions: (content.suggestedQuestions ?? []).map((question: string, index: number) => ({
+            id: `gateway-suggested-${index}`,
+            label: question,
+            kind: "ask",
+            prompt: question
+        }))
+    };
+
+    if (columns.length > 0 && rows.length > 0) {
+        msg.queryResult = {
+            columns: columns.map((c: any) => c.name || c),
+            rows: rows.map((row: any) => {
+                const values = Array.isArray(row) ? row : (row.values ?? []);
+                return values.map((value: any) =>
+                    value?.str ?? value?.string_value ?? value?.value ?? value ?? null
+                );
+            })
+        };
+    }
+
+    if (String(msg.status).toUpperCase() === "FAILED") {
+        msg.error = textAttachments.join("\n\n") || "Databricks MCP gateway returned an error.";
+    }
+
+    return msg;
 }
 
 function sleep(ms: number): Promise<void> {

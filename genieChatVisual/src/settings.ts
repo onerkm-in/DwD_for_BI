@@ -9,8 +9,9 @@ import FormattingSettingsGroup = formattingSettings.Group;
  *  - "auto":   Use proxy when API Base URL is set, otherwise direct.
  *  - "proxy":  Force proxy mode; fail validation if API Base URL is blank.
  *  - "direct": Force browser-to-Databricks; ignore API Base URL.
+ *  - "gateway": Use the Databricks-managed MCP gateway for the Genie space.
  */
-export type ConnectionMode = "auto" | "proxy" | "direct";
+export type ConnectionMode = "auto" | "proxy" | "direct" | "gateway";
 
 /**
  * Authentication mode used when talking to Databricks. Declared by the report
@@ -62,11 +63,12 @@ class ConnectionGroup extends FormattingSettingsGroup {
     connectionMode = new formattingSettings.ItemDropdown({
         name: "connectionMode",
         displayName: "Connection Mode",
-        description: "Auto = use proxy if API Base URL is set, otherwise direct. Proxy = route through a running proxy (API Base URL required). Direct = browser calls Databricks directly (Access Token + Space ID required).",
+        description: "Auto = use proxy if API Base URL is set, otherwise direct. Proxy = route through a running proxy. Direct = browser calls Genie REST. Gateway = browser calls Databricks MCP gateway.",
         items: [
             { value: "auto",   displayName: "Auto (recommended)" },
             { value: "proxy",  displayName: "Proxy (via API Base URL)" },
-            { value: "direct", displayName: "Direct (browser → Databricks)" }
+            { value: "direct", displayName: "Direct (Genie REST)" },
+            { value: "gateway", displayName: "Gateway (MCP)" }
         ],
         value: { value: "auto", displayName: "Auto (recommended)" }
     });
@@ -74,7 +76,7 @@ class ConnectionGroup extends FormattingSettingsGroup {
     host = new formattingSettings.TextInput({
         name: "host",
         displayName: "Databricks Workspace URL *",
-        description: "Required for every mode. The full Azure Databricks workspace URL, e.g. https://adb-<workspace>.<region>.azuredatabricks.net.",
+        description: "Required for every mode. The full Databricks workspace URL, e.g. https://dbc-<id>.cloud.databricks.com.",
         placeholder: "https://<your-workspace-host>",
         value: ""
     });
@@ -82,7 +84,7 @@ class ConnectionGroup extends FormattingSettingsGroup {
     apiBaseUrl = new formattingSettings.TextInput({
         name: "apiBaseUrl",
         displayName: "API Base URL",
-        description: "Required for Proxy mode. For local proxy use http://127.0.0.1:8787. For a hosted proxy use https://your-proxy-host. Leave blank for Direct mode.",
+        description: "Required for Proxy mode. For local proxy use http://127.0.0.1:8787. For a hosted proxy use https://your-proxy-host. Leave blank for Direct or Gateway mode.",
         placeholder: "https://your-proxy-host",
         value: ""
     });
@@ -98,7 +100,7 @@ class ConnectionGroup extends FormattingSettingsGroup {
     token = new formattingSettings.TextInput({
         name: "token",
         displayName: "Access Token",
-        description: "Required for Direct mode. A Databricks Personal Access Token that authenticates the browser call. Ignored in Proxy mode — the proxy owns authentication.",
+        description: "Required for Direct and Gateway modes. A Databricks access token that authenticates the browser call. Ignored in Proxy mode — the proxy owns authentication.",
         placeholder: "dapi••••••••••••",
         value: ""
     });
@@ -106,7 +108,7 @@ class ConnectionGroup extends FormattingSettingsGroup {
     spaceId = new formattingSettings.TextInput({
         name: "spaceId",
         displayName: "Genie Space ID",
-        description: "Required for Direct mode. The Genie room or space identifier. In Proxy mode the named profile provides this automatically.",
+        description: "Required for Direct and Gateway modes. The Genie room or space identifier. In Proxy mode the named profile provides this automatically.",
         placeholder: "01f1••••••••••••••••••••••••••••",
         value: ""
     });
@@ -114,7 +116,7 @@ class ConnectionGroup extends FormattingSettingsGroup {
     warehouseId = new formattingSettings.TextInput({
         name: "warehouseId",
         displayName: "SQL Warehouse ID",
-        description: "Optional. Direct-mode only. When provided, the visual auto-starts a stopped SQL warehouse before asking Genie, avoiding long 'waiting for compute' pauses. Leave blank to rely on Databricks' own auto-start.",
+        description: "Optional. Direct-mode only. Gateway mode relies on Genie/MCP handling warehouse state. Leave blank to rely on Databricks' own auto-start.",
         placeholder: "6510da50329f1e85",
         value: ""
     });

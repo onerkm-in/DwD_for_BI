@@ -26,12 +26,12 @@
             "properties": {
                 "host": {
                     "displayName": "Databricks Workspace URL *",
-                    "description": "Required. The full Azure Databricks workspace URL, e.g. https://adb-<workspace>.<region>.azuredatabricks.net. Used for both direct and proxy connections.",
+                    "description": "Required. The full Databricks workspace URL. Used for direct, proxy, and gateway connections.",
                     "type": { "text": true }
                 },
                 "apiBaseUrl": {
                     "displayName": "API Base URL (Optional)",
-                    "description": "Set this when using a proxy or gateway instead of direct browser-to-Databricks calls, e.g. http://localhost:8787. Leave blank for direct mode.",
+                    "description": "Set this when using a proxy, e.g. http://127.0.0.1:8787. Leave blank for direct or gateway mode.",
                     "type": { "text": true }
                 },
                 "assistantProfile": {
@@ -41,12 +41,12 @@
                 },
                 "token": {
                     "displayName": "Access Token (Optional)",
-                    "description": "Direct mode only. A Databricks Personal Access Token for browser-to-Databricks calls. Leave blank when the proxy handles authentication.",
+                    "description": "Direct and Gateway mode only. A Databricks Personal Access Token for browser-to-Databricks calls. Leave blank when the proxy handles authentication.",
                     "type": { "text": true }
                 },
                 "spaceId": {
                     "displayName": "Genie Space ID (Optional)",
-                    "description": "Direct mode only. The Genie room or space identifier for this report. In proxy mode the profile provides this automatically.",
+                    "description": "Direct and Gateway mode only. The Genie room or space identifier for this report. In proxy mode the profile provides this automatically.",
                     "type": { "text": true }
                 },
                 "warehouseId": {
@@ -125,6 +125,16 @@
                     "type": { "enumeration": [
                         { "value": "sharedPat", "displayName": "Shared PAT (default)" },
                         { "value": "oauthObo",  "displayName": "OAuth on-behalf-of (requires proxy v2)" }
+                    ] }
+                },
+                "connectionMode": {
+                    "displayName": "Connection Mode",
+                    "description": "Auto uses proxy if API Base URL is set. Proxy routes through an assistant proxy. Direct calls Genie REST. Gateway calls the Databricks MCP gateway.",
+                    "type": { "enumeration": [
+                        { "value": "auto", "displayName": "Auto (recommended)" },
+                        { "value": "proxy", "displayName": "Proxy (via API Base URL)" },
+                        { "value": "direct", "displayName": "Direct (Genie REST)" },
+                        { "value": "gateway", "displayName": "Gateway (MCP)" }
                     ] }
                 }
             }
