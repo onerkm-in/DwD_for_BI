@@ -98,19 +98,19 @@
 
 - **Git remote:** `https://github.com/onerkm-in/databricks-api-explorer`
 - **Branch:** `main`
-- **HEAD (2026-04-24):** `c0d9cd3` — chore: rename project to DwD AI Assistant for PBI
-- **Working tree:** clean after this session's housekeeping commit (gitignore + package-lock + CLAUDE.md)
-- **Packaged visual:** `genieChatVisual/dist/genieChatVisual87799D3556EA4890BCBE3FF9F9A095F5.1.0.0.0.pbiviz` (React 19 + TypeScript 5.5 + pbiviz v7, LESS imported in `.tsx`)
-- **Deployed copy (per PBIP):** `SampleSuperStoreAnalysis.Report/CustomVisuals/genieChatVisual87799D3556EA4890BCBE3FF9F9A095F5/resources/*.pbiviz.json` and HSE equivalent under `SampleSuperStoreHSE.Report/...`
+- **HEAD (2026-04-24):** `769ebd4` → pending LESS fix commit — embedded analytics KB + adaptive theming + CSS var layer
+- **Working tree:** LESS colour-function fixes staged (darken/lighten/fade on CSS vars → hardcoded fallbacks)
+- **Packaged visual:** `genieChatVisual/dist/genieChatVisual87799D3556EA4890BCBE3FF9F9A095F5.2.0.0.0.pbiviz` (190 KB compressed · React 19 + TypeScript 5.5 + pbiviz v7)
+- **Deployed copy (per PBIP):** both PBIP sandboxes updated 2026-04-24 (resources/pbiviz.json + package.json)
 - **Proxy:** `proxy/server.js` on `http://127.0.0.1:8787` (dual-stack: also binds `::1`)
 - **Proxy config:** `proxy/config.json` (gitignored — real creds) / `proxy/config.example.json` (template)
 - **Genie spaces:**
   - `default` → `01f114a5c69716cbadb1b46f75e29fd7` (Sample Super Store star)
   - `hse` → `01f13d2bcd0a1be2a333d78bca0911b6` (Sample Super Store HSE — hybrid snowflake+constellation)
 - **Shared SQL warehouse:** `6510da50329f1e85` (Serverless Starter)
-- **Tests:** vitest 326 · jest 48
-- **Smoke scripts:** `scripts/smoke-full.ps1` (10/10) + `scripts/smoke-rls-ols.ps1`
-- **Node runtime (current machine):** `v24.13.1` (see Session 12 packaging tripwire)
+- **Tests:** vitest 325 · jest 48 (proxy tests require config.json — pre-existing; not caused by recent changes)
+- **Smoke scripts:** `scripts/smoke-full.ps1` **10/10 PASS** · `scripts/smoke-rls-ols.ps1` **4/4 PASS** (2026-04-24)
+- **Node runtime (current machine):** `v24.13.1` (see CLAUDE.md packaging tripwire — use Node 20)
 
 ### Canonical Run Sequence (every change must pass these before commit)
 

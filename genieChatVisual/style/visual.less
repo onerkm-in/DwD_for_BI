@@ -466,7 +466,7 @@
     width: 30px;
     height: 30px;
     border-radius: 9px;
-    background: linear-gradient(135deg, @gn-accent 0%, darken(@gn-accent, 12%) 100%);
+    background: linear-gradient(135deg, var(--gn-accent, #1a6fd4) 0%, #1258a8 100%);
     color: #fff;
     padding: 5px;
     box-shadow: 0 2px 6px rgba(26, 111, 212, 0.35);
@@ -785,7 +785,7 @@
     width: 52px;
     height: 52px;
     border-radius: 16px;
-    background: linear-gradient(135deg, @gn-accent 0%, darken(@gn-accent, 14%) 100%);
+    background: linear-gradient(135deg, var(--gn-accent, #1a6fd4) 0%, #1054a0 100%);
     color: #fff;
     display: flex;
     align-items: center;
@@ -877,7 +877,7 @@
 }
 
 .gn-msg--user .gn-bubble {
-    background: linear-gradient(135deg, @gn-user-bubble 0%, darken(@gn-user-bubble, 8%) 100%);
+    background: linear-gradient(135deg, var(--gn-user-bubble, #1a6fd4) 0%, #1260b8 100%);
     color: @gn-user-text;
     border: none;
     border-radius: 18px 18px 4px 18px;
@@ -928,7 +928,7 @@
     width: 24px;
     height: 24px;
     border-radius: 7px;
-    background: linear-gradient(135deg, @gn-accent 0%, darken(@gn-accent, 10%) 100%);
+    background: linear-gradient(135deg, var(--gn-accent, #1a6fd4) 0%, #155cbc 100%);
     color: #fff;
     display: flex;
     align-items: center;
@@ -1428,7 +1428,7 @@
     bottom: 0;
     height: 100%;
     border-radius: 6px;
-    background: linear-gradient(90deg, @gn-accent 0%, lighten(@gn-accent, 8%) 100%);
+    background: linear-gradient(90deg, var(--gn-accent, #1a6fd4) 0%, #4090e8 100%);
     z-index: 2;
     display: flex;
     align-items: center;
@@ -1820,7 +1820,7 @@
     height: 32px;
     border: none;
     border-radius: 9px;
-    background: linear-gradient(135deg, @gn-accent 0%, darken(@gn-accent, 10%) 100%);
+    background: linear-gradient(135deg, var(--gn-accent, #1a6fd4) 0%, #155cbc 100%);
     color: #fff;
     font-size: 16px;
     font-weight: 700;
@@ -1922,7 +1922,7 @@
 .gn-dev-btn--active {
     color: @gn-accent;
     border-color: @gn-accent;
-    background: fade(@gn-accent, 8%);
+    background: @gn-accent-subtle;
 }
 
 .gn-dev-panel {
@@ -2282,9 +2282,9 @@
     border-radius: 4px;
     background: linear-gradient(
         90deg,
-        fade(@gn-border-subtle, 35%) 0%,
-        fade(@gn-border, 70%) 50%,
-        fade(@gn-border-subtle, 35%) 100%
+        rgba(212, 220, 228, 0.35) 0%,
+        rgba(208, 215, 222, 0.70) 50%,
+        rgba(212, 220, 228, 0.35) 100%
     );
     background-size: 200% 100%;
     animation: gn-skeleton-shimmer 1.4s linear infinite;
