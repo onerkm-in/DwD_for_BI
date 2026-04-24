@@ -413,6 +413,28 @@
         border-color: @gn-dark-accent-border;
         color: @gn-dark-accent;
     }
+    .gn-space-tabs {
+        border-right-color: @gn-dark-border-subtle;
+    }
+    .gn-space-tab {
+        border-color: @gn-dark-border;
+        color: @gn-dark-text-muted;
+        &:hover:not(:disabled) {
+            border-color: @gn-dark-accent;
+            color: @gn-dark-accent;
+            background: @gn-dark-accent-subtle;
+        }
+    }
+    .gn-space-tab--active {
+        background: @gn-dark-accent-subtle;
+        border-color: @gn-dark-accent-border;
+        color: @gn-dark-accent;
+    }
+    .gn-space-select {
+        background: @gn-dark-surface;
+        color: @gn-dark-text;
+        border-color: @gn-dark-border;
+    }
     .gn-compose-hint { color: @gn-dark-text-muted; }
     .gn-status-text { color: @gn-dark-text-muted; }
     .gn-dev-btn {
@@ -699,6 +721,61 @@
 .gn-header-tab:disabled {
     opacity: 0.38;
     cursor: not-allowed;
+}
+
+/* ── Space selector (multi-space mode) ── */
+.gn-space-tabs {
+    display: flex;
+    gap: 4px;
+    flex-shrink: 0;
+    align-items: center;
+    margin-right: 8px;
+    padding-right: 10px;
+    border-right: 1px solid @gn-border-subtle;
+}
+
+.gn-space-tab {
+    min-height: 28px;
+    max-width: 128px;
+    padding: 0 12px;
+    border: 1px solid @gn-border;
+    border-radius: @gn-radius-pill;
+    background: transparent;
+    color: @gn-text-muted;
+    font-family: @gn-font;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    transition: all @gn-t-base @gn-ease;
+}
+
+.gn-space-tab:hover:not(:disabled) {
+    border-color: @gn-accent;
+    color: @gn-accent;
+    background: @gn-accent-subtle;
+}
+
+.gn-space-tab--active {
+    background: @gn-accent-subtle;
+    border-color: @gn-accent-border;
+    color: @gn-accent;
+    box-shadow: 0 0 0 2px @gn-accent-subtle;
+}
+
+.gn-space-select {
+    height: 28px;
+    max-width: 150px;
+    padding: 0 8px;
+    border: 1.5px solid @gn-border;
+    border-radius: @gn-radius-sm;
+    background: @gn-surface;
+    color: @gn-text;
+    font-family: @gn-font;
+    font-size: 12px;
+    cursor: pointer;
 }
 
 /* ── Alert ── */

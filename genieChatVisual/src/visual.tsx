@@ -13,6 +13,7 @@ import {
     AssistantHomePayload,
     AssistantIntent,
     GenieClient,
+    GenieConfig,
     GenieMessage,
     OutputMode,
     UserMode
@@ -96,6 +97,55 @@ import IVisualHost = powerbi.extensibility.visual.IVisualHost;
 import VisualConstructorOptions = powerbi.extensibility.visual.VisualConstructorOptions;
 import VisualUpdateOptions = powerbi.extensibility.visual.VisualUpdateOptions;
 type MessageRole = "assistant" | "user" | "system";
+type StageStatus = "idle" | "pending" | "running" | "done" | "error";
+
+// ─── Multi-space types & utility ──────────────────────────────────────────────
+
+type SpaceKey = "space1" | "space2" | "space3" | "space4";
+
+interface ActiveSpaceConfig {
+    key: SpaceKey;
+    label: string;
+    genieConfig: GenieConfig;
+}
+
+function buildActiveSpaces(settings: GenieVisualSettings, roleMode: UserMode): ActiveSpaceConfig[] {
+    const base = {
+        host:             settings.host,
+        apiBaseUrl:       settings.connectionMode === "gateway" ? "" : settings.apiBaseUrl,
+        assistantProfile: settings.assistantProfile,
+        token:            settings.token,
+        spaceId:          settings.spaceId,
+        warehouseId:      settings.warehouseId,
+        proxyKey:         settings.proxyKey,
+        userMode:         roleMode,
+        connectionMode:   settings.connectionMode
+    };
+
+    const spaces: ActiveSpaceConfig[] = [{ key: "space1", label: "Primary", genieConfig: base }];
+    if (!settings.multiSpaceEnabled) return spaces;
+
+    const extras: { key: SpaceKey; label: string; profile: string; spaceId: string; host: string; token: string }[] = [
+        { key: "space2", label: settings.space2Label, profile: settings.space2AssistantProfile, spaceId: settings.space2SpaceId, host: settings.space2Host, token: settings.space2Token },
+        { key: "space3", label: settings.space3Label, profile: settings.space3AssistantProfile, spaceId: settings.space3SpaceId, host: settings.space3Host, token: settings.space3Token },
+        { key: "space4", label: settings.space4Label, profile: settings.space4AssistantProfile, spaceId: settings.space4SpaceId, host: settings.space4Host, token: settings.space4Token },
+    ];
+    for (const s of extras) {
+        if (!s.label.trim()) continue;
+        spaces.push({
+            key: s.key,
+            label: s.label.trim(),
+            genieConfig: {
+                ...base,
+                assistantProfile: s.profile.trim() || base.assistantProfile,
+                spaceId:          s.spaceId.trim()  || base.spaceId,
+                host:             s.host.trim()     || base.host,
+                token:            s.token.trim()    || base.token,
+            }
+        });
+    }
+    return spaces;
+}
 
 interface ChatMessageViewModel extends GenieMessage {
     role: MessageRole;
@@ -190,33 +240,48 @@ function App(props: AppProps) {
         () => pickGuidedFilters(props.context.availableFilters),
         [props.context.availableFilters]
     );
-    const clientRef = useRef<GenieClient | null>(null);
+    // ── Multi-space client map ────────────────────────────────────────────────
+    const [activeSpaceKey, setActiveSpaceKey] = useState<SpaceKey>("space1");
+    const activeSpaces = useMemo(() => buildActiveSpaces(props.settings, roleMode), [props.settings, roleMode]);
+    const clientMap = useMemo(() => {
+        const map = new Map<SpaceKey, GenieClient>();
+        activeSpaces.forEach(space => map.set(space.key, new GenieClient(space.genieConfig)));
+        return map;
+    }, [activeSpaces]);
+    const activeSpace = activeSpaces.find(space => space.key === activeSpaceKey) ?? activeSpaces[0];
+    const activeClient = clientMap.get(activeSpace?.key ?? "space1") ?? null;
+
+    // ── Per-space conversation + message state ────────────────────────────────
+    const [conversationMap, setConversationMap] = useState<Record<string, string>>({});
+    const [messageMap,      setMessageMap]      = useState<Record<string, ChatMessageViewModel[]>>({});
+    const messages             = messageMap[activeSpaceKey] ?? [];
+
+    // ── Per-space insights state ──────────────────────────────────────────────
+    const [insightsResultMap,    setInsightsResultMap]    = useState<Record<string, ChatMessageViewModel | null>>({});
+    const [insightsBusyMap,      setInsightsBusyMap]      = useState<Record<string, boolean>>({});
+    const [stageStatusesMap,     setStageStatusesMap]     = useState<Record<string, StageStatus[]>>({});
+    const [insightsGeneratedAtMap, setInsightsGeneratedAtMap] = useState<Record<string, number | null>>({});
+    const insightsResult    = insightsResultMap[activeSpaceKey]    ?? null;
+    const insightsBusy      = insightsBusyMap[activeSpaceKey]      ?? false;
+    const stageStatuses     = stageStatusesMap[activeSpaceKey]     ?? [];
+    const insightsGeneratedAt = insightsGeneratedAtMap[activeSpaceKey] ?? null;
+
     const appliedFiltersRef = useRef<Record<string, IFilter>>({});
     const chatRef = useRef<HTMLDivElement | null>(null);
     const [area, setArea] = useState<GuidedArea>("performance");
     const [selectedFilters, setSelectedFilters] = useState<Record<string, string>>({});
     const [showFilters, setShowFilters] = useState(true);
     const [home, setHome] = useState<AssistantHomePayload>(() => buildLocalHomeModel(props.context, roleMode));
-    const [messages, setMessages] = useState<ChatMessageViewModel[]>([]);
-    const [conversationId, setConversationId] = useState("");
     const [question, setQuestion] = useState("");
     const [busy, setBusy] = useState(false);
     const [devPanel, setDevPanel] = useState<"" | "diagnostics" | "session">("");
     const [showDevModal, setShowDevModal] = useState(false);
     const [activeTab, setActiveTab] = useState<"insights" | "chat">("insights");
-    const [insightsResult, setInsightsResult] = useState<ChatMessageViewModel | null>(null);
-    const [insightsBusy, setInsightsBusy] = useState(false);
-    const [insightsGeneratedAt, setInsightsGeneratedAt] = useState<number | null>(null);
     const [insightsCustomPrompt, setInsightsCustomPrompt] = useState("");
     const [insightsActivePromptId, setInsightsActivePromptId] = useState<string | null>(null);
-    // Progressive load: one Genie call per section. Each stage independently
-    // goes "pending" → "running" → "done" | "error" so the UI can paint cards
-    // as they arrive. The number of stages is driven by buildInsightsStagePrompts
-    // (currently 6: headline, kpis, trends, drivers, risks, actions). When
-    // overridePrompt is used (chips / custom prompt) we collapse to a single
-    // stage — chip prompts don't follow the fixed `## HEADING` structure.
-    type StageStatus = "idle" | "pending" | "running" | "done" | "error";
-    const [stageStatuses, setStageStatuses] = useState<StageStatus[]>([]);
+    // Progressive load: one Genie call per section. Statuses are now per-space
+    // (stageStatusesMap above). Titles are global because the stage structure
+    // follows the active prompt set and is refreshed on each run.
     const [pendingStageTitles, setPendingStageTitles] = useState<string[]>([]);
     // Tick every 15s so the "N seconds ago" label in the insights header stays fresh
     // without burning CPU.
@@ -225,17 +290,24 @@ function App(props: AppProps) {
         const id = window.setInterval(() => setNowTick(Date.now()), 15000);
         return () => window.clearInterval(id);
     }, []);
-    const [insightsElapsed, setInsightsElapsed] = useState(0);
-    const insightsStartTimeRef = useRef<number>(0);
+    const [insightsElapsedMap, setInsightsElapsedMap] = useState<Record<string, number>>({});
+    const insightsElapsed = insightsElapsedMap[activeSpaceKey] ?? 0;
+    const insightsStartTimeRef = useRef<Record<string, number>>({});
     useEffect(() => {
-        if (!insightsBusy) { setInsightsElapsed(0); return; }
-        insightsStartTimeRef.current = Date.now();
+        if (!insightsBusy) {
+            setInsightsElapsedMap(prev => ({ ...prev, [activeSpaceKey]: 0 }));
+            return;
+        }
+        insightsStartTimeRef.current[activeSpaceKey] = Date.now();
         const id = window.setInterval(() => {
-            setInsightsElapsed(Math.floor((Date.now() - insightsStartTimeRef.current) / 1000));
+            setInsightsElapsedMap(prev => ({
+                ...prev,
+                [activeSpaceKey]: Math.floor((Date.now() - (insightsStartTimeRef.current[activeSpaceKey] ?? Date.now())) / 1000)
+            }));
         }, 1000);
         return () => window.clearInterval(id);
-    }, [insightsBusy]);
-    const insightsFiredRef = useRef(false);
+    }, [insightsBusy, activeSpaceKey]);
+    const insightsFiredRef = useRef<Record<string, boolean>>({});
     const sessionLogRef = useRef<string[]>([]);
     const [sessionLogVersion, setSessionLogVersion] = useState(0);
     const logSession = useCallback((level: "INFO" | "ERROR" | "WARN", message: string) => {
@@ -270,6 +342,53 @@ function App(props: AppProps) {
         () => parseFormatRules(props.settings.domainGuidance),
         [props.settings.domainGuidance]
     );
+
+    const setActiveMessages = useCallback<React.Dispatch<React.SetStateAction<ChatMessageViewModel[]>>>((next) => {
+        const spaceKey = activeSpaceKey;
+        setMessageMap(previous => ({
+            ...previous,
+            [spaceKey]: typeof next === "function"
+                ? (next as (value: ChatMessageViewModel[]) => ChatMessageViewModel[])(previous[spaceKey] ?? [])
+                : next
+        }));
+    }, [activeSpaceKey]);
+
+    const setSpaceMessages = useCallback((
+        spaceKey: SpaceKey,
+        next: React.SetStateAction<ChatMessageViewModel[]>
+    ) => {
+        setMessageMap(previous => ({
+            ...previous,
+            [spaceKey]: typeof next === "function"
+                ? (next as (value: ChatMessageViewModel[]) => ChatMessageViewModel[])(previous[spaceKey] ?? [])
+                : next
+        }));
+    }, []);
+
+    const setSpaceInsightsResult = useCallback((
+        spaceKey: SpaceKey,
+        next: React.SetStateAction<ChatMessageViewModel | null>
+    ) => {
+        setInsightsResultMap(previous => ({
+            ...previous,
+            [spaceKey]: typeof next === "function"
+                ? (next as (value: ChatMessageViewModel | null) => ChatMessageViewModel | null)(previous[spaceKey] ?? null)
+                : next
+        }));
+    }, []);
+
+    const setSpaceStageStatuses = useCallback((
+        spaceKey: SpaceKey,
+        next: React.SetStateAction<StageStatus[]>
+    ) => {
+        setStageStatusesMap(previous => ({
+            ...previous,
+            [spaceKey]: typeof next === "function"
+                ? (next as (value: StageStatus[]) => StageStatus[])(previous[spaceKey] ?? [])
+                : next
+        }));
+    }, []);
+
     // Apply parsed format rules as an effect (not during render) so that
     // React's concurrent rendering / Strict Mode double-invocation does not
     // corrupt the module-scoped rules state in visualHelpers.
@@ -278,34 +397,16 @@ function App(props: AppProps) {
     }, [formatRules]);
 
     useEffect(() => {
-        clientRef.current = new GenieClient({
-            host: props.settings.host,
-            apiBaseUrl: props.settings.connectionMode === "gateway" ? "" : props.settings.apiBaseUrl,
-            // azure-openai uses apiBaseUrl as the proxy root — no override needed
-            assistantProfile: props.settings.assistantProfile,
-            token: props.settings.token,
-            spaceId: props.settings.spaceId,
-            warehouseId: props.settings.warehouseId,
-            proxyKey: props.settings.proxyKey,
-            userMode: roleMode,
-            connectionMode: props.settings.connectionMode
-        });
+        if (!activeSpaces.some(space => space.key === activeSpaceKey)) {
+            setActiveSpaceKey("space1");
+        }
+    }, [activeSpaces, activeSpaceKey]);
+
+    useEffect(() => {
         return () => {
-            // Cancel any in-flight requests owned by the previous client so
-            // settings changes don't leave orphaned XHRs.
-            clientRef.current?.cancel?.();
+            clientMap.forEach(client => client.cancel?.());
         };
-    }, [
-        props.settings.host,
-        props.settings.apiBaseUrl,
-        props.settings.assistantProfile,
-        props.settings.token,
-        props.settings.spaceId,
-        props.settings.warehouseId,
-        props.settings.proxyKey,
-        props.settings.connectionMode,
-        roleMode
-    ]);
+    }, [clientMap]);
 
     // Prune any filter selections that reference dimensions no longer available.
     // Separated from the home-fetch effect so it doesn't re-fire on every
@@ -326,7 +427,7 @@ function App(props: AppProps) {
             return;
         }
 
-        const client = clientRef.current;
+        const client = activeClient;
         if (!client) {
             return;
         }
@@ -358,7 +459,9 @@ function App(props: AppProps) {
         props.settings.sendContextToGenie,
         roleMode,
         selectedFilters,
-        currentScope
+        currentScope,
+        activeClient,
+        activeSpaceKey
     ]);
 
     useEffect(() => {
@@ -368,13 +471,18 @@ function App(props: AppProps) {
         }
     }, [messages.length]);
 
-    const isConfigured = props.settings.apiBaseUrl.trim().length > 0
-        ? Boolean(props.settings.host.trim() && (props.settings.assistantProfile.trim().length > 0 || props.settings.spaceId.trim().length > 0))
-        : Boolean(props.settings.host.trim() && props.settings.token.trim() && props.settings.spaceId.trim());
+    const activeGenieConfig = activeSpace?.genieConfig;
+    const isConfigured = activeGenieConfig
+        ? props.settings.apiBaseUrl.trim().length > 0
+            ? Boolean(activeGenieConfig.host.trim() && (activeGenieConfig.assistantProfile.trim().length > 0 || activeGenieConfig.spaceId.trim().length > 0))
+            : Boolean(activeGenieConfig.host.trim() && activeGenieConfig.token.trim() && activeGenieConfig.spaceId.trim())
+        : false;
 
     const runAssistant = async (input: string, intent: AssistantIntent) => {
         const trimmed = input.trim();
-        const client = clientRef.current;
+        const client = activeClient;
+        const spaceKey = activeSpaceKey;
+        const conversationId = conversationMap[spaceKey] ?? "";
         if (!trimmed || !client || !isConfigured || busy) {
             return;
         }
@@ -389,7 +497,7 @@ function App(props: AppProps) {
 
         setBusy(true);
         logSession("INFO", `Question: ${trimmed.slice(0, 120)}${trimmed.length > 120 ? "..." : ""}`);
-        setMessages(previous => [...previous, userMessage, {
+        setSpaceMessages(spaceKey, previous => [...previous, userMessage, {
             id: pendingId,
             role: "assistant",
             status: "RUNNING",
@@ -418,14 +526,14 @@ function App(props: AppProps) {
                 : await client.startConversation(request, { intent, contextText: "" });
             const resolvedConversationId = start.conversationId || conversationId;
             if (resolvedConversationId) {
-                setConversationId(resolvedConversationId);
+                setConversationMap(previous => ({ ...previous, [spaceKey]: resolvedConversationId }));
             }
 
             const response = await client.waitForMessageWithProgress(
                 resolvedConversationId,
                 start.messageId,
                 (progress) => {
-                    setMessages(prev => prev.map(m => {
+                    setSpaceMessages(spaceKey, prev => prev.map(m => {
                         if (m.id !== pendingId) return m;
                         const steps = m.statusSteps ?? [];
                         const label = formatGenieStatus(progress);
@@ -437,7 +545,7 @@ function App(props: AppProps) {
                 }
             );
 
-            setMessages(previous => previous.map(message => {
+            setSpaceMessages(spaceKey, previous => previous.map(message => {
                 if (message.id !== pendingId) return message;
                 const enrichedActions = (response.suggestedActions?.length)
                     ? response.suggestedActions
@@ -458,7 +566,7 @@ function App(props: AppProps) {
         } catch (error: any) {
             const errMsg = error?.message ?? "The assistant request failed.";
             logSession("ERROR", errMsg);
-            setMessages(previous => previous.map(message =>
+            setSpaceMessages(spaceKey, previous => previous.map(message =>
                 message.id === pendingId
                     ? {
                         id: pendingId,
@@ -507,7 +615,7 @@ function App(props: AppProps) {
             if (!latestAssistant || !action.viewMode) {
                 return;
             }
-            setMessages(previous => previous.map(message =>
+            setActiveMessages(previous => previous.map(message =>
                 message.id === latestAssistant.id ? { ...message, viewMode: action.viewMode } : message
             ));
             return;
@@ -517,18 +625,19 @@ function App(props: AppProps) {
     };
 
     const handleFeedback = async (message: ChatMessageViewModel, rating: "up" | "down") => {
-        setMessages(previous => previous.map(entry =>
+        const spaceKey = activeSpaceKey;
+        setSpaceMessages(spaceKey, previous => previous.map(entry =>
             entry.id === message.id ? { ...entry, feedback: rating } : entry
         ));
 
-        const client = clientRef.current;
+        const client = activeClient;
         if (!client) {
             return;
         }
 
         try {
             const stored = await client.submitFeedback({
-                conversationId: conversationId || null,
+                conversationId: (conversationMap[spaceKey] ?? "") || null,
                 messageId: message.id || null,
                 rating,
                 question: message.sourceQuestion,
@@ -536,7 +645,7 @@ function App(props: AppProps) {
                 sql: message.sqlQuery,
                 trace: message.trace,
                 scope: currentScope,
-                assistantProfile: message.route?.assistantProfile ?? props.settings.assistantProfile,
+                assistantProfile: message.route?.assistantProfile ?? activeGenieConfig?.assistantProfile ?? props.settings.assistantProfile,
                 routeLabel: message.route?.routeLabel
             });
             logSession("INFO", stored ? "Feedback saved to proxy log." : "Feedback capture is available when the proxy is enabled.");
@@ -553,6 +662,12 @@ function App(props: AppProps) {
         ? dedupeActions(contextActions)
         : dedupeActions([...STATIC_ACTIONS, ...(home.suggestedActions ?? [])]);
 
+    const handleSpaceSwitch = useCallback((key: SpaceKey) => {
+        if (key === activeSpaceKey) return;
+        setActiveSpaceKey(key);
+        logSession("INFO", `Switched Genie Space: ${key}`);
+    }, [activeSpaceKey, logSession]);
+
     // ── AI Insights runner ────────────────────────────────────────────────────
     // Three-stage progressive load for sub-6s first paint:
     //   Stage 1 — HEADLINE + KPI SNAPSHOT   (what happened)
@@ -567,11 +682,12 @@ function App(props: AppProps) {
     // `overridePrompt` (chip or custom prompt) collapses to a single Stage 1
     // call — the chips don't follow the fixed section structure.
     const runInsights = useCallback((overridePrompt?: string) => {
-        const client = clientRef.current;
+        const client = activeClient;
+        const spaceKey = activeSpaceKey;
         if (!client || !isConfigured) return;
 
-        setInsightsBusy(true);
-        setInsightsResult({
+        setInsightsBusyMap(previous => ({ ...previous, [spaceKey]: true }));
+        setSpaceInsightsResult(spaceKey, {
             id: createLocalId("insights"),
             role: "assistant",
             status: "RUNNING",
@@ -591,7 +707,7 @@ function App(props: AppProps) {
         // Initialise per-stage status. Stage 0 starts "running", the rest
         // "pending" so skeleton cards render immediately.
         const initialStatuses: StageStatus[] = prompts.map((_, i) => i === 0 ? "running" : "pending");
-        setStageStatuses(initialStatuses);
+        setSpaceStageStatuses(spaceKey, initialStatuses);
         setPendingStageTitles(titles);
 
         // Local mirror of stage statuses so the error handler can find the
@@ -599,7 +715,7 @@ function App(props: AppProps) {
         const statusesRef: StageStatus[] = [...initialStatuses];
         const updateStatus = (index: number, next: StageStatus) => {
             statusesRef[index] = next;
-            setStageStatuses(prev => {
+            setSpaceStageStatuses(spaceKey, prev => {
                 const copy = [...prev];
                 copy[index] = next;
                 return copy;
@@ -634,9 +750,9 @@ function App(props: AppProps) {
                 start.messageId,
                 (progress) => {
                     const label = formatGenieStatus(progress);
-                    setInsightsResult(prev => {
+                    setSpaceInsightsResult(spaceKey, prev => {
                         if (!prev) return prev;
-                        const elapsed = Math.floor((Date.now() - insightsStartTimeRef.current) / 1000);
+                        const elapsed = Math.floor((Date.now() - (insightsStartTimeRef.current[spaceKey] ?? Date.now())) / 1000);
                         const stageLabel = prompts.length > 1 ? `Stage ${index + 1} — ${elapsed}s: ${label}` : label;
                         const steps = prev.statusSteps ?? [];
                         if (!steps.includes(stageLabel)) {
@@ -648,7 +764,7 @@ function App(props: AppProps) {
             );
             contentParts[index] = (response.content ?? "").trim();
             const assembled = joinParts();
-            setInsightsResult(prev => ({
+            setSpaceInsightsResult(spaceKey, prev => ({
                 ...(prev ?? { id: createLocalId("insights"), role: "assistant" } as ChatMessageViewModel),
                 id: prev?.id || response.id,
                 role: "assistant",
@@ -686,13 +802,13 @@ function App(props: AppProps) {
                         }
                     }
                 }
-                setInsightsGeneratedAt(Date.now());
+                setInsightsGeneratedAtMap(previous => ({ ...previous, [spaceKey]: Date.now() }));
                 logSession("INFO", `AI Insights generated (${prompts.length} stage${prompts.length > 1 ? "s" : ""}, 1-2-2 batch).`);
             } catch (error: any) {
                 // Mark any still-running stage as errored; completed stages
                 // keep their content visible so the user sees partial results.
                 statusesRef.forEach((s, i) => { if (s === "running") updateStatus(i, "error"); });
-                setInsightsResult(prev => prev && prev.content
+                setSpaceInsightsResult(spaceKey, prev => prev && prev.content
                     ? { ...prev, status: "COMPLETED" } // keep partial
                     : {
                         id: prev?.id ?? createLocalId("insights"),
@@ -702,19 +818,19 @@ function App(props: AppProps) {
                     });
                 logSession("ERROR", `AI Insights failed: ${error?.message ?? "Unknown error"}`);
             } finally {
-                setInsightsBusy(false);
+                setInsightsBusyMap(previous => ({ ...previous, [spaceKey]: false }));
             }
         })();
-    }, [isConfigured, props.context, props.settings, selectedFilters, roleMode, canShowSql, canShowTrace]);
+    }, [activeClient, activeSpaceKey, isConfigured, props.context, props.settings, selectedFilters, roleMode, canShowSql, canShowTrace, setSpaceInsightsResult, setSpaceStageStatuses]);
 
     // ── AI Insights auto-fire ─────────────────────────────────────────────────
     useEffect(() => {
-        if (insightsFiredRef.current || !isConfigured || insightsBusy) return;
-        if (!clientRef.current) return;
+        if (insightsFiredRef.current[activeSpaceKey] || !isConfigured || insightsBusy) return;
+        if (!activeClient) return;
 
-        insightsFiredRef.current = true;
+        insightsFiredRef.current[activeSpaceKey] = true;
         runInsights();
-    }, [isConfigured]);
+    }, [activeClient, activeSpaceKey, isConfigured, insightsBusy, runInsights]);
 
     // Apply / Refresh pulse ── watching the format-pane "Apply / Refresh AI Insights"
     // toggle (and the actual connection settings) so the author can re-run insights
@@ -728,12 +844,15 @@ function App(props: AppProps) {
             firstRefreshRun.current = false;
             return;
         }
-        insightsFiredRef.current = false;
-        setInsightsResult(null);
-        setStageStatuses([]);
+        insightsFiredRef.current[activeSpaceKey] = false;
+        setSpaceInsightsResult(activeSpaceKey, null);
+        setSpaceStageStatuses(activeSpaceKey, []);
         setPendingStageTitles([]);
         logSession("INFO", "Apply/Refresh pulse — re-running AI Insights.");
     }, [
+        activeSpaceKey,
+        setSpaceInsightsResult,
+        setSpaceStageStatuses,
         props.settings.refreshInsights,
         props.settings.connectionMode,
         props.settings.host,
@@ -741,6 +860,22 @@ function App(props: AppProps) {
         props.settings.assistantProfile,
         props.settings.token,
         props.settings.spaceId,
+        props.settings.multiSpaceEnabled,
+        props.settings.space2Label,
+        props.settings.space2AssistantProfile,
+        props.settings.space2SpaceId,
+        props.settings.space2Host,
+        props.settings.space2Token,
+        props.settings.space3Label,
+        props.settings.space3AssistantProfile,
+        props.settings.space3SpaceId,
+        props.settings.space3Host,
+        props.settings.space3Token,
+        props.settings.space4Label,
+        props.settings.space4AssistantProfile,
+        props.settings.space4SpaceId,
+        props.settings.space4Host,
+        props.settings.space4Token,
         props.settings.insightsPrompt
     ]);
 
@@ -751,6 +886,34 @@ function App(props: AppProps) {
                     <span className="gn-logo"><svg aria-hidden="true" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M3 3h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-4l-3 3v-3H3a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" fill="#fff"/><path d="M10 5l.9 2.1L13 8l-2.1.9L10 11l-.9-2.1L7 8l2.1-.9L10 5z" fill="currentColor"/></svg></span>
                     <span className="gn-header-title">DwD AI Assistant for PBI</span>
                 </div>
+                {props.settings.multiSpaceEnabled && activeSpaces.length > 1 && (
+                    <div className="gn-space-tabs" role="group" aria-label="Genie Space">
+                        {compact ? (
+                            <select
+                                className="gn-space-select"
+                                value={activeSpaceKey}
+                                onChange={e => handleSpaceSwitch(e.target.value as SpaceKey)}
+                                aria-label="Select Genie Space"
+                            >
+                                {activeSpaces.map(space => (
+                                    <option key={space.key} value={space.key}>{space.label}</option>
+                                ))}
+                            </select>
+                        ) : (
+                            activeSpaces.map(space => (
+                                <button
+                                    key={space.key}
+                                    type="button"
+                                    className={`gn-space-tab${activeSpaceKey === space.key ? " gn-space-tab--active" : ""}`}
+                                    onClick={() => handleSpaceSwitch(space.key)}
+                                    aria-pressed={activeSpaceKey === space.key}
+                                >
+                                    {space.label}
+                                </button>
+                            ))
+                        )}
+                    </div>
+                )}
                 <div className="gn-header-tabs">
                     <button
                         className={`gn-header-tab${activeTab === "insights" ? " gn-header-tab--active" : ""}`}
@@ -927,7 +1090,10 @@ function App(props: AppProps) {
                             <span className="gn-insights-icon">⚠️</span>
                             <h3>Insights Unavailable</h3>
                             <p>{insightsResult.content}</p>
-                            <button className="gn-pill" onClick={() => { insightsFiredRef.current = false; setInsightsResult(null); }}>Retry</button>
+                            <button className="gn-pill" onClick={() => {
+                                insightsFiredRef.current[activeSpaceKey] = false;
+                                setSpaceInsightsResult(activeSpaceKey, null);
+                            }}>Retry</button>
                         </div>
                     ) : (
                         <div className="gn-insights-content">
@@ -943,7 +1109,7 @@ function App(props: AppProps) {
                                                 type="button"
                                                 className="gn-pill gn-pill--compact gn-insights-sql-toggle"
                                                 title="Toggle the SQL query used to generate this snapshot"
-                                                onClick={() => setInsightsResult(prev => prev ? {
+                                                onClick={() => setSpaceInsightsResult(activeSpaceKey, prev => prev ? {
                                                     ...prev,
                                                     viewMode: prev.viewMode === "sql" ? "narrative" : "sql"
                                                 } : prev)}
@@ -1041,7 +1207,7 @@ function App(props: AppProps) {
                                     message={message}
                                     settings={props.settings}
                                     onFeedback={handleFeedback}
-                                    setMessages={setMessages}
+                                    setMessages={setActiveMessages}
                                     submit={(input, intent) => void runAssistant(input, intent)}
                                 />
                             ))

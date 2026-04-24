@@ -15,6 +15,26 @@
 
 ---
 
+### Session 17 — 2026-04-24 — Multi-Genie-Space routing + sandbox build
+
+**Commits:** pending.
+
+- `[NEW]` `genieChatVisual/src/settings.ts` — added `1b · Additional Spaces` format-pane group. Authors can enable multi-space mode and configure Spaces 2–4 with label, proxy profile, Space ID, optional host, and optional token. Single-space mode remains the default.
+- `[NEW]` `genieChatVisual/src/visual.tsx` — added `buildActiveSpaces()` and a visual header space selector. Each active space gets its own `GenieClient`, conversation ID, chat history, AI Insights result, stage status, generated timestamp, and elapsed timer.
+- `[UPDATED]` Data-safety model is still visual-side routing only: no supervisor agent, no cross-space query-result sharing, and only the existing scoped prompt/context text is sent to the selected active Genie client.
+- `[UPDATED]` `genieChatVisual/capabilities.json` — declared the 16 new multi-space format-pane properties.
+- `[UPDATED]` `genieChatVisual/style/visual.less` — added light/dark styles for space tabs and compact selector.
+- `[FIX]` `proxy/tests/server.test.js` — Jest mock now reports `config.json` as present so tests exercise the mocked profile config instead of falling back to environment config.
+- `[OPS]` Validation: visual lint PASS · tsc PASS · vitest 325/325 · package PASS · proxy jest 48/48 · `smoke-full.ps1` 10/10 · `smoke-rls-ols.ps1` 4/4.
+- `[OPS]` Built `.pbiviz` (`genieChatVisual87799D3556EA4890BCBE3FF9F9A095F5.2.0.0.0.pbiviz`, 187.7 KB) and deployed package/resource payloads to both Analysis + HSE PBIP sandboxes.
+
+**Manual PBI Desktop check:**
+1. Open either PBIP sandbox.
+2. Format pane → `1b · Additional Spaces` → enable multi-space and set `Space 2 · Label` plus either proxy profile or Space ID.
+3. Confirm the space selector appears in the header, chats stay isolated per tab, and switching back restores prior history.
+
+---
+
 ### Session 16 — 2026-04-22 — Quick Wins: branding, a11y, future roadmap docs
 
 **Commits:** pending (build + deploy + push at end of session).

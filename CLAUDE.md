@@ -12,7 +12,7 @@ Power BI custom visual that embeds Databricks Genie (natural language → SQL) a
 | `genieChatVisual/src/genie.ts` | Databricks Genie REST client — **XHR only, never fetch** (PBI Desktop sandbox blocks fetch) |
 | `genieChatVisual/src/contextBuilder.ts` | Power BI DataView → Genie context string, PII redaction |
 | `genieChatVisual/src/visualHelpers.ts` | `buildInsightsStagePrompts` (6 stages), formatting helpers |
-| `genieChatVisual/src/settings.ts` | Format-pane settings model (15 settings + SecurityPostureGroup) |
+| `genieChatVisual/src/settings.ts` | Format-pane settings model (connection, security, instructions, insights, theme, KB, multi-space) |
 | `genieChatVisual/capabilities.json` | Data roles, WebAccess allowlist, format-pane objects |
 | `proxy/server.js` | Express proxy — CORS bypass, auth routing, rate limiting, feedback log |
 | `proxy/config.example.json` | Profile template (`proxy/config.json` is gitignored — real creds) |
@@ -71,6 +71,6 @@ Session 16 changes (aria-hidden SVGs, solution blueprint docs) were committed as
 
 ## Test counts (last passing run)
 
-- `vitest`: 326 tests
+- `vitest`: 325 tests
 - `jest` (proxy): 48 tests
 - Smoke: `smoke-full.ps1` 10/10 · `smoke-rls-ols.ps1` 4/4

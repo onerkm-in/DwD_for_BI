@@ -158,7 +158,23 @@
                 "kbEnabled":         { "displayName": "Enable Analytics Intelligence", "type": { "bool": true } },
                 "kbChartRules":      { "displayName": "Chart Selection Rules",    "type": { "bool": true } },
                 "kbStatRules":       { "displayName": "Statistical Standards",    "type": { "bool": true } },
-                "kbReportingRules":  { "displayName": "Reporting Standards",      "type": { "bool": true } }
+                "kbReportingRules":  { "displayName": "Reporting Standards",      "type": { "bool": true } },
+                "multiSpaceEnabled": { "displayName": "Enable Multiple Spaces",   "type": { "bool": true } },
+                "space2Label":            { "displayName": "Space 2: Label",            "type": { "text": true } },
+                "space2AssistantProfile": { "displayName": "Space 2: Proxy Profile",    "type": { "text": true } },
+                "space2SpaceId":          { "displayName": "Space 2: Space ID",         "type": { "text": true } },
+                "space2Host":             { "displayName": "Space 2: Workspace URL",     "type": { "text": true } },
+                "space2Token":            { "displayName": "Space 2: Access Token",      "type": { "text": true } },
+                "space3Label":            { "displayName": "Space 3: Label",            "type": { "text": true } },
+                "space3AssistantProfile": { "displayName": "Space 3: Proxy Profile",    "type": { "text": true } },
+                "space3SpaceId":          { "displayName": "Space 3: Space ID",         "type": { "text": true } },
+                "space3Host":             { "displayName": "Space 3: Workspace URL",     "type": { "text": true } },
+                "space3Token":            { "displayName": "Space 3: Access Token",      "type": { "text": true } },
+                "space4Label":            { "displayName": "Space 4: Label",            "type": { "text": true } },
+                "space4AssistantProfile": { "displayName": "Space 4: Proxy Profile",    "type": { "text": true } },
+                "space4SpaceId":          { "displayName": "Space 4: Space ID",         "type": { "text": true } },
+                "space4Host":             { "displayName": "Space 4: Workspace URL",     "type": { "text": true } },
+                "space4Token":            { "displayName": "Space 4: Access Token",      "type": { "text": true } }
             }
         },
         "general": {

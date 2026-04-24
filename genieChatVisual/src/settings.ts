@@ -58,6 +58,23 @@ export interface GenieVisualSettings {
     kbChartRules: boolean;
     kbStatRules: boolean;
     kbReportingRules: boolean;
+    // Multi-space
+    multiSpaceEnabled: boolean;
+    space2Label: string;
+    space2AssistantProfile: string;
+    space2SpaceId: string;
+    space2Host: string;
+    space2Token: string;
+    space3Label: string;
+    space3AssistantProfile: string;
+    space3SpaceId: string;
+    space3Host: string;
+    space3Token: string;
+    space4Label: string;
+    space4AssistantProfile: string;
+    space4SpaceId: string;
+    space4Host: string;
+    space4Token: string;
 }
 
 // ─── Group 1 · Connection ──────────────────────────────────────────────────────
@@ -421,6 +438,141 @@ class DeveloperGroup extends FormattingSettingsGroup {
     ];
 }
 
+// ─── Group 1b · Additional Spaces ────────────────────────────────────────────
+// Each additional space is activated by filling in its Label field. Spaces
+// share the primary Connection Mode, Proxy URL, and proxy key; only the
+// profile name, Space ID, host, and token can vary per space.
+class MultiSpaceGroup extends FormattingSettingsGroup {
+    name = "multiSpace";
+    displayName = "🔗 1b · Additional Spaces";
+    description = "Connect to up to 3 additional Genie Spaces. Set a Label to activate each space — it appears as a tab in the visual header. All spaces share the same Connection Mode and Proxy URL. Leave Host and Token blank to inherit from the primary connection.";
+
+    multiSpaceEnabled = new formattingSettings.ToggleSwitch({
+        name: "multiSpaceEnabled",
+        displayName: "Enable Multiple Spaces",
+        description: "When ON, a space selector appears in the visual header. Each space maintains completely independent conversation history. Turn OFF to restore single-space mode without losing settings.",
+        value: false
+    });
+
+    // ── Space 2 ──
+    space2Label = new formattingSettings.TextInput({
+        name: "space2Label",
+        displayName: "Space 2 · Label",
+        description: "Short display name shown in the space selector tab (e.g. 'Customer', 'HSE', 'Finance'). Leave blank to disable Space 2.",
+        placeholder: "e.g. Customer",
+        value: ""
+    });
+    space2AssistantProfile = new formattingSettings.TextInput({
+        name: "space2AssistantProfile",
+        displayName: "Space 2 · Proxy Profile",
+        description: "Proxy profile name for Space 2 (matches a key in proxy config.json). Leave blank to use the default profile.",
+        placeholder: "default",
+        value: ""
+    });
+    space2SpaceId = new formattingSettings.TextInput({
+        name: "space2SpaceId",
+        displayName: "Space 2 · Genie Space ID",
+        description: "Genie Space identifier for Direct or Gateway mode. In Proxy mode the profile carries this — leave blank.",
+        placeholder: "01f1••••••••••••••••••••••••••••",
+        value: ""
+    });
+    space2Host = new formattingSettings.TextInput({
+        name: "space2Host",
+        displayName: "Space 2 · Workspace URL  (optional)",
+        description: "Leave blank to use the primary Databricks Workspace URL.",
+        placeholder: "(inherits primary)",
+        value: ""
+    });
+    space2Token = new formattingSettings.TextInput({
+        name: "space2Token",
+        displayName: "Space 2 · Access Token  (optional)",
+        description: "Leave blank to use the primary Access Token. Direct mode only.",
+        placeholder: "(inherits primary)",
+        value: ""
+    });
+
+    // ── Space 3 ──
+    space3Label = new formattingSettings.TextInput({
+        name: "space3Label",
+        displayName: "Space 3 · Label",
+        description: "Short display name shown in the space selector tab. Leave blank to disable Space 3.",
+        placeholder: "e.g. Finance",
+        value: ""
+    });
+    space3AssistantProfile = new formattingSettings.TextInput({
+        name: "space3AssistantProfile",
+        displayName: "Space 3 · Proxy Profile",
+        description: "Proxy profile name for Space 3. Leave blank to use the default profile.",
+        placeholder: "default",
+        value: ""
+    });
+    space3SpaceId = new formattingSettings.TextInput({
+        name: "space3SpaceId",
+        displayName: "Space 3 · Genie Space ID",
+        description: "Genie Space identifier for Direct or Gateway mode. Leave blank in Proxy mode.",
+        placeholder: "01f1••••••••••••••••••••••••••••",
+        value: ""
+    });
+    space3Host = new formattingSettings.TextInput({
+        name: "space3Host",
+        displayName: "Space 3 · Workspace URL  (optional)",
+        description: "Leave blank to inherit from the primary connection.",
+        placeholder: "(inherits primary)",
+        value: ""
+    });
+    space3Token = new formattingSettings.TextInput({
+        name: "space3Token",
+        displayName: "Space 3 · Access Token  (optional)",
+        description: "Leave blank to inherit the primary Access Token. Direct mode only.",
+        placeholder: "(inherits primary)",
+        value: ""
+    });
+
+    // ── Space 4 ──
+    space4Label = new formattingSettings.TextInput({
+        name: "space4Label",
+        displayName: "Space 4 · Label",
+        description: "Short display name shown in the space selector tab. Leave blank to disable Space 4.",
+        placeholder: "e.g. Operations",
+        value: ""
+    });
+    space4AssistantProfile = new formattingSettings.TextInput({
+        name: "space4AssistantProfile",
+        displayName: "Space 4 · Proxy Profile",
+        description: "Proxy profile name for Space 4. Leave blank to use the default profile.",
+        placeholder: "default",
+        value: ""
+    });
+    space4SpaceId = new formattingSettings.TextInput({
+        name: "space4SpaceId",
+        displayName: "Space 4 · Genie Space ID",
+        description: "Genie Space identifier for Direct or Gateway mode. Leave blank in Proxy mode.",
+        placeholder: "01f1••••••••••••••••••••••••••••",
+        value: ""
+    });
+    space4Host = new formattingSettings.TextInput({
+        name: "space4Host",
+        displayName: "Space 4 · Workspace URL  (optional)",
+        description: "Leave blank to inherit from the primary connection.",
+        placeholder: "(inherits primary)",
+        value: ""
+    });
+    space4Token = new formattingSettings.TextInput({
+        name: "space4Token",
+        displayName: "Space 4 · Access Token  (optional)",
+        description: "Leave blank to inherit the primary Access Token. Direct mode only.",
+        placeholder: "(inherits primary)",
+        value: ""
+    });
+
+    slices = [
+        this.multiSpaceEnabled,
+        this.space2Label, this.space2AssistantProfile, this.space2SpaceId, this.space2Host, this.space2Token,
+        this.space3Label, this.space3AssistantProfile, this.space3SpaceId, this.space3Host, this.space3Token,
+        this.space4Label, this.space4AssistantProfile, this.space4SpaceId, this.space4Host, this.space4Token
+    ];
+}
+
 // ─── Composite card ───────────────────────────────────────────────────────────
 // The card name "genieSettings" must stay stable — changing it would break
 // existing .pbix / .pbip files whose format-pane values are keyed to it.
@@ -432,6 +584,7 @@ class GenieSettingsCard extends FormattingSettingsCompositeCard {
     visible = true;
 
     connection      = new ConnectionGroup({} as any);
+    multiSpace      = new MultiSpaceGroup({} as any);
     securityPosture = new SecurityGroup({} as any);
     instructions    = new InstructionsGroup({} as any);
     aiInsights      = new InsightsGroup({} as any);
@@ -441,6 +594,7 @@ class GenieSettingsCard extends FormattingSettingsCompositeCard {
 
     groups = [
         this.connection,
+        this.multiSpace,
         this.securityPosture,
         this.instructions,
         this.aiInsights,
@@ -492,6 +646,23 @@ export function toGenieVisualSettings(model: VisualFormattingSettingsModel): Gen
         kbEnabled:             g.knowledgeBase.kbEnabled.value,
         kbChartRules:          g.knowledgeBase.kbChartRules.value,
         kbStatRules:           g.knowledgeBase.kbStatRules.value,
-        kbReportingRules:      g.knowledgeBase.kbReportingRules.value
+        kbReportingRules:      g.knowledgeBase.kbReportingRules.value,
+        // Multi-space
+        multiSpaceEnabled:     g.multiSpace.multiSpaceEnabled.value,
+        space2Label:           g.multiSpace.space2Label.value,
+        space2AssistantProfile:g.multiSpace.space2AssistantProfile.value,
+        space2SpaceId:         g.multiSpace.space2SpaceId.value,
+        space2Host:            g.multiSpace.space2Host.value,
+        space2Token:           g.multiSpace.space2Token.value,
+        space3Label:           g.multiSpace.space3Label.value,
+        space3AssistantProfile:g.multiSpace.space3AssistantProfile.value,
+        space3SpaceId:         g.multiSpace.space3SpaceId.value,
+        space3Host:            g.multiSpace.space3Host.value,
+        space3Token:           g.multiSpace.space3Token.value,
+        space4Label:           g.multiSpace.space4Label.value,
+        space4AssistantProfile:g.multiSpace.space4AssistantProfile.value,
+        space4SpaceId:         g.multiSpace.space4SpaceId.value,
+        space4Host:            g.multiSpace.space4Host.value,
+        space4Token:           g.multiSpace.space4Token.value
     };
 }

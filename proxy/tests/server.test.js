@@ -34,6 +34,9 @@ jest.mock('fs', () => {
     const actual = jest.requireActual('fs');
     return {
         ...actual,
+        existsSync: jest.fn((filePath) =>
+            String(filePath).endsWith('config.json') ? true : actual.existsSync(filePath)
+        ),
         readFileSync: jest.fn().mockReturnValue(JSON.stringify(MOCK_CONFIG_BASE)),
         appendFileSync: jest.fn(),
     };

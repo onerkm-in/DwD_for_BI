@@ -1,6 +1,6 @@
 {
-		"version": "1.0.0.0",
-		"author": {"name":"Databricks Explorer","email":"admin@databricks.local"},
+		"version": "2.0.0.0",
+		"author": {"name":"DwD AI Assistant for PBI","email":"onerkm@gmail.com"},
 		"resources": [
 			{
 				"resourceId": "rId0",
@@ -8,7 +8,7 @@
 				"file": "resources/genieChatVisual87799D3556EA4890BCBE3FF9F9A095F5.pbiviz.json"
 			}
 		],
-		"visual": {"name":"genieChatVisual","displayName":"Genie for Power BI","guid":"genieChatVisual87799D3556EA4890BCBE3FF9F9A095F5","visualClassName":"Visual","version":"1.0.0.0","description":"Enterprise AI/BI assistant powered by Databricks Genie, embedded directly inside Power BI reports.","supportUrl":"https://docs.databricks.com/api/workspace/genie","gitHubUrl":""},
+		"visual": {"name":"dwdForBI","displayName":"DwD AI Assistant for PBI","guid":"genieChatVisual87799D3556EA4890BCBE3FF9F9A095F5","visualClassName":"Visual","version":"2.0.0.0","description":"Plug-and-play universal AI chat custom visual for Power BI — connects to Databricks Genie, Azure OpenAI, AWS Bedrock, and Microsoft Fabric MCP.","supportUrl":"https://github.com/onerkm-in/DwD_for_BI","gitHubUrl":"https://github.com/onerkm-in/DwD_for_BI"},
 		"metadata": {
 			"pbivizjson": {
 				"resourceId": "rId0"
