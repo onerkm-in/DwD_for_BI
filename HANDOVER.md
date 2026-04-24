@@ -98,8 +98,8 @@
 
 - **Git remote:** `https://github.com/onerkm-in/databricks-api-explorer`
 - **Branch:** `main`
-- **HEAD (2026-04-22):** `65b7358` — build(visual): repackage under Node 20 + deploy to both PBIP sandboxes
-- **Working tree:** clean (HANDOVER.md updated post-commit; local `docs/reviews/*.md` tolerated — folder gitignored by design)
+- **HEAD (2026-04-24):** `c0d9cd3` — chore: rename project to DwD AI Assistant for PBI
+- **Working tree:** clean after this session's housekeeping commit (gitignore + package-lock + CLAUDE.md)
 - **Packaged visual:** `genieChatVisual/dist/genieChatVisual87799D3556EA4890BCBE3FF9F9A095F5.1.0.0.0.pbiviz` (React 19 + TypeScript 5.5 + pbiviz v7, LESS imported in `.tsx`)
 - **Deployed copy (per PBIP):** `SampleSuperStoreAnalysis.Report/CustomVisuals/genieChatVisual87799D3556EA4890BCBE3FF9F9A095F5/resources/*.pbiviz.json` and HSE equivalent under `SampleSuperStoreHSE.Report/...`
 - **Proxy:** `proxy/server.js` on `http://127.0.0.1:8787` (dual-stack: also binds `::1`)
@@ -115,16 +115,16 @@
 ### Canonical Run Sequence (every change must pass these before commit)
 
 ```powershell
-cd D:\Working_Folder\Projects\Databricks_Explore\genieChatVisual
+cd D:\Working_Folder\Projects\DwD_AI_Assistant_for_PBI\genieChatVisual
 npm run lint
 npx tsc --noEmit
 npm test
 npm run package      # emits dist/*.pbiviz
 
-cd D:\Working_Folder\Projects\Databricks_Explore\proxy
+cd D:\Working_Folder\Projects\DwD_AI_Assistant_for_PBI\proxy
 npm test
 
-cd D:\Working_Folder\Projects\Databricks_Explore
+cd D:\Working_Folder\Projects\DwD_AI_Assistant_for_PBI
 pwsh -NoProfile -File .\scripts\smoke-full.ps1
 pwsh -NoProfile -File .\scripts\smoke-rls-ols.ps1
 ```

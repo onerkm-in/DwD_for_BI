@@ -74,6 +74,7 @@ proxy/feedback.log
 .pbi-cache/
 **/.pbi/
 .databricks-app-build/
+.databricks/
 # Build stats / bundle analyzer output
 **/webpack.statistics*.html
 # Generated bundled visual (kept out of source; rebuild via `pbiviz package`)
