@@ -18,7 +18,7 @@ export type AssistantIntent =
     | "summary";
 export type OutputMode = "narrative" | "chart" | "table" | "sql" | "trace";
 
-export type ConnectionMode = "auto" | "proxy" | "direct" | "gateway" | "azure-openai";
+export type ConnectionMode = "auto" | "proxy" | "direct" | "gateway" | "azure-openai" | "bedrock";
 
 export interface GenieConfig {
     host: string;
@@ -162,6 +162,7 @@ export class GenieClient {
         if (this.connectionMode === "direct") return false;
         if (this.connectionMode === "gateway") return false;
         if (this.connectionMode === "azure-openai") return false;
+        if (this.connectionMode === "bedrock") return false;
         // Auto: proxy whenever the user has supplied an API Base URL.
         return this.apiBaseUrl.length > 0;
     }
@@ -172,6 +173,10 @@ export class GenieClient {
 
     private isAzureOpenAiMode(): boolean {
         return this.connectionMode === "azure-openai";
+    }
+
+    private isBedrockMode(): boolean {
+        return this.connectionMode === "bedrock";
     }
 
     private genieBaseUrl(): string {
@@ -189,6 +194,10 @@ export class GenieClient {
 
     private azureOpenAiBaseUrl(): string {
         return `${this.apiBaseUrl}/openai`;
+    }
+
+    private bedrockBaseUrl(): string {
+        return `${this.apiBaseUrl}/bedrock`;
     }
 
     private request(method: "GET" | "POST", url: string, body?: object): Promise<any> {
@@ -215,8 +224,8 @@ export class GenieClient {
                 // Deliberately NOT forwarding the user's PAT to the proxy — that
                 // would give the proxy a token it doesn't need and leak the
                 // token via CORS/logs in non-local deployments.
-            } else if (this.isAzureOpenAiMode()) {
-                // Azure OpenAI proxy: send API key as bearer; proxy routes to Azure OpenAI.
+            } else if (this.isAzureOpenAiMode() || this.isBedrockMode()) {
+                // Azure OpenAI / Bedrock proxy: optional bearer + proxy shared key.
                 if (this.token.trim()) {
                     xhr.setRequestHeader("Authorization", `Bearer ${this.token}`);
                 }
@@ -279,6 +288,14 @@ export class GenieClient {
                 };
             }
 
+            if (this.isBedrockMode()) {
+                const data = await this.request("GET", `${this.bedrockBaseUrl()}/health`);
+                return {
+                    ok: true,
+                    detail: `Connected to AWS Bedrock proxy. Model: ${data.model ?? "configured in proxy"}.`
+                };
+            }
+
             if (this.isGatewayMode()) {
                 await this.mcpCall("tools/list", {});
                 return {
@@ -330,6 +347,14 @@ export class GenieClient {
             return this.parseConversationResult(data);
         }
 
+        if (this.isBedrockMode()) {
+            const data = await this.request("POST", `${this.bedrockBaseUrl()}/conversations/start`, {
+                content: [options?.contextText, content].filter(Boolean).join("\n\n"),
+                userMode: this.userMode
+            });
+            return this.parseConversationResult(data);
+        }
+
         if (this.isGatewayMode()) {
             const data = await this.mcpToolCall(`query_space_${this.spaceId}`, {
                 query: [options?.contextText, content].filter(Boolean).join("\n\n")
@@ -361,6 +386,18 @@ export class GenieClient {
             const data = await this.request(
                 "POST",
                 `${this.azureOpenAiBaseUrl()}/conversations/${conversationId}/messages`,
+                {
+                    content: [options?.contextText, content].filter(Boolean).join("\n\n"),
+                    userMode: this.userMode
+                }
+            );
+            return this.parseConversationResult({ ...data, conversation_id: conversationId });
+        }
+
+        if (this.isBedrockMode()) {
+            const data = await this.request(
+                "POST",
+                `${this.bedrockBaseUrl()}/conversations/${conversationId}/messages`,
                 {
                     content: [options?.contextText, content].filter(Boolean).join("\n\n"),
                     userMode: this.userMode
@@ -447,9 +484,9 @@ export class GenieClient {
         messageId: string,
         onProgress?: (status: string, raw: any) => void
     ): Promise<GenieMessage> {
-        // Azure OpenAI responses are synchronous — the answer is already in the
-        // start/send response; messageId carries the full payload as JSON.
-        if (this.isAzureOpenAiMode()) {
+        // Azure OpenAI and Bedrock responses are synchronous — the answer is
+        // already in the start/send response; messageId carries the full payload.
+        if (this.isAzureOpenAiMode() || this.isBedrockMode()) {
             try {
                 const data = JSON.parse(messageId);
                 onProgress?.("COMPLETED", data);

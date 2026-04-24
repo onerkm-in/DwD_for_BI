@@ -11,8 +11,9 @@ import FormattingSettingsGroup = formattingSettings.Group;
  *  - "direct":      Browser calls Databricks Genie REST directly.
  *  - "gateway":     Browser calls Databricks managed MCP gateway.
  *  - "azure-openai": Route through proxy to Azure OpenAI chat completions.
+ *  - "bedrock":      Route through proxy to AWS Bedrock (Knowledge Bases / RetrieveAndGenerate).
  */
-export type ConnectionMode = "auto" | "proxy" | "direct" | "gateway" | "azure-openai";
+export type ConnectionMode = "auto" | "proxy" | "direct" | "gateway" | "azure-openai" | "bedrock";
 
 /**
  * Authentication mode used when talking to Databricks. Declared by the report
@@ -70,7 +71,8 @@ class ConnectionGroup extends FormattingSettingsGroup {
             { value: "proxy",        displayName: "Proxy (Databricks Genie)" },
             { value: "direct",       displayName: "Direct (Genie REST)" },
             { value: "gateway",      displayName: "Gateway (Databricks MCP)" },
-            { value: "azure-openai", displayName: "Azure OpenAI (via proxy)" }
+            { value: "azure-openai", displayName: "Azure OpenAI (via proxy)" },
+            { value: "bedrock",      displayName: "AWS Bedrock (via proxy)" }
         ],
         value: { value: "auto", displayName: "Auto (recommended)" }
     });

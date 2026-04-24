@@ -176,6 +176,8 @@
                 "https://*.openai.azure.com",
                 "https://*.cognitiveservices.azure.com",
                 "https://*.databricksapps.com",
+                "https://bedrock-runtime.*.amazonaws.com",
+                "https://bedrock-agent-runtime.*.amazonaws.com",
                 "https://localhost",
                 "http://localhost",
                 "http://localhost:8787",

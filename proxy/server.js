@@ -775,6 +775,141 @@ app.post('/openai/conversations/:conversationId/messages', async (req, res) => {
     }
 });
 
+// ── AWS Bedrock routes ────────────────────────────────────────────────────────
+// Routes requests to AWS Bedrock Knowledge Bases via RetrieveAndGenerate API.
+// Conversation history is maintained in-memory so follow-up questions work.
+//
+// Profile fields used (add to config.json profiles):
+//   bedrockRegion         — AWS region, e.g. us-east-1
+//   bedrockKnowledgeBaseId — Knowledge Base ID from AWS console
+//   bedrockModelArn       — Model ARN, e.g. anthropic.claude-3-5-sonnet-20241022-v2:0
+//   bedrockAccessKeyId    — AWS access key ID
+//   bedrockSecretAccessKey — AWS secret access key
+//
+// For production, prefer IAM role via Lambda/API Gateway rather than static keys.
+
+const bedrockSessionMap = new Map(); // conversationId → sessionId (Bedrock session)
+
+function resolveBedrockProfile(body, headers) {
+    const profileName = headers['x-assistant-profile'] || body?.assistantProfile || 'default';
+    const c = cfg();
+    const profile = c.profiles?.[profileName] || c.profiles?.['default'];
+    if (!profile?.bedrockKnowledgeBaseId) return null;
+    return { profile, name: profileName };
+}
+
+async function bedrockRetrieveAndGenerate(profile, input, sessionId) {
+    const region = profile.bedrockRegion || 'us-east-1';
+    const url = `https://bedrock-agent-runtime.${region}.amazonaws.com/retrieveAndGenerate`;
+
+    const body = {
+        input: { text: input },
+        retrieveAndGenerateConfiguration: {
+            type: 'KNOWLEDGE_BASE',
+            knowledgeBaseConfiguration: {
+                knowledgeBaseId: profile.bedrockKnowledgeBaseId,
+                modelArn: profile.bedrockModelArn || `anthropic.claude-3-5-sonnet-20241022-v2:0`
+            }
+        }
+    };
+    if (sessionId) body.sessionId = sessionId;
+
+    // AWS Signature V4 signing
+    const now = new Date();
+    const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, '').slice(0, 15) + 'Z';
+    const dateStamp = amzDate.slice(0, 8);
+    const bodyStr = JSON.stringify(body);
+    const crypto = require('crypto');
+
+    function hmac(key, data) {
+        return crypto.createHmac('sha256', key).update(data).digest();
+    }
+    function sign(key, msg) { return hmac(key, msg); }
+    function getSignatureKey(secret, date, region, service) {
+        return sign(sign(sign(sign('AWS4' + secret, date), region), service), 'aws4_request');
+    }
+
+    const payloadHash = crypto.createHash('sha256').update(bodyStr).digest('hex');
+    const canonicalHeaders = `content-type:application/json\nhost:bedrock-agent-runtime.${region}.amazonaws.com\nx-amz-content-sha256:${payloadHash}\nx-amz-date:${amzDate}\n`;
+    const signedHeaders = 'content-type;host;x-amz-content-sha256;x-amz-date';
+    const canonicalRequest = `POST\n/retrieveAndGenerate\n\n${canonicalHeaders}\n${signedHeaders}\n${payloadHash}`;
+    const credScope = `${dateStamp}/${region}/bedrock/aws4_request`;
+    const strToSign = `AWS4-HMAC-SHA256\n${amzDate}\n${credScope}\n${crypto.createHash('sha256').update(canonicalRequest).digest('hex')}`;
+    const signingKey = getSignatureKey(profile.bedrockSecretAccessKey, dateStamp, region, 'bedrock');
+    const signature = hmac(signingKey, strToSign).toString('hex');
+    const authHeader = `AWS4-HMAC-SHA256 Credential=${profile.bedrockAccessKeyId}/${credScope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
+
+    const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'X-Amz-Date': amzDate,
+            'X-Amz-Content-Sha256': payloadHash,
+            'Authorization': authHeader
+        },
+        body: bodyStr
+    });
+
+    if (!response.ok) {
+        const text = await response.text();
+        throw new Error(`AWS Bedrock returned ${response.status}: ${text.substring(0, 300)}`);
+    }
+    return response.json();
+}
+
+app.get('/bedrock/health', (req, res) => {
+    const resolved = resolveBedrockProfile({}, req.headers);
+    if (!resolved) {
+        return res.status(503).json({ ok: false, error: 'No AWS Bedrock profile configured. Add bedrockKnowledgeBaseId, bedrockRegion, bedrockModelArn, bedrockAccessKeyId, and bedrockSecretAccessKey to the proxy profile.' });
+    }
+    res.json({ ok: true, model: resolved.profile.bedrockModelArn || 'anthropic.claude-3-5-sonnet-20241022-v2:0', knowledgeBaseId: resolved.profile.bedrockKnowledgeBaseId });
+});
+
+app.post('/bedrock/conversations/start', async (req, res) => {
+    const resolved = resolveBedrockProfile(req.body, req.headers);
+    if (!resolved) return res.status(400).json({ error: 'No AWS Bedrock profile configured.' });
+
+    const { content } = req.body;
+    const convId = `bedrock-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+    try {
+        const data = await bedrockRetrieveAndGenerate(resolved.profile, content, null);
+        const answer = data.output?.text ?? '';
+        const sessionId = data.sessionId;
+        if (sessionId) bedrockSessionMap.set(convId, sessionId);
+
+        const msgId = JSON.stringify({ id: convId, status: 'COMPLETED', content: answer, citations: data.citations ?? [] });
+        console.log(`[bedrock/start] profile=${resolved.name} conv=${convId} session=${sessionId}`);
+        res.json({ conversation_id: convId, message_id: msgId, status: 'COMPLETED', content: answer });
+    } catch (err) {
+        console.error('[bedrock/start]', err.message);
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.post('/bedrock/conversations/:conversationId/messages', async (req, res) => {
+    const { conversationId } = req.params;
+    const resolved = resolveBedrockProfile(req.body, req.headers);
+    if (!resolved) return res.status(400).json({ error: 'No AWS Bedrock profile configured.' });
+
+    const { content } = req.body;
+    const sessionId = bedrockSessionMap.get(conversationId) || null;
+
+    try {
+        const data = await bedrockRetrieveAndGenerate(resolved.profile, content, sessionId);
+        const answer = data.output?.text ?? '';
+        const newSessionId = data.sessionId;
+        if (newSessionId) bedrockSessionMap.set(conversationId, newSessionId);
+
+        const msgId = JSON.stringify({ id: `${conversationId}-${Date.now()}`, status: 'COMPLETED', content: answer, citations: data.citations ?? [] });
+        console.log(`[bedrock/send] profile=${resolved.name} conv=${conversationId}`);
+        res.json({ conversation_id: conversationId, message_id: msgId, status: 'COMPLETED', content: answer });
+    } catch (err) {
+        console.error('[bedrock/send]', err.message);
+        res.status(500).json({ error: err.message });
+    }
+});
+
 // ── Start ─────────────────────────────────────────────────────────────────────
 if (require.main === module) {
     const config = cfg();

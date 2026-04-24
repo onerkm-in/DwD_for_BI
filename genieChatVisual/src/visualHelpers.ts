@@ -235,6 +235,10 @@ export function getConfigIssues(settings: GenieVisualSettings): string[] {
         if (!settings.apiBaseUrl.trim()) {
             issues.push("Azure OpenAI mode requires an API Base URL pointing to the DwD proxy (e.g. http://localhost:8787).");
         }
+    } else if (mode === "bedrock") {
+        if (!settings.apiBaseUrl.trim()) {
+            issues.push("AWS Bedrock mode requires an API Base URL pointing to the DwD proxy (e.g. http://localhost:8787).");
+        }
     } else {
         // Auto \u2014 infer from whether apiBaseUrl is set.
         if (settings.apiBaseUrl.trim() && !settings.host.trim()) {
@@ -281,6 +285,12 @@ export function getConfigWarnings(settings: GenieVisualSettings): string[] {
         );
     }
 
+    if (mode === "bedrock" && settings.token.trim()) {
+        warnings.push(
+            "AWS Bedrock mode stores the API key inside the .pbix file. Use the proxy's server-side config for shared or published reports."
+        );
+    }
+
     // Warehouse ID only applies to direct mode; flag an obviously-misplaced value.
     if (mode === "proxy" && settings.warehouseId.trim()) {
         warnings.push(
@@ -321,12 +331,13 @@ export interface ConnectionStatus {
     details: string[];
 }
 
-function resolveEffectiveMode(settings: GenieVisualSettings): "proxy" | "direct" | "gateway" | "azure-openai" {
+function resolveEffectiveMode(settings: GenieVisualSettings): "proxy" | "direct" | "gateway" | "azure-openai" | "bedrock" {
     const mode = settings.connectionMode ?? "auto";
     if (mode === "proxy") return "proxy";
     if (mode === "direct") return "direct";
     if (mode === "gateway") return "gateway";
     if (mode === "azure-openai") return "azure-openai";
+    if (mode === "bedrock") return "bedrock";
     return settings.apiBaseUrl.trim() ? "proxy" : "direct";
 }
 
@@ -345,6 +356,7 @@ export function computeConnectionStatus(
     const modeLabel = effectiveMode === "proxy" ? "Managed"
         : effectiveMode === "gateway" ? "Gateway"
         : effectiveMode === "azure-openai" ? "Azure OpenAI"
+        : effectiveMode === "bedrock" ? "AWS Bedrock"
         : "Direct";
 
     if (configIssues.length > 0) {
