@@ -1,0 +1,20 @@
+bundle:
+  name: databricks-explore
+
+targets:
+  dev:
+    default: true
+    workspace:
+      host: https://dbc-f88d29ce-4aa2.cloud.databricks.com
+
+resources:
+  apps:
+    test_superuser_genie_powerbi:
+      name: test-superuser-genie-powerbi
+      description: test_SuperUser Genie for Power BI proxy hosted on Databricks Apps
+      git_repository:
+        url: https://github.com/onerkm-in/databricks-api-explorer.git
+        provider: gitHub
+      git_source:
+        branch: main
+        source_code_path: proxy

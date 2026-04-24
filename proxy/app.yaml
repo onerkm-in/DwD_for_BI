@@ -1,0 +1,12 @@
+command: ["npm", "run", "start"]
+env:
+  - name: APP_PREFIX
+    value: "test_SuperUser"
+  - name: ASSISTANT_PROFILE
+    value: "default"
+  - name: GENIE_SPACE_ID
+    value: "01f13d2bcd0a1be2a333d78bca0911b6"
+  - name: WAREHOUSE_ID
+    value: "6510da50329f1e85"
+  - name: FEEDBACK_LOG
+    value: "feedback.log"
