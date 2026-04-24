@@ -1,5 +1,5 @@
 bundle:
-  name: databricks-explore
+  name: dwd-for-bi
 
 targets:
   dev:
@@ -9,12 +9,7 @@ targets:
 
 resources:
   apps:
-    test_superuser_genie_powerbi:
-      name: test-superuser-genie-powerbi
-      description: test_SuperUser Genie for Power BI proxy hosted on Databricks Apps
-      git_repository:
-        url: https://github.com/onerkm-in/databricks-api-explorer.git
-        provider: gitHub
-      git_source:
-        branch: main
-        source_code_path: proxy
+    dwd_for_bi_proxy:
+      name: dwd-for-bi-proxy
+      description: Dialogue with Data for BI — universal AI proxy hosted on Databricks Apps
+      source_code_path: proxy
