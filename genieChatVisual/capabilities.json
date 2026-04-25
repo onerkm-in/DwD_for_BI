@@ -156,8 +156,13 @@
                     "description": "Optional display label for the supervisor shown in the visual header.",
                     "type": { "text": true }
                 },
+                "useReportTheme": {
+                    "displayName": "Use Report Theme",
+                    "description": "When ON, the visual inherits the Power BI report theme colours. When OFF, the DwD built-in theme is used.",
+                    "type": { "bool": true }
+                },
                 "themeName": {
-                    "displayName": "Theme",
+                    "displayName": "DwD Theme",
                     "description": "Built-in visual theme. Select Custom to apply brand colour overrides.",
                     "type": { "enumeration": [
                         { "value": "default",        "displayName": "Default" },

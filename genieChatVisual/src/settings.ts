@@ -52,6 +52,7 @@ export interface GenieVisualSettings {
     ucColumnMasksEnforced: boolean;
     authMode: AuthMode;
     // Theme
+    useReportTheme: boolean;
     themeName: string;
     brandAccentColor: string;
     brandTextColor: string;
@@ -349,9 +350,16 @@ class AppearanceGroup extends FormattingSettingsGroup {
     displayName = "🎨 5 · Appearance & Theme";
     description = "Choose a visual theme that matches your organisation's brand. Use Custom Brand Overrides to apply specific colours or fonts without changing everything else.";
 
+    useReportTheme = new formattingSettings.ToggleSwitch({
+        name: "useReportTheme",
+        displayName: "Use Report Theme",
+        description: "When ON, the visual inherits the Power BI report theme colours (background, text, accent) so it blends in with the rest of the report. When OFF, the DwD built-in theme below is used. Default: OFF.",
+        value: false
+    });
+
     themeName = new formattingSettings.ItemDropdown({
         name: "themeName",
-        displayName: "Theme",
+        displayName: "DwD Theme",
         description: "Built-in themes tuned for different use cases. Default: clean light. Corporate Blue: Microsoft/enterprise palette. Forest: sustainability/ESG green. Slate Dark: dark mode for ops centres. High Contrast: WCAG AAA accessible. Custom: start from Default and apply your brand overrides below.",
         items: [
             { value: "default",        displayName: "Default  —  clean light" },
@@ -404,6 +412,7 @@ class AppearanceGroup extends FormattingSettingsGroup {
     });
 
     slices = [
+        this.useReportTheme,
         this.themeName,
         this.darkMode,
         this.brandAccentColor,
@@ -708,6 +717,7 @@ export function toGenieVisualSettings(model: VisualFormattingSettingsModel): Gen
         ucColumnMasksEnforced: g.securityPosture.ucColumnMasksEnforced.value,
         authMode:              authValue,
         // Theme
+        useReportTheme:        g.appearance.useReportTheme.value,
         themeName:             String(g.appearance.themeName.value?.value ?? "default"),
         brandAccentColor:      g.appearance.brandAccentColor.value,
         brandTextColor:        g.appearance.brandTextColor.value,

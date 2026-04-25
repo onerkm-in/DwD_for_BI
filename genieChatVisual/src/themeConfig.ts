@@ -232,6 +232,61 @@ export function buildThemeStyle(tokens: ThemeTokens): React.CSSProperties {
     } as React.CSSProperties;
 }
 
+// ─── Report theme bridge ──────────────────────────────────────────────────────
+
+/**
+ * Maps Power BI host.colorPalette values to our ThemeTokens.
+ * Called only when the author enables "Use Report Theme" in the format pane.
+ * Falls back to the "default" DwD theme for any palette entry that is missing.
+ */
+export function buildThemeFromHost(palette: {
+    background?: { value: string };
+    foreground?: { value: string };
+    foreground2?: { value: string };
+    backgroundLight?: { value: string };
+    backgroundLight2?: { value: string };
+    foregroundNeutralSecondary?: { value: string };
+    selection?: Array<{ value: string }>;
+    tableAccent?: { value: string };
+}): ThemeTokens {
+    const fallback = BUILT_IN_THEMES["default"];
+    const bg       = palette.background?.value       || fallback.bg;
+    const text     = palette.foreground?.value       || fallback.text;
+    const textMuted= palette.foreground2?.value      || fallback.textMuted;
+    const surface  = palette.backgroundLight?.value  || bg;
+    const surfaceRaised = palette.backgroundLight2?.value || surface;
+    const border   = palette.foregroundNeutralSecondary?.value || fallback.border;
+    const accent   = palette.tableAccent?.value
+                  || palette.selection?.[0]?.value
+                  || fallback.accent;
+
+    // Derive subtle/border accent variants from the accent colour
+    const accentHex = accent.replace("#", "");
+    const accentR   = parseInt(accentHex.slice(0, 2) || "0f", 16);
+    const accentG   = parseInt(accentHex.slice(2, 4) || "6c", 16);
+    const accentB   = parseInt(accentHex.slice(4, 6) || "bd", 16);
+
+    return {
+        bg,
+        surface,
+        surfaceRaised,
+        border,
+        borderSubtle: fallback.borderSubtle,
+        text,
+        textMuted,
+        accent,
+        accentSubtle:  `rgba(${accentR},${accentG},${accentB},0.10)`,
+        accentBorder:  `rgba(${accentR},${accentG},${accentB},0.35)`,
+        userBubble:    accent,
+        success:       fallback.success,
+        warning:       fallback.warning,
+        error:         fallback.error,
+        fontFamily:    fallback.fontFamily,
+        radius:        fallback.radius,
+        radiusSm:      fallback.radiusSm,
+    };
+}
+
 // ─── Dark-mode detection helper ───────────────────────────────────────────────
 
 /**

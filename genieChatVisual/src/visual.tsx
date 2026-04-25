@@ -93,7 +93,7 @@ import {
     titleCase,
     validateAssignedFields,
 } from "./visualHelpers";
-import { buildThemeStyle, mergeTheme, ThemeName } from "./themeConfig";
+import { buildThemeFromHost, buildThemeStyle, mergeTheme, ThemeName } from "./themeConfig";
 
 import IViewport = powerbi.IViewport;
 import IVisual = powerbi.extensibility.visual.IVisual;
@@ -179,6 +179,7 @@ interface AppProps {
     viewport: IViewport;
     configIssues: string[];
     configWarnings: string[];
+    hostPalette: Record<string, any> | null;
 }
 
 export class Visual implements IVisual {
@@ -226,13 +227,18 @@ export class Visual implements IVisual {
             ...getConfigWarnings(settings),
             ...validateAssignedFields(context, settings.genieFields)
         ];
+        // Capture host colour palette for "Use Report Theme" mode.
+        // colorPalette may be undefined in older SDK versions — guard safely.
+        const palette = (this.host as any).colorPalette ?? null;
+
         const props: AppProps = {
             settings,
             context,
             host: this.host,
             viewport: options.viewport,
             configIssues,
-            configWarnings
+            configWarnings,
+            hostPalette: palette
         };
 
         this.root.render(<App {...props} />);
@@ -268,6 +274,9 @@ function App(props: AppProps) {
     ]);
 
     const themeStyle = useMemo(() => {
+        if (props.settings.useReportTheme && props.hostPalette) {
+            return buildThemeStyle(buildThemeFromHost(props.hostPalette));
+        }
         const tokens = mergeTheme(props.settings.themeName as ThemeName, {
             accent: props.settings.brandAccentColor,
             text: props.settings.brandTextColor,
@@ -276,6 +285,8 @@ function App(props: AppProps) {
         });
         return buildThemeStyle(tokens);
     }, [
+        props.settings.useReportTheme,
+        props.hostPalette,
         props.settings.themeName,
         props.settings.brandAccentColor,
         props.settings.brandTextColor,
