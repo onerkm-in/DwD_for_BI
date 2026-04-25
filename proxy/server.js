@@ -1379,6 +1379,170 @@ async function runLocalSupervisor(supervisorProfile, content) {
     return { answer, results };
 }
 
+// ── Confidence evaluation ─────────────────────────────────────────────────────
+// POST /confidence
+// Body: { attachments[], profileName, conversationId, messageId, question }
+// Phase 1 (sync, 0 tokens): structural signals from SQL + result shape.
+// Phase 2 (async, ~200 tokens): business-language reasons via short Genie
+//   follow-up on the same conversation. Streamed back as two JSON lines so the
+//   visual can update the chip immediately and enrich the tooltip later.
+//
+// Never blocks the answer — the visual fires this after the answer renders.
+
+function structuralConfidence(attachments, profileName) {
+    const schema   = SPACE_SCHEMAS[profileName] || {};
+    const signals  = [];
+    let   score    = 100;
+
+    if (!attachments || attachments.length === 0) {
+        return { score: 40, level: 'low', signals: ['No result attachments returned from the data source.'] };
+    }
+
+    for (const att of attachments) {
+        // Text-only answer — no SQL generated
+        if (!att.query) {
+            signals.push('Answer is text-only — no SQL query was generated. Results may be based on general knowledge rather than your data.');
+            score -= 20;
+            continue;
+        }
+
+        const sql        = att.query?.query || '';
+        const cols       = att.query?.result?.columns || [];
+        const rows       = att.query?.result?.data_table || [];
+        const colNames   = cols.map(c => (typeof c === 'string' ? c : c.name || '').toLowerCase());
+        const knownCols  = (schema.keyColumns || []).map(c => c.toLowerCase());
+
+        // No rows returned
+        if (rows.length === 0) {
+            signals.push('The query returned no data. The data source may not contain records matching the filters applied.');
+            score -= 25;
+        }
+
+        // Very large result — possible missing filter
+        if (rows.length > 50000) {
+            signals.push('The query returned a very large number of rows. Results may be unfiltered and could affect accuracy.');
+            score -= 10;
+        }
+
+        // Enrichment warning (no columns despite COMPLETED status)
+        if (att.query?.result?.enrichmentWarning) {
+            signals.push('The data source returned a completed status but the result had no column definitions. Data may be incomplete.');
+            score -= 30;
+        }
+
+        // Enrichment error (fetch of query-result failed)
+        if (att.query?.result?.enrichmentError) {
+            signals.push('The detailed result could not be retrieved from the data source. The answer may be based on a summary only.');
+            score -= 20;
+        }
+
+        // Columns returned that are not in the declared schema
+        const unknownCols = colNames.filter(c => c && !knownCols.includes(c));
+        if (knownCols.length > 0 && unknownCols.length > 0) {
+            signals.push(`The answer references ${unknownCols.length} field(s) not listed in the space schema — definitions may be incomplete or assumed.`);
+            score -= 10 * Math.min(unknownCols.length, 3);
+        }
+
+        // Synthetic field used — flag for user awareness
+        const syntheticFields = ['churn_risk_score','nps_score','complaint_count',
+                                 'promoter_count','detractor_count','hse_risk_score',
+                                 'near_miss_count','incident_count','target_sales','target_profit'];
+        const syntheticUsed = colNames.filter(c => syntheticFields.includes(c));
+        if (syntheticUsed.length > 0) {
+            signals.push('Some figures shown (e.g. churn risk, NPS, HSE scores) are synthetic estimates derived from patterns in the data, not recorded measurements.');
+            score -= 8;
+        }
+
+        // SQL has no WHERE clause — likely full-table scan
+        if (sql && !/\bWHERE\b/i.test(sql)) {
+            signals.push('The query scanned the full dataset without filters. Results reflect all available records, which may be broader than intended.');
+            score -= 5;
+        }
+
+        // Multiple JOINs — increased risk of grain mismatch
+        const joinCount = (sql.match(/\bJOIN\b/gi) || []).length;
+        if (joinCount >= 3) {
+            signals.push('The query combines data from several sources. Cross-source comparisons may reflect different time periods or aggregation levels.');
+            score -= 8;
+        }
+    }
+
+    score = Math.max(0, Math.min(100, score));
+    const level = score >= 80 ? 'high' : score >= 50 ? 'medium' : 'low';
+    return { score, level, signals };
+}
+
+app.post('/confidence', async (req, res) => {
+    const { attachments, profileName, conversationId, question } = req.body || {};
+
+    // Phase 1 — structural check, synchronous, 0 tokens
+    const phase1 = structuralConfidence(attachments, profileName);
+
+    // Stream Phase 1 immediately so the visual can update the chip colour
+    res.setHeader('Content-Type', 'application/x-ndjson');
+    res.setHeader('Transfer-Encoding', 'chunked');
+    res.write(JSON.stringify({ phase: 1, ...phase1 }) + '\n');
+
+    // Phase 2 — business-language reasons via short Genie follow-up
+    // Only if score is not already high and we have a conversation to follow up on
+    if (phase1.score < 80 && conversationId && profileName) {
+        try {
+            const resolved = profileByName(profileName);
+            if (!resolved) { res.end(); return; }
+
+            const { profile } = resolved;
+            const spaceId = profile.spaceId || profile.genieSpaceId;
+            if (!spaceId) { res.end(); return; }
+
+            const signals = phase1.signals.join(' ');
+            const followUp =
+                `In one short paragraph of plain business English (no bullet points, no column names, no SQL), ` +
+                `explain to a business user why the previous answer may have limited confidence. ` +
+                `Context: ${signals || 'the result may be incomplete'}. ` +
+                `Use the data definitions and business context you know about this space. ` +
+                `Do not mention technical terms. Keep it under 60 words.`;
+
+            // Send follow-up message on the existing conversation
+            const msgResp = await databricksRequest(
+                profile, 'POST',
+                `/api/2.0/genie/spaces/${spaceId}/conversations/${conversationId}/messages`,
+                { content: followUp }
+            );
+
+            const followMsgId = msgResp.message_id;
+            if (!followMsgId) { res.end(); return; }
+
+            // Poll for follow-up answer (max 10s, 500ms intervals)
+            const deadline = Date.now() + 10000;
+            let businessReason = null;
+
+            while (Date.now() < deadline) {
+                await new Promise(r => setTimeout(r, 500));
+                const poll = await databricksRequest(
+                    profile, 'GET',
+                    `/api/2.0/genie/spaces/${spaceId}/conversations/${conversationId}/messages/${followMsgId}`
+                );
+                const status = (poll.status || '').toUpperCase();
+                if (status === 'COMPLETED') {
+                    for (const att of poll.attachments || []) {
+                        if (att.text?.content) { businessReason = att.text.content.trim(); break; }
+                    }
+                    break;
+                }
+                if (['FAILED','CANCELLED','TIMEOUT'].includes(status)) break;
+            }
+
+            if (businessReason) {
+                res.write(JSON.stringify({ phase: 2, businessReason }) + '\n');
+            }
+        } catch (_err) {
+            // Phase 2 failure is silent — Phase 1 score already sent
+        }
+    }
+
+    res.end();
+});
+
 // GET /supervisor/health — connection test
 app.get('/supervisor/health', (req, res) => {
     const resolved = resolveSupervisorProfile({}, req.headers);

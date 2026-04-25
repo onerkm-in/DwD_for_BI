@@ -3118,4 +3118,152 @@
     .gn-insights-loading {
         h3 { color: @gn-dark-text; }
     }
+
+    .gn-confidence {
+        background: @gn-dark-surface;
+        border-color: @gn-dark-border;
+        &:hover { background: @gn-dark-surface-raised; }
+        &--high   { background: rgba(26, 127, 55, 0.15); border-color: @gn-success-border; color: #4caf77; }
+        &--medium { background: rgba(138, 92, 0, 0.15);  border-color: @gn-warning-border; color: #d4a04a; }
+        &--low    { background: rgba(200, 32, 42, 0.15); border-color: @gn-error-border;   color: #e05c65; }
+        &--pending { color: @gn-dark-text-muted; }
+    }
+
+    .gn-confidence-panel {
+        background: @gn-dark-surface;
+        border-color: @gn-dark-border;
+    }
+    .gn-confidence-panel-head {
+        background: @gn-dark-surface-raised;
+        border-color: @gn-dark-border;
+    }
+    .gn-confidence-entry {
+        border-color: @gn-dark-border;
+    }
+    .gn-confidence-entry-reason  { color: @gn-dark-text; }
+    .gn-confidence-entry-signals { color: @gn-dark-text-muted; }
+    .gn-confidence-entry-level   { color: @gn-dark-text-muted; }
+}
+
+// ── Confidence indicator (light mode) ─────────────────────────────────────────
+
+.gn-confidence {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 10px;
+    border-radius: 12px;
+    border: 1px solid @gn-border;
+    background: @gn-surface;
+    font-size: 11px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.15s, border-color 0.15s;
+
+    &:hover { background: @gn-surface-raised; }
+
+    &--high {
+        border-color: @gn-success-border;
+        color: @gn-success;
+        background: @gn-success-subtle;
+    }
+    &--medium {
+        border-color: @gn-warning-border;
+        color: @gn-warning;
+        background: @gn-warning-subtle;
+        .gn-confidence-dot { animation: gn-status-pulse 1.8s ease-in-out infinite; }
+    }
+    &--low {
+        border-color: @gn-error-border;
+        color: @gn-error;
+        background: @gn-error-subtle;
+        .gn-confidence-dot { animation: gn-status-pulse 1.2s ease-in-out infinite; }
+    }
+    &--pending {
+        border-color: @gn-border;
+        color: @gn-text-muted;
+        background: @gn-surface;
+    }
+}
+
+.gn-confidence-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: currentColor;
+    flex-shrink: 0;
+}
+
+.gn-confidence-label { font-size: 11px; }
+
+// ── Confidence expanded panel ─────────────────────────────────────────────────
+
+.gn-confidence-panel {
+    border: 1px solid @gn-border;
+    border-radius: 8px;
+    background: @gn-surface;
+    margin: 8px 12px;
+    overflow: hidden;
+}
+
+.gn-confidence-panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 12px;
+    border-bottom: 1px solid @gn-border;
+    font-size: 12px;
+    background: @gn-surface-raised;
+}
+
+.gn-confidence-panel-body {
+    max-height: 260px;
+    overflow-y: auto;
+    padding: 6px 0;
+}
+
+.gn-confidence-entry {
+    padding: 8px 12px;
+    border-bottom: 1px solid @gn-border;
+    &:last-child { border-bottom: none; }
+
+    &--high   .gn-confidence-entry-score { color: @gn-success; }
+    &--high   .gn-confidence-entry-dot   { background: @gn-success; }
+    &--medium .gn-confidence-entry-score { color: @gn-warning; }
+    &--medium .gn-confidence-entry-dot   { background: @gn-warning; }
+    &--low    .gn-confidence-entry-score { color: @gn-error; }
+    &--low    .gn-confidence-entry-dot   { background: @gn-error; }
+}
+
+.gn-confidence-entry-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 4px;
+}
+
+.gn-confidence-entry-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+.gn-confidence-entry-score  { font-size: 12px; font-weight: 600; }
+.gn-confidence-entry-level  { font-size: 11px; color: @gn-text-muted; margin-left: auto; }
+
+.gn-confidence-entry-reason {
+    font-size: 12px;
+    color: @gn-text;
+    margin: 0;
+    line-height: 1.5;
+}
+
+.gn-confidence-entry-signals {
+    margin: 0;
+    padding-left: 16px;
+    font-size: 12px;
+    color: @gn-text-muted;
+    line-height: 1.6;
 }

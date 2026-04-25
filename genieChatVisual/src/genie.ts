@@ -142,6 +142,22 @@ export interface GenieHistoryPayload {
     limit?: number;
 }
 
+export type ConfidenceLevel = "high" | "medium" | "low";
+
+export interface ConfidenceResult {
+    score: number;
+    level: ConfidenceLevel;
+    signals: string[];
+    businessReason?: string;
+}
+
+export interface ConfidenceRequest {
+    attachments: any[];
+    profileName: string;
+    conversationId: string | null;
+    question: string;
+}
+
 interface ConversationStartResult {
     conversationId: string;
     messageId: string;
@@ -339,5 +355,58 @@ export class GenieClient {
     public async getHistory(payload: GenieHistoryPayload): Promise<GenieHistoryEntry[]> {
         const query = `?viewerUserKey=${encodeURIComponent(payload.viewerUserKey || "")}&includeAll=${!!payload.includeAll}&limit=${payload.limit || 50}&assistantProfile=${encodeURIComponent(payload.assistantProfile || "")}`;
         return this.request<GenieHistoryEntry[]>("GET", `/history${query}`);
+    }
+
+    // Fires after the answer renders — never blocks the answer.
+    // Calls POST /confidence and reads the NDJSON stream: Phase 1 (structural
+    // score, sync) followed by Phase 2 (business reason, async LLM follow-up).
+    // onPhase1 fires immediately with score+level; onPhase2 fires when the LLM
+    // reason arrives. Both callbacks are optional.
+    public evaluateConfidence(
+        payload: ConfidenceRequest,
+        onPhase1: (result: ConfidenceResult) => void,
+        onPhase2?: (result: ConfidenceResult) => void
+    ): void {
+        const base = (this.config.apiBaseUrl || "").replace(/\/$/, "");
+        const url = `${base}/confidence`;
+
+        const xhr = new XMLHttpRequest();
+        this.activeXhrs.push(xhr);
+        xhr.open("POST", url, true);
+        xhr.setRequestHeader("Content-Type", "application/json");
+        if (this.config.token) xhr.setRequestHeader("Authorization", `Bearer ${this.config.token}`);
+
+        let phase1Result: ConfidenceResult | null = null;
+        let byteOffset = 0;
+
+        xhr.onreadystatechange = () => {
+            // LOADING (3) fires repeatedly as chunks arrive
+            if (xhr.readyState < 3) return;
+
+            const chunk = xhr.responseText.slice(byteOffset);
+            byteOffset = xhr.responseText.length;
+
+            for (const line of chunk.split("\n")) {
+                const trimmed = line.trim();
+                if (!trimmed) continue;
+                try {
+                    const parsed = JSON.parse(trimmed);
+                    if (parsed.phase === 1) {
+                        phase1Result = {
+                            score: parsed.score,
+                            level: parsed.level,
+                            signals: parsed.signals || [],
+                        };
+                        onPhase1(phase1Result);
+                    } else if (parsed.phase === 2 && phase1Result && onPhase2) {
+                        onPhase2({ ...phase1Result, businessReason: parsed.businessReason });
+                    }
+                } catch { /* partial chunk — wait for next firing */ }
+            }
+        };
+
+        xhr.onerror = () => { /* confidence failure is silent */ };
+
+        xhr.send(JSON.stringify(payload));
     }
 }

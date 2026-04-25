@@ -15,6 +15,25 @@
 
 ---
 
+### Session 20 — 2026-04-25 — Confidence scoring on every Genie answer
+
+**Commits:** pending.
+
+- `[NEW]` `proxy/server.js` — `POST /confidence` endpoint. Two-phase NDJSON stream: Phase 1 is a synchronous structural check (0 tokens, <20ms) covering SQL validity, row count, synthetic field detection, enrichment errors, unknown columns, and missing WHERE clauses. Phase 2 fires an async Genie follow-up on the same conversation to produce a business-language reason (~200 tokens, 10s timeout, silently skipped on timeout).
+- `[NEW]` `proxy/server.js` — `structuralConfidence(attachments, profileName)` pure helper — produces `{ score, level, signals[] }` from result shape + SPACE_SCHEMAS. No LLM call.
+- `[NEW]` `genieChatVisual/src/genie.ts` — `ConfidenceResult`, `ConfidenceLevel`, `ConfidenceRequest` interfaces. `evaluateConfidence()` method on `GenieClient` — XHR streaming, reads NDJSON chunks, calls `onPhase1` immediately and `onPhase2` when LLM reason arrives. Failure is silent.
+- `[NEW]` `genieChatVisual/src/visual.tsx` — Confidence toolbar button in `gn-header-right` (both tabs). Shows spinner → green/amber/red dot with score %. Amber/red blink using existing `gn-status-pulse` animation. Tooltip shows latest answer signals and session average. Click opens expanded panel.
+- `[NEW]` `genieChatVisual/src/visual.tsx` — `gn-confidence-panel` — full session confidence log, slides in above chat area, entries in reverse chronological order with business-language reason or signal bullets.
+- `[NEW]` `genieChatVisual/style/visual.less` — `.gn-confidence`, `.gn-confidence-dot`, `.gn-confidence-panel`, `.gn-confidence-entry` styles. Light + dark mode. Reuses `gn-status-pulse` animation for amber/red blink.
+- `[UPDATED]` `genieChatVisual/src/visual.tsx` — `evaluateConfidence()` wired after `saveHistory` in chat submit flow. Fires after answer renders — never blocks. `confidenceLog[]` accumulates per-session; session score is weighted average.
+- `[OPS]` Validation: tsc PASS · lint PASS · vitest 318/318 · proxy jest 53/53 (+5 new confidence tests) · package PASS · deployed to both PBIP sandboxes.
+- `[TRIPWIRE]` The confidence indicator only appears after the first answer in the session — it does not show on initial load. This is by design (nothing to evaluate yet).
+- `[TRIPWIRE]` Phase 2 (LLM business reason) only fires when `score < 80` AND `conversationId` is available (proxy mode). In direct/gateway/OpenAI/Bedrock modes Phase 1 structural score shows immediately; Phase 2 is skipped.
+
+**Design rationale:** Real-world data is always imperfect. Rather than silently returning potentially misleading answers, the visual now surfaces a confidence score on every answer in business language — no column names, no SQL jargon. Structural signals (0 tokens) give an immediate score; LLM self-assessment via the Genie KB on the same conversation provides the contextual business explanation. Answer always renders first; confidence trails async.
+
+---
+
 ### Session 19 — 2026-04-24 — Chat history + feedback capture design
 
 **Commits:** pending.

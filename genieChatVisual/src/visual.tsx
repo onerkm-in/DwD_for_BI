@@ -12,6 +12,8 @@ import {
     AssistantAction,
     AssistantHomePayload,
     AssistantIntent,
+    ConfidenceLevel,
+    ConfidenceResult,
     GenieClient,
     GenieConfig,
     GenieHistoryEntry,
@@ -329,6 +331,11 @@ function App(props: AppProps) {
     const [historyBusy, setHistoryBusy] = useState(false);
     const [historyError, setHistoryError] = useState("");
     const [historyIncludeAll, setHistoryIncludeAll] = useState(false);
+
+    // Confidence scoring — async, fires after answer renders
+    const [confidenceLog, setConfidenceLog] = useState<ConfidenceResult[]>([]);
+    const [confidencePending, setConfidencePending] = useState(false);
+    const [showConfidencePanel, setShowConfidencePanel] = useState(false);
 
     // ── Cross-space sync + fusion ─────────────────────────────────────────────
     // syncMode: when on, every chat question is broadcast to ALL active spaces
@@ -652,6 +659,30 @@ function App(props: AppProps) {
                     if (showHistory) void loadHistory();
                 }).catch(() => logSession("WARN", "Chat history could not be saved."));
             }
+
+            // Fire confidence evaluation async — answer already rendered, this never blocks
+            const confProfile = response.route?.assistantProfile ?? activeGenieConfig?.assistantProfile ?? props.settings.assistantProfile ?? "";
+            const confAttachments = response.sqlQuery
+                ? [{ query: { query: response.sqlQuery, result: { columns: response.queryResult?.columns ?? [], data_table: response.queryResult?.rows ?? [] } } }]
+                : [];
+            if (confProfile) {
+                setConfidencePending(true);
+                client.evaluateConfidence(
+                    { attachments: confAttachments, profileName: confProfile, conversationId: resolvedConversationId, question: trimmed },
+                    (phase1) => {
+                        setConfidencePending(false);
+                        setConfidenceLog(prev => [...prev, phase1]);
+                    },
+                    (phase2) => {
+                        setConfidenceLog(prev => {
+                            const next = [...prev];
+                            if (next.length > 0) next[next.length - 1] = phase2;
+                            return next;
+                        });
+                    }
+                );
+            }
+
             logSession("INFO", `Response received (conv=${resolvedConversationId})`);
             setQuestion("");
         } catch (error: any) {
@@ -1285,6 +1316,45 @@ function App(props: AppProps) {
                             </button>
                         );
                     })()}
+                    {/* Confidence indicator — always shown once at least one answer exists */}
+                    {(confidencePending || confidenceLog.length > 0) && (() => {
+                        const sessionLevel: ConfidenceLevel = (() => {
+                            if (confidencePending && confidenceLog.length === 0) return "high";
+                            const avg = confidenceLog.reduce((s, r) => s + r.score, 0) / (confidenceLog.length || 1);
+                            return avg >= 80 ? "high" : avg >= 50 ? "medium" : "low";
+                        })();
+                        const sessionScore = confidenceLog.length
+                            ? Math.round(confidenceLog.reduce((s, r) => s + r.score, 0) / confidenceLog.length)
+                            : null;
+                        const lastEntry = confidenceLog[confidenceLog.length - 1];
+                        const tooltipLines: string[] = [];
+                        if (confidencePending) tooltipLines.push("Evaluating confidence…");
+                        if (lastEntry) {
+                            tooltipLines.push(`Latest answer: ${lastEntry.score}% confidence`);
+                            if (lastEntry.businessReason) tooltipLines.push(lastEntry.businessReason);
+                            else lastEntry.signals.slice(0, 2).forEach(s => tooltipLines.push(`• ${s}`));
+                        }
+                        if (confidenceLog.length > 1) tooltipLines.push(`Session average: ${sessionScore}%`);
+                        tooltipLines.push("Click for full details");
+                        return (
+                            <button
+                                type="button"
+                                className={`gn-confidence gn-confidence--${sessionLevel}${confidencePending ? " gn-confidence--pending" : ""}`}
+                                title={tooltipLines.join("\n")}
+                                aria-label={`Data confidence: ${sessionLevel}${sessionScore !== null ? ` (${sessionScore}%)` : ""}. Click for details.`}
+                                onClick={() => setShowConfidencePanel(p => !p)}
+                            >
+                                <span className="gn-confidence-dot" aria-hidden="true" />
+                                <span className="gn-confidence-label">
+                                    {confidencePending && confidenceLog.length === 0
+                                        ? "Checking…"
+                                        : sessionScore !== null
+                                            ? `${sessionScore}% confidence`
+                                            : "Confidence"}
+                                </span>
+                            </button>
+                        );
+                    })()}
                 </div>
             </div>
 
@@ -1556,6 +1626,38 @@ function App(props: AppProps) {
                                     ))}
                                 </div>
                             )}
+                        </div>
+                    )}
+                    {showConfidencePanel && confidenceLog.length > 0 && (
+                        <div className="gn-confidence-panel">
+                            <div className="gn-confidence-panel-head">
+                                <strong>Data Confidence — This Session</strong>
+                                <button
+                                    type="button"
+                                    className="gn-pill gn-pill--compact"
+                                    onClick={() => setShowConfidencePanel(false)}
+                                >
+                                    Close
+                                </button>
+                            </div>
+                            <div className="gn-confidence-panel-body">
+                                {confidenceLog.slice().reverse().map((entry, idx) => (
+                                    <div key={idx} className={`gn-confidence-entry gn-confidence-entry--${entry.level}`}>
+                                        <div className="gn-confidence-entry-head">
+                                            <span className="gn-confidence-entry-dot" aria-hidden="true" />
+                                            <span className="gn-confidence-entry-score">{entry.score}% confidence</span>
+                                            <span className="gn-confidence-entry-level">{entry.level.charAt(0).toUpperCase() + entry.level.slice(1)}</span>
+                                        </div>
+                                        {entry.businessReason ? (
+                                            <p className="gn-confidence-entry-reason">{entry.businessReason}</p>
+                                        ) : entry.signals.length > 0 ? (
+                                            <ul className="gn-confidence-entry-signals">
+                                                {entry.signals.map((s, i) => <li key={i}>{s}</li>)}
+                                            </ul>
+                                        ) : null}
+                                    </div>
+                                ))}
+                            </div>
                         </div>
                     )}
                     <div className="gn-chat-area" ref={activeTab === "chat" ? chatRef : undefined}>

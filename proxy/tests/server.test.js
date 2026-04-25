@@ -555,6 +555,108 @@ describe('/feedback — log path traversal', () => {
 });
 
 // ── HTTPS-only enforcement on target host ─────────────────────────────────────
+describe('POST /confidence — structural confidence evaluation', () => {
+    it('returns high confidence for a clean SQL result with known columns', async () => {
+        const res = await request(app)
+            .post('/confidence')
+            .send({
+                profileName: 'sales',
+                conversationId: null,
+                question: 'What is total sales by region?',
+                attachments: [{
+                    query: {
+                        query: 'SELECT region, SUM(sales) FROM vw_genie_sales_performance WHERE order_year=2023 GROUP BY region',
+                        result: {
+                            columns: [{ name: 'region' }, { name: 'sales' }],
+                            data_table: [['West', 50000], ['East', 40000]]
+                        }
+                    }
+                }]
+            });
+        expect(res.status).toBe(200);
+        const lines = res.text.trim().split('\n').filter(Boolean);
+        const phase1 = JSON.parse(lines[0]);
+        expect(phase1.phase).toBe(1);
+        expect(phase1.level).toBe('high');
+        expect(phase1.score).toBeGreaterThanOrEqual(80);
+        expect(Array.isArray(phase1.signals)).toBe(true);
+    });
+
+    it('returns medium/low confidence when no rows returned', async () => {
+        const res = await request(app)
+            .post('/confidence')
+            .send({
+                profileName: 'sales',
+                conversationId: null,
+                question: 'Sales for 2099?',
+                attachments: [{
+                    query: {
+                        query: 'SELECT region, SUM(sales) FROM vw_genie_sales_performance WHERE order_year=2099 GROUP BY region',
+                        result: { columns: [{ name: 'region' }, { name: 'sales' }], data_table: [] }
+                    }
+                }]
+            });
+        expect(res.status).toBe(200);
+        const lines = res.text.trim().split('\n').filter(Boolean);
+        const phase1 = JSON.parse(lines[0]);
+        expect(phase1.phase).toBe(1);
+        expect(phase1.level).not.toBe('high');
+        expect(phase1.signals.some(s => /no data|no records/i.test(s))).toBe(true);
+    });
+
+    it('flags synthetic fields in the customer space', async () => {
+        const res = await request(app)
+            .post('/confidence')
+            .send({
+                profileName: 'customer',
+                conversationId: null,
+                question: 'What is the churn risk by segment?',
+                attachments: [{
+                    query: {
+                        query: 'SELECT segment, AVG(churn_risk_score) FROM vw_genie_customer_returns GROUP BY segment',
+                        result: {
+                            columns: [{ name: 'segment' }, { name: 'churn_risk_score' }],
+                            data_table: [['Consumer', 0.32], ['Corporate', 0.18]]
+                        }
+                    }
+                }]
+            });
+        expect(res.status).toBe(200);
+        const lines = res.text.trim().split('\n').filter(Boolean);
+        const phase1 = JSON.parse(lines[0]);
+        expect(phase1.signals.some(s => /synthetic/i.test(s))).toBe(true);
+    });
+
+    it('returns low confidence with enrichmentWarning present', async () => {
+        const res = await request(app)
+            .post('/confidence')
+            .send({
+                profileName: 'sales',
+                conversationId: null,
+                question: 'anything',
+                attachments: [{
+                    query: {
+                        query: 'SELECT region FROM vw_genie_sales_performance',
+                        result: { enrichmentWarning: 'no columns returned' }
+                    }
+                }]
+            });
+        const lines = res.text.trim().split('\n').filter(Boolean);
+        const phase1 = JSON.parse(lines[0]);
+        expect(phase1.level).toBe('low');
+    });
+
+    it('handles empty attachments gracefully', async () => {
+        const res = await request(app)
+            .post('/confidence')
+            .send({ profileName: 'sales', conversationId: null, question: 'test', attachments: [] });
+        const lines = res.text.trim().split('\n').filter(Boolean);
+        const phase1 = JSON.parse(lines[0]);
+        expect(phase1.phase).toBe(1);
+        expect(phase1.level).toBe('low');
+    });
+});
+
 describe('databricksRequest — URL validation', () => {
     it('rejects profiles with non-URL hosts', async () => {
         fs.readFileSync.mockReturnValue(JSON.stringify({
