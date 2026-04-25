@@ -3,6 +3,7 @@ param(
     [string]$WorkspaceHost = "https://dbc-f88d29ce-4aa2.cloud.databricks.com",
     [string]$ParentPath = "/Users/onerkm@gmail.com/genie-star-experiment",
     [string]$SqlFile = "sql/03_multispace_genie_views.sql",
+    [string]$HistorySqlFile = "sql/04_chat_history_feedback.sql",
     [string]$TokenComment = "DwD multi-space local proxy",
     [switch]$RotateProxyToken
 )
@@ -10,6 +11,7 @@ param(
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $sqlPath = Join-Path $root $SqlFile
+$historySqlPath = Join-Path $root $HistorySqlFile
 $tmpDir = Join-Path $root ".tmp"
 New-Item -ItemType Directory -Path $tmpDir -Force | Out-Null
 
@@ -146,6 +148,12 @@ $statements = @(Split-SqlStatements -Path $sqlPath)
 Write-Host "Found $($statements.Count) statements in $SqlFile"
 foreach ($item in $statements) {
     Invoke-SqlStatement -Statement $item.Statement -Label $item.Label
+}
+if (Test-Path $historySqlPath) {
+    Write-Host "`n== Deploy chat history table =="
+    foreach ($item in @(Split-SqlStatements -Path $historySqlPath)) {
+        Invoke-SqlStatement -Statement $item.Statement -Label $item.Label
+    }
 }
 
 Write-Host "`n== Ensure Genie parent folder =="

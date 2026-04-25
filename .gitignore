@@ -82,3 +82,8 @@ genieChatVisual/dist/
 # Local memory / session scratch
 .memory/
 /memories/session/
+
+# Working / planning artifacts (not source)
+plan.txt
+scripts/smoke-progressive-results.csv
+supervisor/supervisor_api_smoke.json

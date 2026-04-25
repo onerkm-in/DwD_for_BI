@@ -53,6 +53,42 @@
               "nativeQueryRef": "Sum of sales"
             }
           ]
+        },
+        "userRole": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Measures"
+                    }
+                  },
+                  "Property": "Current User Role"
+                }
+              },
+              "queryRef": "_Measures.Current User Role",
+              "nativeQueryRef": "Current User Role"
+            }
+          ]
+        },
+        "userIdentity": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Measures"
+                    }
+                  },
+                  "Property": "Current User UPN"
+                }
+              },
+              "queryRef": "_Measures.Current User UPN",
+              "nativeQueryRef": "Current User UPN"
+            }
+          ]
         }
       },
       "sortDefinition": {

@@ -18,14 +18,44 @@ const CONFIG_PATH = path.join(__dirname, 'config.json');
 function envConfig() {
     const host = process.env.DATABRICKS_HOST || '';
     const profileName = process.env.ASSISTANT_PROFILE || 'default';
+    const warehouseId = process.env.WAREHOUSE_ID || process.env.DATABRICKS_WAREHOUSE_ID || '';
     const profile = {
         host,
         token: process.env.DATABRICKS_TOKEN || process.env.DATABRICKS_PAT || '',
         spaceId: process.env.GENIE_SPACE_ID || process.env.DATABRICKS_GENIE_SPACE_ID || '',
-        warehouseId: process.env.WAREHOUSE_ID || process.env.DATABRICKS_WAREHOUSE_ID || '',
+        warehouseId,
     };
     const profiles = { [profileName]: profile };
     if (profileName !== 'default') profiles.default = profile;
+
+    const addSpaceProfile = (name, envName) => {
+        const spaceId = process.env[envName];
+        if (!spaceId) return;
+        profiles[name] = {
+            host,
+            token: profile.token,
+            spaceId,
+            warehouseId,
+        };
+    };
+    addSpaceProfile('sales', 'GENIE_SPACE_ID_SALES');
+    addSpaceProfile('customer', 'GENIE_SPACE_ID_CUSTOMER');
+    addSpaceProfile('ops', 'GENIE_SPACE_ID_OPS');
+    addSpaceProfile('hse', 'GENIE_SPACE_ID_HSE');
+
+    if (process.env.SUPERVISOR_ENABLED !== 'false') {
+        profiles.supervisor = {
+            type: 'supervisor-local',
+            host,
+            token: profile.token,
+            agentName: process.env.SUPERVISOR_AGENT_NAME || 'DwD Supervisor',
+            synthesisEndpoint: process.env.SUPERVISOR_SYNTHESIS_ENDPOINT || 'databricks-gpt-5-4',
+            spaces: (process.env.SUPERVISOR_SPACES || 'sales,customer,ops,hse')
+                .split(',')
+                .map(s => s.trim())
+                .filter(Boolean),
+        };
+    }
 
     return {
         port: Number(process.env.PORT || process.env.DATABRICKS_APP_PORT || 8787),
@@ -34,6 +64,27 @@ function envConfig() {
         profiles,
         configSource: 'environment',
     };
+}
+
+function mergeConfigWithEnvironment(config) {
+    const profiles = { ...(config.profiles || {}) };
+
+    if (process.env.SUPERVISOR_ENABLED === 'true' && !profiles.supervisor) {
+        const fallbackProfile = profiles.default || Object.values(profiles)[0] || {};
+        profiles.supervisor = {
+            type: 'supervisor-local',
+            host: process.env.DATABRICKS_HOST || fallbackProfile.host || '',
+            token: process.env.DATABRICKS_TOKEN || process.env.DATABRICKS_PAT || fallbackProfile.token || '',
+            agentName: process.env.SUPERVISOR_AGENT_NAME || 'DwD Supervisor',
+            synthesisEndpoint: process.env.SUPERVISOR_SYNTHESIS_ENDPOINT || 'databricks-gpt-5-4',
+            spaces: (process.env.SUPERVISOR_SPACES || 'sales,customer,ops,hse')
+                .split(',')
+                .map(s => s.trim())
+                .filter(Boolean),
+        };
+    }
+
+    return { ...config, profiles };
 }
 
 // Re-read config on every request so profile changes take effect without restart.
@@ -54,11 +105,11 @@ function cfg() {
         if (_cfgCache && (now - _cfgCacheAt) < CONFIG_CACHE_TTL_MS) {
             return _cfgCache;
         }
-        _cfgCache = { ...JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8')), configSource: 'config.json' };
+        _cfgCache = { ...mergeConfigWithEnvironment(JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'))), configSource: 'config.json' };
         _cfgCacheAt = now;
         return _cfgCache;
     }
-    return { ...JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8')), configSource: 'config.json' };
+    return { ...mergeConfigWithEnvironment(JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'))), configSource: 'config.json' };
 }
 
 // ── In-memory conversation → context mapping ──────────────────────────────────
@@ -340,7 +391,7 @@ app.use(express.json({ limit: '4mb' }));
 app.use((req, res, next) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Genie-Target-Host, X-Genie-Key');
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Genie-Target-Host, X-Genie-Key, X-Assistant-Profile');
     if (req.method === 'OPTIONS') return res.sendStatus(204);
     next();
 });
@@ -393,6 +444,7 @@ app.use('/warehouse', rateLimitMiddleware);
 app.use('/assistant', sharedKeyMiddleware);
 app.use('/warehouse', sharedKeyMiddleware);
 app.use('/feedback', sharedKeyMiddleware);
+app.use('/history', sharedKeyMiddleware);
 
 // ── Audit logging ─────────────────────────────────────────────────────────────
 // Lightweight structured log: who (ip), what (route), which profile, and result.
@@ -431,8 +483,6 @@ app.get('/assistant/capabilities', (req, res) => {
 });
 
 // ── Home (welcome screen snapshot) ───────────────────────────────────────────
-// Returns an empty payload so the visual falls back to its local home model.
-// Extend this route to call an LLM or Genie to generate richer home content.
 app.post('/assistant/home', (req, res) => {
     const resolved = resolveProfile(req.body, {}, req.headers);
     res.json({
@@ -482,6 +532,9 @@ app.post('/assistant/conversations/start', async (req, res) => {
     if (!resolved) return res.status(400).json({ error: 'No matching profile configured' });
 
     const { spaceId, content, contextText } = req.body;
+    if (!content || !String(content).trim()) {
+        return res.status(400).json({ error: 'Question content is required' });
+    }
     const targetSpaceId = spaceId || resolved.profile.spaceId;
     const fullContent = [contextText, content].filter(Boolean).join('\n\n');
 
@@ -511,6 +564,9 @@ app.post('/assistant/conversations/:conversationId/messages', async (req, res) =
     const stored = conversationMap.get(conversationId);
     const targetSpaceId = stored?.spaceId || req.body.spaceId || resolved.profile.spaceId;
     const { content, contextText } = req.body;
+    if (!content || !String(content).trim()) {
+        return res.status(400).json({ error: 'Question content is required' });
+    }
     const fullContent = [contextText, content].filter(Boolean).join('\n\n');
 
     try {
@@ -667,6 +723,154 @@ app.post('/feedback', (req, res) => {
         console.warn('[feedback] log write failed:', err.message);
     }
     res.json({ ok: true });
+});
+
+// ── Chat history storage ─────────────────────────────────────────────────────
+// Production path writes to a Databricks SQL table configured as
+// c.chatHistoryTable (or profile.chatHistoryTable). Retrieval is scoped to the
+// viewerUserKey unless viewerRole is author/admin and includeAll=true.
+const DEFAULT_HISTORY_TABLE = 'workspace.databrickspractice.dwd_ai_chat_history';
+
+function sqlString(value, max = 12000) {
+    if (value === undefined || value === null) return 'NULL';
+    const s = String(value).slice(0, max).replace(/'/g, "''");
+    return `'${s}'`;
+}
+
+function historyTableFor(config, profile) {
+    return profile?.chatHistoryTable || config.chatHistoryTable || DEFAULT_HISTORY_TABLE;
+}
+
+function isHistoryAdmin(role) {
+    return /^(author|admin|administrator|owner|superuser|super-user|developer)$/i.test(String(role || '').trim());
+}
+
+async function runSql(profile, statement) {
+    if (!profile?.warehouseId) {
+        throw new Error('No warehouseId configured for history SQL storage.');
+    }
+    const submitted = await databricksRequest(profile, 'POST', '/api/2.0/sql/statements', {
+        warehouse_id: profile.warehouseId,
+        statement,
+        wait_timeout: '30s',
+        on_wait_timeout: 'CONTINUE',
+    });
+    let current = submitted;
+    let state = current.status?.state;
+    const statementId = current.statement_id;
+    for (let i = 0; i < 60 && (state === 'PENDING' || state === 'RUNNING'); i++) {
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        current = await databricksRequest(profile, 'GET', `/api/2.0/sql/statements/${statementId}`);
+        state = current.status?.state;
+    }
+    if (state !== 'SUCCEEDED') {
+        throw new Error(current.status?.error?.message || `SQL statement ended with state ${state}`);
+    }
+    return current;
+}
+
+app.post('/history', async (req, res) => {
+    const resolved = resolveProfile(req.body, {}, req.headers);
+    if (!resolved) return res.status(400).json({ error: 'No matching profile configured' });
+
+    const c = cfg();
+    const table = historyTableFor(c, resolved.profile);
+    const body = redactFeedbackPayload(req.body);
+    const id = body.id || `hist-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const now = new Date().toISOString();
+    const feedbackComment = body.rating === 'up' ? (body.feedbackComment || body.comment || '') : '';
+    const feedbackReason = body.rating === 'down' ? (body.feedbackReason || body.comment || '') : '';
+
+    const statement = `
+INSERT INTO ${table}
+SELECT
+  ${sqlString(id, 128)} AS history_id,
+  TIMESTAMP(${sqlString(now, 64)}) AS event_ts,
+  ${sqlString(body.viewerUserKey || 'unknown', 512)} AS viewer_user_key,
+  ${sqlString(body.viewerRole || '', 128)} AS viewer_role,
+  ${sqlString(body.assistantProfile || resolved.name, 128)} AS assistant_profile,
+  ${sqlString(body.spaceLabel || '', 128)} AS space_label,
+  ${sqlString(body.conversationId || '', 256)} AS conversation_id,
+  ${sqlString(body.messageId || '', 512)} AS message_id,
+  ${sqlString(body.question || '', 12000)} AS question,
+  ${sqlString(body.answer || '', 12000)} AS answer,
+  ${sqlString(body.sql || '', 12000)} AS generated_sql,
+  ${sqlString(body.scope || '', 4000)} AS scope_text,
+  ${sqlString(body.rating || '', 16)} AS rating,
+  ${sqlString(feedbackComment, 4000)} AS feedback_comment,
+  ${sqlString(feedbackReason, 4000)} AS feedback_reason,
+  ${sqlString(body.routeLabel || '', 256)} AS route_label,
+  ${sqlString(JSON.stringify(body.trace || []), 4000)} AS trace_json
+`;
+
+    try {
+        await runSql(resolved.profile, statement);
+        res.json({ ok: true, id, storage: table });
+    } catch (err) {
+        console.warn('[history] table write failed:', err.message);
+        res.status(500).json({ ok: false, error: err.message });
+    }
+});
+
+app.get('/history', async (req, res) => {
+    const resolved = resolveProfile({}, req.query, req.headers);
+    if (!resolved) return res.status(400).json({ error: 'No matching profile configured' });
+
+    const c = cfg();
+    const table = historyTableFor(c, resolved.profile);
+    const viewerUserKey = String(req.query.viewerUserKey || '').trim().toLowerCase();
+    const viewerRole = String(req.query.viewerRole || '').trim().toLowerCase();
+    const includeAll = String(req.query.includeAll || '').toLowerCase() === 'true';
+    const limit = Math.max(1, Math.min(200, Number(req.query.limit || 50)));
+    const canSeeAll = includeAll && isHistoryAdmin(viewerRole);
+
+    if (!viewerUserKey && !canSeeAll) {
+        return res.status(400).json({ error: 'viewerUserKey is required to retrieve personal history.' });
+    }
+
+    const where = canSeeAll ? '1 = 1' : `lower(viewer_user_key) = lower(${sqlString(viewerUserKey, 512)})`;
+    const statement = `
+SELECT
+  history_id, CAST(event_ts AS STRING) AS event_ts, viewer_user_key, viewer_role,
+  assistant_profile, space_label, conversation_id, message_id, question, answer,
+  generated_sql, scope_text, rating, feedback_comment, feedback_reason, route_label
+FROM ${table}
+WHERE ${where}
+ORDER BY event_ts DESC
+LIMIT ${limit}
+`;
+
+    try {
+        const result = await runSql(resolved.profile, statement);
+        const columns = result.manifest?.schema?.columns?.map(col => col.name) || [];
+        const rows = result.result?.data_array || [];
+        const items = rows.map(row => {
+            const record = {};
+            columns.forEach((name, i) => { record[name] = row[i]; });
+            return {
+                id: record.history_id,
+                ts: record.event_ts,
+                viewerUserKey: record.viewer_user_key,
+                viewerRole: record.viewer_role,
+                assistantProfile: record.assistant_profile,
+                spaceLabel: record.space_label,
+                conversationId: record.conversation_id,
+                messageId: record.message_id,
+                question: record.question,
+                answer: record.answer,
+                sql: record.generated_sql,
+                scope: record.scope_text,
+                rating: record.rating,
+                feedbackComment: record.feedback_comment,
+                feedbackReason: record.feedback_reason,
+                routeLabel: record.route_label,
+            };
+        });
+        res.json({ ok: true, items, canSeeAll });
+    } catch (err) {
+        console.warn('[history] read failed:', err.message);
+        res.status(500).json({ ok: false, error: err.message });
+    }
 });
 
 // ── Azure OpenAI routes ───────────────────────────────────────────────────────
@@ -908,6 +1112,420 @@ app.post('/bedrock/conversations/:conversationId/messages', async (req, res) => 
         console.error('[bedrock/send]', err.message);
         res.status(500).json({ error: err.message });
     }
+});
+
+// ── Supervisor Agent (Databricks Mosaic AI serving endpoint) ──────────────────
+// The supervisor is a Mosaic AI Agent registered as a Databricks serving endpoint.
+// It receives a plain chat message and internally decides which Genie spaces to
+// query, runs them in parallel as tool calls, synthesises the result, and returns
+// a single unified ChatAgent response.
+//
+// Profile shape (in config.json profiles section):
+//   "supervisor": {
+//       "type": "supervisor",               // identifies this as a supervisor profile
+//       "host": "https://dbc-xxx...",        // Databricks workspace
+//       "token": "dapi...",                  // PAT with CAN QUERY on the endpoint
+//       "endpoint": "/serving-endpoints/dwd-supervisor/invocations",
+//       "agentName": "DwD Supervisor"        // display label (optional)
+//   }
+
+function resolveSupervisorProfile(body, headers) {
+    const name = body?.assistantProfile || headers?.['x-assistant-profile'] || 'supervisor';
+    const c = cfg();
+    const p = c.profiles?.[name];
+    if (p && (p.type === 'supervisor' || p.type === 'supervisor-local')) return { profile: p, name };
+    // fallback: scan all profiles for type=supervisor
+    for (const [k, v] of Object.entries(c.profiles ?? {})) {
+        if (v.type === 'supervisor' || v.type === 'supervisor-local') return { profile: v, name: k };
+    }
+    return null;
+}
+
+function extractGenieText(data) {
+    const parts = [];
+    for (const att of data?.attachments || []) {
+        const text = att.text;
+        if (typeof text === 'string' && text.trim()) parts.push(text.trim());
+        if (text && typeof text === 'object' && text.content) parts.push(String(text.content).trim());
+        const query = att.query?.query || att.query?.text;
+        if (query) parts.push(`SQL:\n${query}`);
+    }
+    if (data?.content) parts.push(String(data.content).trim());
+    return parts.filter(Boolean).join('\n\n') || '(No text answer returned.)';
+}
+
+async function askGenieProfile(profileName, question) {
+    const resolved = profileByName(profileName);
+    if (!resolved?.profile?.spaceId) {
+        return { profileName, ok: false, answer: `Profile '${profileName}' is not configured with a Genie space.` };
+    }
+
+    await ensureWarehouseRunning(resolved.profile);
+    const started = await databricksRequest(
+        resolved.profile,
+        'POST',
+        `/api/2.0/genie/spaces/${resolved.profile.spaceId}/start-conversation`,
+        { content: question }
+    );
+    const conversationId = started.conversation_id ?? started.conversation?.id;
+    const messageId = started.message_id ?? started.message?.id;
+    if (!conversationId || !messageId) {
+        return { profileName, ok: false, answer: 'Genie did not return a conversation/message id.' };
+    }
+
+    const deadline = Date.now() + 160000;
+    let poll = started;
+    while (Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 3000));
+        poll = await databricksRequest(
+            resolved.profile,
+            'GET',
+            `/api/2.0/genie/spaces/${resolved.profile.spaceId}/conversations/${conversationId}/messages/${messageId}`
+        );
+        const status = String(poll.status || '').toUpperCase();
+        if (status === 'COMPLETED') {
+            await enrichQueryResults(resolved.profile, resolved.profile.spaceId, conversationId, messageId, poll);
+            return {
+                profileName,
+                ok: true,
+                status,
+                conversationId,
+                messageId,
+                answer: extractGenieText(poll),
+            };
+        }
+        if (status === 'FAILED' || status === 'CANCELLED') {
+            return { profileName, ok: false, status, conversationId, messageId, answer: extractGenieText(poll) };
+        }
+    }
+
+    return { profileName, ok: false, status: 'TIMEOUT', conversationId, messageId, answer: 'Timed out waiting for Genie.' };
+}
+
+// Static schema map per space — key columns each space exposes.
+// Used to give the synthesis LLM schema awareness so it can flag
+// metric naming differences (e.g. ops.actual_sales ≠ sales.sales).
+const SPACE_SCHEMAS = {
+    sales: {
+        domain: 'Sales, profit, margin, category, product, customer, and regional performance',
+        keyColumns: ['order_id','order_date','order_year','region','segment','category','sub_category',
+                     'customer_name','product_name','sales','profit','quantity','discount',
+                     'profit_margin','is_returned'],
+        salesColumn: 'sales',
+        profitColumn: 'profit',
+        grain: 'order line-item',
+    },
+    customer: {
+        domain: 'Customer experience, returns, NPS, complaints, and churn risk',
+        keyColumns: ['order_id','order_date','order_year','customer_id','customer_name','segment',
+                     'region','state','category','sales','profit','is_returned',
+                     'nps_score','churn_risk_score','complaint_count','promoter_count','detractor_count'],
+        salesColumn: 'sales',
+        profitColumn: 'profit',
+        grain: 'order line-item with CX synthetic metrics',
+    },
+    ops: {
+        domain: 'Monthly targets, fulfillment, HSE incidents, on-time rate, and attainment',
+        keyColumns: ['metric_date','metric_year','metric_month','region','category',
+                     'actual_sales','actual_profit','target_sales','target_profit',
+                     'target_attainment','order_count','shipment_count','delayed_shipment_count',
+                     'near_miss_count','incident_count','on_time_rate','hse_risk_score'],
+        salesColumn: 'actual_sales',   // NOTE: ops uses actual_sales not sales
+        profitColumn: 'actual_profit', // NOTE: ops uses actual_profit not profit
+        grain: 'region × category × month aggregate',
+    },
+    hse: {
+        domain: 'Hybrid flat superstore — orders, shipping, targets, and fulfillment',
+        keyColumns: ['order_id','order_date','ship_date','days_to_ship','order_year','order_quarter',
+                     'order_month','customer_id','customer_name','segment','product_name',
+                     'category','sub_category','region','state','sales','profit',
+                     'quantity','discount','ship_mode','manager_name'],
+        salesColumn: 'sales',
+        profitColumn: 'profit',
+        grain: 'order line-item (flat denorm)',
+    },
+};
+
+function domainHint(profileName) {
+    return SPACE_SCHEMAS[profileName]?.domain || 'General Genie space';
+}
+
+function buildSchemaContext(spaceResults) {
+    // Build a schema summary block per space so the LLM knows which columns
+    // each space has, and critically that ops.actual_sales ≠ sales.sales.
+    const lines = ['## Space Schema Context (for mismatch detection)'];
+    for (const r of spaceResults) {
+        const schema = SPACE_SCHEMAS[r.profileName];
+        if (!schema) continue;
+        lines.push(`\n**${r.profileName}** (grain: ${schema.grain})`);
+        lines.push(`- Sales metric: \`${schema.salesColumn}\` | Profit metric: \`${schema.profitColumn}\``);
+        lines.push(`- Key columns: ${schema.keyColumns.slice(0, 10).join(', ')}${schema.keyColumns.length > 10 ? '…' : ''}`);
+    }
+    // Highlight known structural divergence between ops and the other spaces
+    const hasOps = spaceResults.some(r => r.profileName === 'ops' && r.ok);
+    const hasOther = spaceResults.some(r => r.profileName !== 'ops' && r.ok);
+    if (hasOps && hasOther) {
+        lines.push('\n⚠ **Known divergence**: `ops.actual_sales` is a monthly regional aggregate rounded to 2 decimal places, while `sales.sales`/`customer.sales`/`hse.sales` are order-level values with higher precision. Small numeric differences between ops and other spaces for the same region are expected and normal — do NOT flag these as a discrepancy unless the difference exceeds 1%.');
+    }
+    return lines.join('\n');
+}
+
+async function synthesizeSupervisorAnswer(supervisorProfile, question, spaceResults) {
+    const configuredEndpoint = supervisorProfile.synthesisEndpoint || 'databricks-meta-llama-3-3-70b-instruct';
+    const successful = spaceResults.filter(r => r.ok);
+
+    // Build source blocks with domain hints
+    const sourceBlocks = spaceResults.map(r => {
+        const status = r.ok ? 'OK' : `UNAVAILABLE (${r.status || 'ERROR'})`;
+        return `### ${r.profileName} — ${domainHint(r.profileName)}\nStatus: ${status}\n${r.answer}`;
+    }).join('\n\n');
+
+    if (successful.length === 0) {
+        return `I could not get a completed answer from any configured Genie space.\n\n${sourceBlocks}`;
+    }
+
+    const schemaContext = buildSchemaContext(spaceResults);
+
+    try {
+        const profileForLlm = {
+            host: supervisorProfile.host || profileByName(successful[0].profileName)?.profile?.host || '',
+            token: supervisorProfile.token || '',
+        };
+        const data = await databricksRequest(
+            profileForLlm,
+            'POST',
+            `/serving-endpoints/${configuredEndpoint}/invocations`,
+            {
+                messages: [
+                    {
+                        role: 'system',
+                        content: [
+                            'You are DwD Supervisor, an enterprise BI supervisor agent.',
+                            'You synthesize answers from multiple Databricks Genie spaces into one unified, accurate response.',
+                            '',
+                            'Rules:',
+                            '1. Use only the supplied space outputs — do not invent numbers.',
+                            '2. Lead with the unified answer. State which space(s) provided the data.',
+                            '3. If spaces report different values for the same metric, explicitly flag the discrepancy,',
+                            '   explain which column each space used (using the Schema Context), and recommend the most',
+                            '   reliable source for that specific metric.',
+                            '4. If a space was unavailable, note it briefly — do not dwell on it.',
+                            '5. Never ask clarifying questions. State assumptions inline.',
+                            '6. Highlight cross-domain insights (e.g. high sales + high churn risk) when present.',
+                            '7. Keep the answer concise and business-facing (≤300 words unless depth is required).',
+                        ].join('\n')
+                    },
+                    {
+                        role: 'user',
+                        content: [
+                            `Question: ${question}`,
+                            '',
+                            schemaContext,
+                            '',
+                            '## Genie Space Outputs',
+                            sourceBlocks,
+                        ].join('\n')
+                    }
+                ],
+                max_tokens: 1400,
+                temperature: 0.15,
+            }
+        );
+        return data.choices?.[0]?.message?.content
+            || data.output?.content
+            || data.content
+            || JSON.stringify(data);
+    } catch (err) {
+        // Fallback: return structured raw results so no information is lost
+        return [
+            'Supervisor synthesis model was unavailable — showing raw Genie space results.',
+            `Synthesis error: ${err.message}`,
+            '',
+            schemaContext,
+            '',
+            sourceBlocks
+        ].join('\n\n');
+    }
+}
+
+async function runLocalSupervisor(supervisorProfile, content) {
+    const configuredSpaces = Array.isArray(supervisorProfile.spaces)
+        ? supervisorProfile.spaces
+        : String(supervisorProfile.spaces || 'sales,customer,ops,hse').split(',');
+    const spaces = configuredSpaces
+        .map(s => String(s).trim())
+        .filter(Boolean)
+        .filter(name => profileByName(name)?.profile?.spaceId);
+
+    if (spaces.length === 0) {
+        throw new Error('Supervisor has no configured Genie space profiles.');
+    }
+
+    // Stagger space calls by 350ms each to stay under the Genie 5 req/min/workspace
+    // rate limit when fanning out to 4 spaces simultaneously. Without the stagger,
+    // all spaces fire at t=0 and ultra-high complexity queries reliably trigger 429s.
+    const STAGGER_MS = supervisorProfile.staggerMs ?? 350;
+    const staggeredPromises = spaces.map((space, i) =>
+        new Promise(resolve => setTimeout(resolve, i * STAGGER_MS))
+            .then(() => askGenieProfile(space, content))
+    );
+    const settled = await Promise.allSettled(staggeredPromises);
+    const results = settled.map((item, index) => {
+        if (item.status === 'fulfilled') return item.value;
+        return { profileName: spaces[index], ok: false, answer: item.reason?.message || String(item.reason) };
+    });
+
+    const answer = await synthesizeSupervisorAnswer(supervisorProfile, content, results);
+    return { answer, results };
+}
+
+// GET /supervisor/health — connection test
+app.get('/supervisor/health', (req, res) => {
+    const resolved = resolveSupervisorProfile({}, req.headers);
+    if (!resolved) return res.status(404).json({ error: 'No supervisor profile configured. Add a profile with type: "supervisor" to config.json.' });
+    res.json({
+        ok: true,
+        agentName: resolved.profile.agentName || 'Supervisor',
+        endpoint: resolved.profile.endpoint || 'local-app-supervisor',
+        mode: resolved.profile.type === 'supervisor-local' ? 'local-app-supervisor' : 'serving-endpoint',
+        spaces: resolved.profile.spaces || [],
+        profile: resolved.name
+    });
+});
+
+// POST /supervisor/conversations/start — begin a new supervisor conversation
+app.post('/supervisor/conversations/start', async (req, res) => {
+    const resolved = resolveSupervisorProfile(req.body, req.headers);
+    if (!resolved) return res.status(400).json({ error: 'No supervisor profile configured.' });
+
+    const { content, contextText } = req.body;
+    if (!content || !String(content).trim()) {
+        return res.status(400).json({ error: 'Question content is required.' });
+    }
+
+    const fullContent = [contextText, content].filter(Boolean).join('\n\n');
+    const host  = resolved.profile.host.replace(/\/$/, '');
+    const token = resolved.profile.token;
+    const ep    = resolved.profile.endpoint;
+
+    try {
+        if (resolved.profile.type === 'supervisor-local') {
+            const supervisor = await runLocalSupervisor(resolved.profile, fullContent);
+            const convId = `sv-${Date.now()}`;
+            const msgId = `sv-msg-${Date.now()}`;
+            storeConversation(convId, 'supervisor-local', resolved.name);
+            console.log(`[supervisor/local] profile=${resolved.name} conv=${convId} spaces=${supervisor.results.map(r => r.profileName).join(',')}`);
+            return res.json({
+                conversation_id: convId,
+                conversationId: convId,
+                message_id: msgId,
+                messageId: msgId,
+                status: 'COMPLETED',
+                content: supervisor.answer,
+                attachments: [{ text: { content: supervisor.answer } }],
+                route: {
+                    assistantProfile: resolved.name,
+                    routeLabel: resolved.profile.agentName || 'Supervisor',
+                    spaceResults: supervisor.results.map(r => ({
+                        profileName: r.profileName,
+                        ok: r.ok,
+                        status: r.status || (r.ok ? 'COMPLETED' : 'ERROR'),
+                    })),
+                },
+            });
+        }
+
+        if (!host || !ep) {
+            return res.status(400).json({ error: 'Supervisor serving endpoint profile requires host and endpoint.' });
+        }
+
+        const body = JSON.stringify({
+            messages: [{ role: 'user', content: fullContent }],
+            stream: false
+        });
+        const data = await new Promise((resolve, reject) => {
+            const url = new URL(`${host}${ep}`);
+            const opts = {
+                hostname: url.hostname,
+                path: url.pathname + url.search,
+                method: 'POST',
+                headers: {
+                    'Authorization': `Bearer ${token}`,
+                    'Content-Type': 'application/json',
+                    'Content-Length': Buffer.byteLength(body)
+                }
+            };
+            const proto = url.protocol === 'https:' ? https : http;
+            const request = proto.request(opts, r => {
+                let raw = '';
+                r.on('data', d => raw += d);
+                r.on('end', () => {
+                    try { resolve(JSON.parse(raw)); }
+                    catch { reject(new Error(`Non-JSON response: ${raw.slice(0, 200)}`)); }
+                });
+            });
+            request.on('error', reject);
+            request.write(body);
+            request.end();
+        });
+
+        // Normalise to the same shape genie.ts expects
+        const convId  = data.conversation_id || `sv-${Date.now()}`;
+        const msgId   = data.message_id      || `sv-msg-${Date.now()}`;
+        const answer  = data.choices?.[0]?.message?.content
+                     || data.output?.content
+                     || data.content
+                     || JSON.stringify(data);
+
+        storeConversation(convId, resolved.profile.endpoint, resolved.name);
+        console.log(`[supervisor/start] profile=${resolved.name} conv=${convId}`);
+        res.json({
+            conversation_id: convId,
+            conversationId:  convId,
+            message_id:      msgId,
+            messageId:       msgId,
+            status:          'COMPLETED',
+            content:         answer,
+            attachments:     [{ text: { content: answer } }],
+            route:           { assistantProfile: resolved.name, routeLabel: resolved.profile.agentName || 'Supervisor' }
+        });
+    } catch (err) {
+        console.error('[supervisor/start]', err.message);
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// POST /supervisor/conversations/:conversationId/messages — follow-up turn
+app.post('/supervisor/conversations/:conversationId/messages', async (req, res) => {
+    const { conversationId } = req.params;
+    const resolved = resolveSupervisorProfile(req.body, req.headers);
+    if (!resolved) return res.status(400).json({ error: 'No supervisor profile configured.' });
+
+    const { content, contextText } = req.body;
+    if (!content || !String(content).trim()) {
+        return res.status(400).json({ error: 'Question content is required.' });
+    }
+
+    // For stateless serving endpoints, each turn is a fresh call.
+    // We send a user message; the supervisor handles its own memory.
+    req.body.assistantProfile = resolved.name;
+    return app._router.handle(Object.assign(req, { url: '/supervisor/conversations/start', path: '/supervisor/conversations/start', method: 'POST' }), res, () => {});
+});
+
+// GET /supervisor/conversations/:conversationId/messages/:messageId — poll
+// Supervisor responses are synchronous (COMPLETED on the start call) so this
+// endpoint returns the cached response immediately for polling compatibility.
+app.get('/supervisor/conversations/:conversationId/messages/:messageId', (req, res) => {
+    // The visual polls after startConversation — return COMPLETED immediately
+    // since the supervisor response was already resolved synchronously.
+    const msgId = req.params.messageId;
+    res.json({
+        id:              msgId,
+        message_id:      msgId,
+        status:          'COMPLETED',
+        content:         '(Supervisor answer was returned synchronously on conversation start.)',
+        attachments:     [],
+    });
 });
 
 // ── Start ─────────────────────────────────────────────────────────────────────

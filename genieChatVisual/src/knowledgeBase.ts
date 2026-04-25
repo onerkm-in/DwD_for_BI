@@ -10,7 +10,7 @@
  * can log which knowledge set produced each insight.
  */
 
-export const KB_VERSION = "1.0.0";
+export const KB_VERSION = "1.1.0";
 
 // ─── Chart selection rules ──────────────────────────────────────────────────
 
@@ -292,6 +292,37 @@ export const PBI_RULES: string[] = [
     "Accessible reports: set tab order, add alt-text to all visuals, ensure 4.5:1 contrast, test with screen reader."
 ];
 
+// ─── Supervisor & Fusion rules ──────────────────────────────────────────────
+
+export interface SupervisorRule {
+    id: string;
+    principle: string;
+    implementation: string;
+}
+
+export const SUPERVISOR_RULES: SupervisorRule[] = [
+    {
+        id: "fusion-integrity",
+        principle: "Preserve all numbers, percentages, and named entities exactly as stated in the source answers.",
+        implementation: "Do not round, estimate, or summarise away precise numerical data. If Space A says 45.2% and Space B says 45.3%, report both or explain the variance."
+    },
+    {
+        id: "fusion-conflict",
+        principle: "Highlight where spaces agree and explicitly note meaningful differences or contradictions.",
+        implementation: "Lead with: 'The spaces agree that... However, they differ on...'."
+    },
+    {
+        id: "fusion-conclusion",
+        principle: "Lead with a unified, high-level conclusion before diving into space-specific details.",
+        implementation: "Start the response with a 'UNIFIED CONCLUSION' section."
+    },
+    {
+        id: "fusion-clarity",
+        principle: "Do not ask clarifying questions during synthesis — use all available data to provide the best possible combined answer.",
+        implementation: "Synthesise with the data you have. If data is missing for one space, state 'Data not available for [Space Label]'."
+    }
+];
+
 // ─── Org-extensible KB entries ───────────────────────────────────────────────
 
 /**
@@ -372,18 +403,43 @@ export function getKBSystemPrompt(includeCharts = true, includeStats = true, inc
 }
 
 /**
+ * Compose a system prompt for the Supervisor agent to use during synthesis/fusion.
+ */
+export function getSupervisorSystemPrompt(customPrompt?: string): string {
+    const sections: string[] = [];
+    sections.push(`[Supervisor Synthesis v${KB_VERSION}]`);
+
+    if (customPrompt && customPrompt.trim()) {
+        sections.push(customPrompt.trim());
+    } else {
+        sections.push("You are a Supervisor Agent. Your task is to synthesise answers from multiple Genie spaces into a single, complete, accurate response.");
+        sections.push("RULES:");
+        SUPERVISOR_RULES.forEach(r => sections.push(`- ${r.principle} ${r.implementation}`));
+    }
+
+    return sections.join("\n\n");
+}
+
+/**
  * Compact version for chat questions (shorter, chart-rules only stripped).
  * Used in single-turn chat calls where token budget is tighter.
  */
-export function getKBChatHint(): string {
+export function getKBChatHint(includeStats = true, includeReporting = true): string {
+    const rules: string[] = [];
+    if (includeStats) {
+        rules.push(STAT_RULES[0].rule);
+        rules.push(STAT_RULES[6].rule);
+    }
+    if (includeReporting) {
+        rules.push(REPORTING_RULES[0].principle);
+        rules.push(REPORTING_RULES[4].principle);
+    }
+
+    if (rules.length === 0) return "";
+
     const lines = [
         `[Analytics v${KB_VERSION}]`,
-        "Key rules: " + [
-            STAT_RULES[0].rule,
-            STAT_RULES[6].rule,
-            REPORTING_RULES[0].principle,
-            REPORTING_RULES[4].principle
-        ].join(" | ")
+        "Key rules: " + rules.join(" | ")
     ];
     return lines.join("\n");
 }

@@ -14,6 +14,7 @@ import {
     AssistantIntent,
     GenieClient,
     GenieConfig,
+    GenieHistoryEntry,
     GenieMessage,
     OutputMode,
     UserMode
@@ -23,6 +24,7 @@ import {
     toGenieVisualSettings,
     VisualFormattingSettingsModel
 } from "./settings";
+import { getKBSystemPrompt, getKBChatHint, parseOrgRules, getSupervisorSystemPrompt } from "./knowledgeBase";
 import {
     ALL_FILTER_VALUE,
     AREA_PROMPTS,
@@ -38,6 +40,10 @@ import {
     buildLinePoints,
     buildLocalHomeModel,
     CHART_OPTIONS,
+    ChartKind,
+    ChartRange,
+    ChartSeriesPoint,
+    ClusteredSeriesPoint,
     collectHighlights,
     computePointY,
     copyText,
@@ -45,6 +51,7 @@ import {
     createRiskInsights,
     createOpportunityInsights,
     createChangeInsights,
+    DataShape,
     dedupeActions,
     describeScope,
     detectNumericColumns,
@@ -66,6 +73,7 @@ import {
     getDefaultViewMode,
     getRoleSubtitle,
     getYAxisTicks,
+    GuidedArea,
     highlightSql,
     INSIGHTS_PROMPT_SUGGESTIONS,
     isClarifyingQuestion,
@@ -82,14 +90,8 @@ import {
     STATIC_ACTIONS,
     titleCase,
     validateAssignedFields,
-    type ChartKind,
-    type ChartRange,
-    type ChartSeriesPoint,
-    type ClusteredSeriesPoint,
-    type DataShape,
-    type FormatRule,
-    type GuidedArea,
 } from "./visualHelpers";
+import { buildThemeStyle, mergeTheme, ThemeName } from "./themeConfig";
 
 import IViewport = powerbi.IViewport;
 import IVisual = powerbi.extensibility.visual.IVisual;
@@ -113,7 +115,9 @@ function buildActiveSpaces(settings: GenieVisualSettings, roleMode: UserMode): A
     const base = {
         host:             settings.host,
         apiBaseUrl:       settings.connectionMode === "gateway" ? "" : settings.apiBaseUrl,
-        assistantProfile: settings.assistantProfile,
+        assistantProfile: settings.connectionMode === "supervisor"
+            ? (settings.assistantProfile.trim() || "supervisor")
+            : settings.assistantProfile,
         token:            settings.token,
         spaceId:          settings.spaceId,
         warehouseId:      settings.warehouseId,
@@ -121,6 +125,14 @@ function buildActiveSpaces(settings: GenieVisualSettings, roleMode: UserMode): A
         userMode:         roleMode,
         connectionMode:   settings.connectionMode
     };
+
+    if (settings.connectionMode === "supervisor") {
+        return [{
+            key: "space1",
+            label: settings.supervisorAgentName.trim() || "Supervisor",
+            genieConfig: { ...base, spaceId: "" }
+        }];
+    }
 
     const spaces: ActiveSpaceConfig[] = [{ key: "space1", label: "Primary", genieConfig: base }];
     if (!settings.multiSpaceEnabled) return spaces;
@@ -151,6 +163,8 @@ interface ChatMessageViewModel extends GenieMessage {
     role: MessageRole;
     viewMode?: OutputMode;
     feedback?: "up" | "down";
+    feedbackComment?: string;
+    feedbackReason?: string;
     sourceQuestion?: string;
     statusSteps?: string[];
     currentStatus?: string;
@@ -233,9 +247,40 @@ export class Visual implements IVisual {
 
 function App(props: AppProps) {
     const roleMode = normalizeUserMode(props.context.dataUserRole || "manager");
+    const viewerUserKey = (props.context.dataUserId || "").trim().toLowerCase();
+    const canViewAllHistory = /^(author|admin|administrator|owner|superuser|super-user|developer)$/i.test(roleMode);
     const compact = props.viewport.width < 600;
     const canShowSql = props.settings.showSql || roleMode === "analyst";
     const canShowTrace = props.settings.showTrace || props.settings.devMode || roleMode === "analyst";
+
+    const kbFlags = useMemo(() => ({
+        enabled: props.settings.kbEnabled,
+        charts: props.settings.kbChartRules,
+        stats: props.settings.kbStatRules,
+        reporting: props.settings.kbReportingRules
+    }), [
+        props.settings.kbEnabled,
+        props.settings.kbChartRules,
+        props.settings.kbStatRules,
+        props.settings.kbReportingRules
+    ]);
+
+    const themeStyle = useMemo(() => {
+        const tokens = mergeTheme(props.settings.themeName as ThemeName, {
+            accent: props.settings.brandAccentColor,
+            text: props.settings.brandTextColor,
+            bg: props.settings.brandBgColor,
+            fontFamily: props.settings.brandFontFamily
+        });
+        return buildThemeStyle(tokens);
+    }, [
+        props.settings.themeName,
+        props.settings.brandAccentColor,
+        props.settings.brandTextColor,
+        props.settings.brandBgColor,
+        props.settings.brandFontFamily
+    ]);
+
     const guidedFilters = useMemo(
         () => pickGuidedFilters(props.context.availableFilters),
         [props.context.availableFilters]
@@ -279,6 +324,20 @@ function App(props: AppProps) {
     const [activeTab, setActiveTab] = useState<"insights" | "chat">("insights");
     const [insightsCustomPrompt, setInsightsCustomPrompt] = useState("");
     const [insightsActivePromptId, setInsightsActivePromptId] = useState<string | null>(null);
+    const [showHistory, setShowHistory] = useState(false);
+    const [historyItems, setHistoryItems] = useState<GenieHistoryEntry[]>([]);
+    const [historyBusy, setHistoryBusy] = useState(false);
+    const [historyError, setHistoryError] = useState("");
+    const [historyIncludeAll, setHistoryIncludeAll] = useState(false);
+
+    // ── Cross-space sync + fusion ─────────────────────────────────────────────
+    // syncMode: when on, every chat question is broadcast to ALL active spaces
+    //           in parallel; each space answer is stored in its own bucket.
+    // fusionPending: true while the synthesis call is in flight.
+    // fusionResult: the synthesised answer rendered above the normal chat area.
+    const [syncMode, setSyncMode] = useState(false);
+    const [fusionPending, setFusionPending] = useState(false);
+    const [fusionResult, setFusionResult] = useState<ChatMessageViewModel | null>(null);
     // Progressive load: one Genie call per section. Statuses are now per-space
     // (stageStatusesMap above). Titles are global because the stage structure
     // follows the active prompt set and is refreshed on each run.
@@ -472,10 +531,13 @@ function App(props: AppProps) {
     }, [messages.length]);
 
     const activeGenieConfig = activeSpace?.genieConfig;
+    const isSupervisorMode = props.settings.connectionMode === "supervisor";
     const isConfigured = activeGenieConfig
-        ? props.settings.apiBaseUrl.trim().length > 0
-            ? Boolean(activeGenieConfig.host.trim() && (activeGenieConfig.assistantProfile.trim().length > 0 || activeGenieConfig.spaceId.trim().length > 0))
-            : Boolean(activeGenieConfig.host.trim() && activeGenieConfig.token.trim() && activeGenieConfig.spaceId.trim())
+        ? isSupervisorMode
+            ? props.settings.apiBaseUrl.trim().length > 0
+            : props.settings.apiBaseUrl.trim().length > 0
+                ? Boolean(activeGenieConfig.host.trim() && (activeGenieConfig.assistantProfile.trim().length > 0 || activeGenieConfig.spaceId.trim().length > 0))
+                : Boolean(activeGenieConfig.host.trim() && activeGenieConfig.token.trim() && activeGenieConfig.spaceId.trim())
         : false;
 
     const runAssistant = async (input: string, intent: AssistantIntent) => {
@@ -483,7 +545,13 @@ function App(props: AppProps) {
         const client = activeClient;
         const spaceKey = activeSpaceKey;
         const conversationId = conversationMap[spaceKey] ?? "";
-        if (!trimmed || !client || !isConfigured || busy) {
+
+        // Client-side short-circuit for empty questions to prevent unnecessary proxy calls.
+        if (!trimmed) {
+            return;
+        }
+
+        if (!client || !isConfigured || busy) {
             return;
         }
 
@@ -516,7 +584,10 @@ function App(props: AppProps) {
                 selectedFilters,
                 props.settings.domainGuidance,
                 props.settings.sendContextToGenie,
-                { omitDomainGuidance: !!conversationId }
+                {
+                    omitDomainGuidance: !!conversationId,
+                    kbFlags
+                }
             );
             // contextText is intentionally empty: buildGenieRequest already embeds
             // context + guidance into `content`. Sending it again via the proxy's
@@ -561,6 +632,26 @@ function App(props: AppProps) {
                     suggestedActions: enrichedActions ?? response.suggestedActions
                 };
             }));
+            if (viewerUserKey) {
+                void client.saveHistory({
+                    id: createLocalId("hist"),
+                    ts: new Date().toISOString(),
+                    viewerUserKey,
+                    viewerRole: roleMode,
+                    assistantProfile: response.route?.assistantProfile ?? activeGenieConfig?.assistantProfile ?? props.settings.assistantProfile,
+                    spaceLabel: activeSpace?.label,
+                    conversationId: resolvedConversationId,
+                    messageId: response.id || pendingId,
+                    question: trimmed,
+                    answer: response.content ?? "",
+                    sql: response.sqlQuery,
+                    trace: response.trace,
+                    scope: currentScope,
+                    routeLabel: response.route?.routeLabel
+                }).then(() => {
+                    if (showHistory) void loadHistory();
+                }).catch(() => logSession("WARN", "Chat history could not be saved."));
+            }
             logSession("INFO", `Response received (conv=${resolvedConversationId})`);
             setQuestion("");
         } catch (error: any) {
@@ -578,6 +669,139 @@ function App(props: AppProps) {
             ));
         } finally {
             setBusy(false);
+        }
+    };
+
+    // Broadcast one question to every active space in parallel.
+    // Each space writes into its own messageMap bucket — no answer is lost.
+    // Returns a map of spaceKey → final assistant answer text for fusion.
+    const runSyncedAssistant = async (input: string, intent: AssistantIntent): Promise<Partial<Record<SpaceKey, string>>> => {
+        const trimmed = input.trim();
+        if (!trimmed || !isConfigured || busy) return {} as Partial<Record<SpaceKey, string>>;
+
+        setBusy(true);
+        setFusionResult(null);
+        logSession("INFO", `[Sync] Broadcasting to ${activeSpaces.length} spaces: ${trimmed.slice(0, 80)}`);
+
+        const results: Partial<Record<SpaceKey, string>> = {};
+
+        await Promise.allSettled(activeSpaces.map(async (space) => {
+            const client = clientMap.get(space.key);
+            if (!client) return;
+            const spaceKey = space.key;
+            const convId = conversationMap[spaceKey] ?? "";
+            const pendingId = createLocalId(`sync-${spaceKey}`);
+
+            setSpaceMessages(spaceKey, prev => [...prev,
+                { id: createLocalId("user"), role: "user", status: "COMPLETED", content: trimmed },
+                { id: pendingId, role: "assistant", status: "RUNNING", content: `[${space.label}] Thinking…`, viewMode: "narrative", sourceQuestion: trimmed, currentStatus: "Connecting…", statusSteps: ["Connecting…"] }
+            ]);
+
+            try {
+                const request = buildGenieRequest(
+                    trimmed, intent, props.context, selectedFilters,
+                    props.settings.domainGuidance, props.settings.sendContextToGenie,
+                    { omitDomainGuidance: !!convId, kbFlags }
+                );
+                const start = convId
+                    ? await client.sendMessage(convId, request, { intent, contextText: "" })
+                    : await client.startConversation(request, { intent, contextText: "" });
+                const resolvedConvId = start.conversationId || convId;
+                if (resolvedConvId) setConversationMap(prev => ({ ...prev, [spaceKey]: resolvedConvId }));
+
+                const response = await client.waitForMessageWithProgress(
+                    resolvedConvId, start.messageId,
+                    (progress) => {
+                        const label = `[${space.label}] ${formatGenieStatus(progress)}`;
+                        setSpaceMessages(spaceKey, prev => prev.map(m => {
+                            if (m.id !== pendingId) return m;
+                            const steps = m.statusSteps ?? [];
+                            return steps.includes(label) ? { ...m, currentStatus: label } : { ...m, currentStatus: label, statusSteps: [...steps, label] };
+                        }));
+                    }
+                );
+
+                setSpaceMessages(spaceKey, prev => prev.map(m => {
+                    if (m.id !== pendingId) return m;
+                    return { ...response, id: response.id || pendingId, role: "assistant" as MessageRole, viewMode: getDefaultViewMode(response, canShowSql, canShowTrace), sourceQuestion: trimmed };
+                }));
+                results[spaceKey] = response.content ?? "";
+                logSession("INFO", `[Sync] ${space.label} responded (${(response.content ?? "").length} chars)`);
+            } catch (err: any) {
+                const msg = err?.message ?? "Request failed";
+                logSession("ERROR", `[Sync] ${space.label}: ${msg}`);
+                setSpaceMessages(spaceKey, prev => prev.map(m => m.id === pendingId
+                    ? { id: pendingId, role: "system", status: "FAILED", content: `[${space.label}] ${msg}` }
+                    : m
+                ));
+            }
+        }));
+
+        setBusy(false);
+        setQuestion("");
+
+        // Auto-fuse if enabled
+        if (props.settings.supervisorAutoFusion && Object.keys(results).length > 1) {
+            void runFusion(trimmed, results);
+        }
+
+        return results as Partial<Record<SpaceKey, string>>;
+    };
+
+    // After sync, synthesise all space answers into one fused narrative via
+    // a single follow-up Genie call to the primary space.
+    const runFusion = async (question: string, spaceAnswers: Partial<Record<SpaceKey, string>>) => {
+        // Synthesis profile can be a specific profile name or space key
+        const synthProfile = props.settings.supervisorSynthesisProfile || "space1";
+        const primaryClient = clientMap.get(synthProfile as SpaceKey) || clientMap.get("space1");
+        if (!primaryClient) return;
+
+        const entries = activeSpaces
+            .filter(s => spaceAnswers[s.key])
+            .map(s => `### ${s.label}\n${spaceAnswers[s.key]}`);
+        if (entries.length < 2) return;
+
+        setFusionPending(true);
+        const fusionId = createLocalId("fusion");
+        setFusionResult({ id: fusionId, role: "assistant", status: "RUNNING", content: "", viewMode: "narrative", currentStatus: "Synthesising…", statusSteps: ["Synthesising…"] });
+
+        const synthPrompt = [
+            getSupervisorSystemPrompt(props.settings.supervisorSynthesisPrompt),
+            "",
+            `The user asked: "${question}"`,
+            "",
+            "SOURCE ANSWERS:",
+            ...entries
+        ].join("\n");
+
+        try {
+            const req = buildGenieRequest(synthPrompt, "summary", props.context, selectedFilters, "", false, { kbFlags });
+            const start = await primaryClient.startConversation(req, { intent: "summary", contextText: "" });
+            const response = await primaryClient.waitForMessageWithProgress(
+                start.conversationId, start.messageId,
+                (progress) => {
+                    setFusionResult(prev => {
+                        if (!prev) return prev;
+                        const label = formatGenieStatus(progress);
+                        const steps = prev.statusSteps ?? [];
+                        return steps.includes(label) ? { ...prev, currentStatus: label } : { ...prev, currentStatus: label, statusSteps: [...steps, label] };
+                    });
+                }
+            );
+            setFusionResult({
+                ...response,
+                id: response.id || fusionId,
+                role: "assistant",
+                status: "COMPLETED",
+                viewMode: "narrative",
+                sourceQuestion: question
+            });
+            logSession("INFO", `[Fusion] Synthesis complete (${(response.content ?? "").length} chars)`);
+        } catch (err: any) {
+            logSession("ERROR", `[Fusion] Synthesis failed: ${err?.message}`);
+            setFusionResult({ id: fusionId, role: "system", status: "FAILED", content: `Fusion synthesis failed: ${err?.message ?? "unknown error"}` });
+        } finally {
+            setFusionPending(false);
         }
     };
 
@@ -624,10 +848,43 @@ function App(props: AppProps) {
         void runAssistant(action.prompt ?? action.label, action.intent ?? mapAreaToIntent(area));
     };
 
-    const handleFeedback = async (message: ChatMessageViewModel, rating: "up" | "down") => {
+    const loadHistory = useCallback(async () => {
+        const client = activeClient;
+        if (!client || !isConfigured) return;
+        if (!viewerUserKey && !(canViewAllHistory && historyIncludeAll)) {
+            setHistoryError("Bind a User Identity measure (for example USERPRINCIPALNAME()) to retrieve personal chat history.");
+            return;
+        }
+        setHistoryBusy(true);
+        setHistoryError("");
+        try {
+            const items = await client.getHistory({
+                viewerUserKey,
+                viewerRole: roleMode,
+                includeAll: canViewAllHistory && historyIncludeAll,
+                assistantProfile: activeGenieConfig?.assistantProfile ?? props.settings.assistantProfile,
+                limit: 50
+            });
+            setHistoryItems(items);
+        } catch (error: any) {
+            setHistoryError(error?.message ?? "Could not load chat history.");
+        } finally {
+            setHistoryBusy(false);
+        }
+    }, [activeClient, activeGenieConfig?.assistantProfile, canViewAllHistory, historyIncludeAll, isConfigured, props.settings.assistantProfile, roleMode, viewerUserKey]);
+
+    useEffect(() => {
+        if (showHistory) {
+            void loadHistory();
+        }
+    }, [showHistory, loadHistory]);
+
+    const handleFeedback = async (message: ChatMessageViewModel, rating: "up" | "down", comment?: string) => {
         const spaceKey = activeSpaceKey;
+        const feedbackComment = rating === "up" ? (comment ?? "") : "";
+        const feedbackReason = rating === "down" ? (comment ?? "") : "";
         setSpaceMessages(spaceKey, previous => previous.map(entry =>
-            entry.id === message.id ? { ...entry, feedback: rating } : entry
+            entry.id === message.id ? { ...entry, feedback: rating, feedbackComment, feedbackReason } : entry
         ));
 
         const client = activeClient;
@@ -640,6 +897,9 @@ function App(props: AppProps) {
                 conversationId: (conversationMap[spaceKey] ?? "") || null,
                 messageId: message.id || null,
                 rating,
+                comment: comment ?? "",
+                feedbackComment,
+                feedbackReason,
                 question: message.sourceQuestion,
                 answer: message.content,
                 sql: message.sqlQuery,
@@ -647,8 +907,36 @@ function App(props: AppProps) {
                 scope: currentScope,
                 assistantProfile: message.route?.assistantProfile ?? activeGenieConfig?.assistantProfile ?? props.settings.assistantProfile,
                 routeLabel: message.route?.routeLabel
+                    ?? activeSpace?.label,
+                viewerUserKey,
+                viewerRole: roleMode,
+                spaceLabel: activeSpace?.label
             });
             logSession("INFO", stored ? "Feedback saved to proxy log." : "Feedback capture is available when the proxy is enabled.");
+            if (viewerUserKey) {
+                void client.saveHistory({
+                    id: createLocalId("fb"),
+                    ts: new Date().toISOString(),
+                    viewerUserKey,
+                    viewerRole: roleMode,
+                    assistantProfile: message.route?.assistantProfile ?? activeGenieConfig?.assistantProfile ?? props.settings.assistantProfile,
+                    spaceLabel: activeSpace?.label,
+                    conversationId: (conversationMap[spaceKey] ?? "") || null,
+                    messageId: message.id || null,
+                    question: message.sourceQuestion,
+                    answer: message.content,
+                    sql: message.sqlQuery,
+                    trace: message.trace,
+                    scope: currentScope,
+                    rating,
+                    feedbackComment,
+                    feedbackReason,
+                    routeLabel: message.route?.routeLabel ?? activeSpace?.label
+                }).then(() => {
+                    if (showHistory) void loadHistory();
+                }).catch(() => logSession("WARN", "Feedback history could not be saved."));
+            }
+            if (showHistory) void loadHistory();
         } catch {
             logSession("WARN", "Feedback could not be saved.");
         }
@@ -698,7 +986,7 @@ function App(props: AppProps) {
         });
 
         const hasOverride = !!(overridePrompt && overridePrompt.trim());
-        const stagePrompts = buildInsightsStagePrompts(props.context, roleMode);
+        const stagePrompts = buildInsightsStagePrompts(props.context, roleMode, kbFlags);
         const prompts: string[] = hasOverride
             ? [buildInsightsPrompt(props.context, overridePrompt, roleMode)]
             : stagePrompts.stages;
@@ -742,7 +1030,8 @@ function App(props: AppProps) {
                 props.context,
                 selectedFilters,
                 includeGuidance ? props.settings.domainGuidance : "",
-                props.settings.sendContextToGenie
+                props.settings.sendContextToGenie,
+                { kbFlags }
             );
             const start = await client.startConversation(req, { intent: "summary", contextText: "" });
             const response = await client.waitForMessageWithProgress(
@@ -821,7 +1110,7 @@ function App(props: AppProps) {
                 setInsightsBusyMap(previous => ({ ...previous, [spaceKey]: false }));
             }
         })();
-    }, [activeClient, activeSpaceKey, isConfigured, props.context, props.settings, selectedFilters, roleMode, canShowSql, canShowTrace, setSpaceInsightsResult, setSpaceStageStatuses]);
+    }, [activeClient, activeSpaceKey, isConfigured, props.context, props.settings, selectedFilters, roleMode, canShowSql, canShowTrace, setSpaceInsightsResult, setSpaceStageStatuses, kbFlags]);
 
     // ── AI Insights auto-fire ─────────────────────────────────────────────────
     useEffect(() => {
@@ -880,7 +1169,10 @@ function App(props: AppProps) {
     ]);
 
     return (
-        <div className={`gn-shell${props.settings.darkMode ? " gn-shell--dark" : ""}${compact ? " gn-compact" : ""}`}>
+        <div
+            className={`gn-shell${props.settings.darkMode ? " gn-shell--dark" : ""}${compact ? " gn-compact" : ""}`}
+            style={themeStyle}
+        >
             <div className="gn-header">
                 <div className="gn-header-left">
                     <span className="gn-logo"><svg aria-hidden="true" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M3 3h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-4l-3 3v-3H3a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" fill="#fff"/><path d="M10 5l.9 2.1L13 8l-2.1.9L10 11l-.9-2.1L7 8l2.1-.9L10 5z" fill="currentColor"/></svg></span>
@@ -1185,8 +1477,128 @@ function App(props: AppProps) {
 
             {activeTab === "chat" && (
                 <>
+                    <div className="gn-history-bar">
+                        <button
+                            type="button"
+                            className="gn-pill gn-pill--compact"
+                            disabled={!isConfigured}
+                            onClick={() => setShowHistory(prev => !prev)}
+                        >
+                            {showHistory ? "Hide history" : "Show history"}
+                        </button>
+                        {canViewAllHistory && (
+                            <label className="gn-history-toggle">
+                                <input
+                                    type="checkbox"
+                                    checked={historyIncludeAll}
+                                    onChange={e => setHistoryIncludeAll(e.target.checked)}
+                                />
+                                <span>Author view: all users</span>
+                            </label>
+                        )}
+                        {!viewerUserKey && (
+                            <span className="gn-history-hint">Bind User Identity to enable per-user retrieval.</span>
+                        )}
+                    </div>
+                    {showHistory && (
+                        <div className="gn-history-panel">
+                            <div className="gn-history-panel-head">
+                                <strong>Chat History</strong>
+                                <button className="gn-pill gn-pill--compact" disabled={historyBusy} onClick={() => void loadHistory()}>
+                                    Refresh
+                                </button>
+                            </div>
+                            {historyError && <div className="gn-history-error">{historyError}</div>}
+                            {historyBusy ? (
+                                <div className="gn-history-empty">Loading history...</div>
+                            ) : historyItems.length === 0 && !historyError ? (
+                                <div className="gn-history-empty">No saved history for this scope yet.</div>
+                            ) : (
+                                <div className="gn-history-list">
+                                    {historyItems.map(item => (
+                                        <button
+                                            key={item.id}
+                                            type="button"
+                                            className="gn-history-item"
+                                            onClick={() => {
+                                                const restored: ChatMessageViewModel[] = [
+                                                    {
+                                                        id: `${item.id}-q`,
+                                                        role: "user",
+                                                        status: "COMPLETED",
+                                                        content: item.question ?? ""
+                                                    },
+                                                    {
+                                                        id: item.messageId || `${item.id}-a`,
+                                                        role: "assistant",
+                                                        status: "COMPLETED",
+                                                        content: item.answer ?? "",
+                                                        viewMode: "narrative",
+                                                        sourceQuestion: item.question,
+                                                        feedback: item.rating,
+                                                        feedbackComment: item.feedbackComment,
+                                                        feedbackReason: item.feedbackReason,
+                                                        route: {
+                                                            assistantProfile: item.assistantProfile,
+                                                            routeLabel: item.spaceLabel
+                                                        }
+                                                    }
+                                                ];
+                                                setActiveMessages(restored);
+                                            }}
+                                        >
+                                            <span className="gn-history-meta">
+                                                {item.spaceLabel || item.assistantProfile || "Assistant"} · {item.ts ? new Date(item.ts).toLocaleString() : ""}
+                                            </span>
+                                            <span className="gn-history-question">{item.question}</span>
+                                            {item.rating && <span className={`gn-history-rating gn-history-rating--${item.rating}`}>{item.rating === "up" ? "Liked" : "Disliked"}</span>}
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    )}
                     <div className="gn-chat-area" ref={activeTab === "chat" ? chatRef : undefined}>
-                        {messages.length === 0 ? (
+                        {syncMode && activeSpaces.length > 1 ? (
+                            // ── Multi-pane: one column per space, side-by-side ──
+                            <div className="gn-multi-pane">
+                                {activeSpaces.map(space => {
+                                    const spaceMessages = messageMap[space.key] ?? [];
+                                    return (
+                                        <div key={space.key} className={`gn-pane${space.key === activeSpaceKey ? " gn-pane--active" : ""}`}>
+                                            <div className="gn-pane-header">
+                                                <span className="gn-pane-label">{space.label}</span>
+                                                <button
+                                                    type="button"
+                                                    className="gn-pane-focus"
+                                                    title="Focus this space"
+                                                    onClick={() => handleSpaceSwitch(space.key)}
+                                                >
+                                                    {space.key === activeSpaceKey ? "● Active" : "○ Focus"}
+                                                </button>
+                                            </div>
+                                            <div className="gn-pane-body">
+                                                {spaceMessages.length === 0
+                                                    ? <div className="gn-pane-empty">No messages yet — send a question above.</div>
+                                                    : spaceMessages.map(message => (
+                                                        <MessageCard
+                                                            key={message.id}
+                                                            canShowSql={canShowSql}
+                                                            canShowTrace={canShowTrace}
+                                                            message={message}
+                                                            settings={props.settings}
+                                                            onFeedback={handleFeedback}
+                                                            setMessages={(next) => setSpaceMessages(space.key, next)}
+                                                            submit={(input, intent) => void runAssistant(input, intent)}
+                                                        />
+                                                    ))
+                                                }
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        ) : messages.length === 0 ? (
                             <WelcomeSection
                                 home={home}
                                 roleMode={roleMode}
@@ -1259,6 +1671,64 @@ function App(props: AppProps) {
                         )}
                     </div>
 
+                    {props.settings.multiSpaceEnabled && activeSpaces.length > 1 && (
+                        <div className="gn-sync-bar">
+                            <label className="gn-sync-toggle" title="Broadcast every question to all spaces simultaneously">
+                                <input
+                                    type="checkbox"
+                                    checked={syncMode}
+                                    onChange={e => {
+                                        setSyncMode(e.target.checked);
+                                        if (!e.target.checked) setFusionResult(null);
+                                    }}
+                                />
+                                <span>Sync all spaces</span>
+                            </label>
+                            {syncMode && fusionResult && fusionResult.status === "COMPLETED" && (
+                                <button
+                                    type="button"
+                                    className="gn-pill gn-pill--compact gn-fusion-copy"
+                                    onClick={() => fusionResult.content && void copyText(fusionResult.content)}
+                                    title="Copy fused answer"
+                                >
+                                    📋 Copy fusion
+                                </button>
+                            )}
+                            {syncMode && messages.length > 0 && !fusionPending && (
+                                <button
+                                    type="button"
+                                    className="gn-pill gn-pill--compact gn-fusion-btn"
+                                    disabled={busy || fusionPending}
+                                    title="Synthesise all space answers into one fused response"
+                                    onClick={() => {
+                                        const lastQ = [...(messageMap[activeSpaceKey] ?? [])].reverse().find(m => m.role === "user")?.content ?? "";
+                                        const answers = Object.fromEntries(
+                                            activeSpaces.map(s => [s.key, [...(messageMap[s.key] ?? [])].reverse().find(m => m.role === "assistant")?.content ?? ""])
+                                        ) as Partial<Record<SpaceKey, string>>;
+                                        void runFusion(lastQ, answers);
+                                    }}
+                                >
+                                    ⚡ Fuse answers
+                                </button>
+                            )}
+                            {fusionPending && <span className="gn-fusion-pending">Synthesising…</span>}
+                        </div>
+                    )}
+
+                    {syncMode && fusionResult && (
+                        <div className={`gn-fusion-result${fusionResult.status === "RUNNING" ? " gn-fusion-result--loading" : fusionResult.status === "FAILED" ? " gn-fusion-result--error" : ""}`}>
+                            <div className="gn-fusion-result-head">
+                                <span className="gn-fusion-badge">⚡ Fused Answer</span>
+                                <span className="gn-fusion-spaces">{activeSpaces.map(s => s.label).join(" + ")}</span>
+                                <button className="gn-pill gn-pill--compact" onClick={() => setFusionResult(null)}>✕</button>
+                            </div>
+                            {fusionResult.status === "RUNNING"
+                                ? <div className="gn-fusion-loading"><span className="gn-spinner" /> {fusionResult.currentStatus}</div>
+                                : <div className="gn-fusion-body">{fusionResult.content}</div>
+                            }
+                        </div>
+                    )}
+
                     <div className="gn-compose">
                         <div className="gn-compose-input-wrap" title="Enter to send · Shift+Enter for new line">
                             <textarea
@@ -1269,17 +1739,27 @@ function App(props: AppProps) {
                                     if (event.key === "Enter" && !event.shiftKey) {
                                         event.preventDefault();
                                         if (question.trim() && isConfigured && !busy) {
-                                            void runAssistant(question, mapAreaToIntent(area));
+                                            if (syncMode && activeSpaces.length > 1) {
+                                                void runSyncedAssistant(question, mapAreaToIntent(area));
+                                            } else {
+                                                void runAssistant(question, mapAreaToIntent(area));
+                                            }
                                         }
                                     }
                                 }}
-                                placeholder="Ask a question about your data..."
+                                placeholder={syncMode && activeSpaces.length > 1 ? "Ask all spaces simultaneously…" : "Ask a question about your data..."}
                                 rows={1}
                             />
                             <button
                                 className="gn-send"
                                 disabled={busy || !question.trim() || !isConfigured}
-                                onClick={() => void runAssistant(question, mapAreaToIntent(area))}
+                                onClick={() => {
+                                    if (syncMode && activeSpaces.length > 1) {
+                                        void runSyncedAssistant(question, mapAreaToIntent(area));
+                                    } else {
+                                        void runAssistant(question, mapAreaToIntent(area));
+                                    }
+                                }}
                                 aria-label="Send"
                             >
                                 ↑
@@ -1409,7 +1889,7 @@ function MessageCard(props: {
     canShowTrace: boolean;
     message: ChatMessageViewModel;
     settings: GenieVisualSettings;
-    onFeedback: (message: ChatMessageViewModel, rating: "up" | "down") => void;
+    onFeedback: (message: ChatMessageViewModel, rating: "up" | "down", comment?: string) => void;
     setMessages: React.Dispatch<React.SetStateAction<ChatMessageViewModel[]>>;
     submit: (input: string, intent: AssistantIntent) => void;
 }) {
@@ -1417,6 +1897,7 @@ function MessageCard(props: {
     const activeView = props.message.viewMode && availableViews.includes(props.message.viewMode)
         ? props.message.viewMode
         : availableViews[0];
+    const [feedbackDraft, setFeedbackDraft] = useState(props.message.feedbackComment || props.message.feedbackReason || "");
 
     if (props.message.role === "user") {
         return (
@@ -1472,13 +1953,13 @@ function MessageCard(props: {
                         <span className="gn-feedback-label">Helpful?</span>
                         <button
                             className={`gn-feedback-btn${props.message.feedback === "up" ? " gn-feedback-btn--active" : ""}`}
-                            onClick={() => props.onFeedback(props.message, "up")}
+                            onClick={() => props.onFeedback(props.message, "up", feedbackDraft)}
                         >
                             👍
                         </button>
                         <button
                             className={`gn-feedback-btn${props.message.feedback === "down" ? " gn-feedback-btn--active" : ""}`}
-                            onClick={() => props.onFeedback(props.message, "down")}
+                            onClick={() => props.onFeedback(props.message, "down", feedbackDraft)}
                         >
                             👎
                         </button>
@@ -1490,10 +1971,53 @@ function MessageCard(props: {
                         }}>
                             ⎘ Copy answer
                         </button>
+                        {props.message.feedback && (
+                            <div className="gn-feedback-comment">
+                                <input
+                                    type="text"
+                                    value={feedbackDraft}
+                                    onChange={event => setFeedbackDraft(event.target.value)}
+                                    placeholder={props.message.feedback === "down" ? "Optional: what went wrong?" : "Optional: add a comment"}
+                                    aria-label={props.message.feedback === "down" ? "Optional dislike reason" : "Optional like comment"}
+                                />
+                                <button
+                                    type="button"
+                                    className="gn-pill gn-pill--compact"
+                                    onClick={() => props.onFeedback(props.message, props.message.feedback!, feedbackDraft)}
+                                >
+                                    Save
+                                </button>
+                            </div>
+                        )}
                     </div>
                 )}
 
-                {(props.message.route?.assistantProfile || props.message.route?.routedSpaceId) && (
+                {/* Supervisor breadcrumbs — show which spaces were consulted */}
+                {props.message.route?.spaceResults && props.message.route.spaceResults.length > 0 && (
+                    <div className="gn-breadcrumbs">
+                        <span className="gn-breadcrumbs-label">Sources consulted:</span>
+                        <div className="gn-breadcrumbs-chips">
+                            {props.message.route.spaceResults.map(sr => (
+                                <span
+                                    key={sr.profileName}
+                                    className={`gn-breadcrumb-chip gn-breadcrumb-chip--${sr.ok ? "ok" : "err"}`}
+                                    title={sr.ok ? `${sr.profileName} responded (${sr.status})` : `${sr.profileName} unavailable (${sr.status})`}
+                                >
+                                    {sr.ok ? "✓" : "✕"} {sr.profileName}
+                                </span>
+                            ))}
+                        </div>
+                        {/* Fallback banner: synthesis model was unavailable */}
+                        {(props.message.content ?? "").startsWith("Supervisor synthesis model was unavailable") && (
+                            <div className="gn-breadcrumbs-fallback">
+                                ⚠ Synthesis model unavailable — showing raw space results below.
+                            </div>
+                        )}
+                    </div>
+                )}
+
+                {/* Standard single-space route metadata */}
+                {!props.message.route?.spaceResults && (props.message.route?.assistantProfile || props.message.route?.routedSpaceId) && (
                     <div className="gn-route-meta">
                         {props.message.route?.assistantProfile && <span>Profile: {props.message.route.assistantProfile}</span>}
                         {props.message.route?.routedSpaceId && <span>Space: {props.message.route.routedSpaceId}</span>}
@@ -1671,40 +2195,47 @@ function renderChartBody(
     chartRange: ChartRange,
     dataShape: DataShape
 ): React.ReactNode {
-    const visibleSeries = series.slice(0, 12);
+    const CAP = 12;
+    const visibleSeries = series.slice(0, CAP);
+    const capWarning = series.length > CAP
+        ? <div className="gn-chart-cap-warning">Showing first {CAP} of {series.length} data points</div>
+        : null;
 
     if (chartType === "clustered-bar" && clustered.length > 0) {
         return <ClusteredBarChart clustered={clustered} />;
     }
 
     if (chartType === "donut" && visibleSeries.length > 0) {
-        return <DonutChart series={visibleSeries} />;
+        return <>{capWarning}<DonutChart series={visibleSeries} /></>;
     }
 
     if (chartType === "area" && visibleSeries.length > 0) {
-        return <LineAreaChart series={visibleSeries} chartRange={chartRange} filled={true} />;
+        return <>{capWarning}<LineAreaChart series={visibleSeries} chartRange={chartRange} filled={true} /></>;
     }
 
     if (chartType === "line" && visibleSeries.length > 0) {
-        return <LineAreaChart series={visibleSeries} chartRange={chartRange} filled={false} />;
+        return <>{capWarning}<LineAreaChart series={visibleSeries} chartRange={chartRange} filled={false} /></>;
     }
 
     // Default: bar
     return (
-        <div className="gn-chart-bars">
-            {visibleSeries.map(point => (
-                <div key={point.label} className="gn-bar-row">
-                    <div className="gn-bar-label">{point.label}</div>
-                    <div className="gn-bar-track">
-                        <div className="gn-bar-axis" style={{ left: `${chartRange.zeroRatio * 100}%` }} />
-                        <div className="gn-bar-fill" style={buildBarStyle(point.value, chartRange)}>
-                            <span className="gn-bar-fill-label">{formatNumber(point.value)}</span>
+        <>
+            {capWarning}
+            <div className="gn-chart-bars">
+                {visibleSeries.map(point => (
+                    <div key={point.label} className="gn-bar-row">
+                        <div className="gn-bar-label">{point.label}</div>
+                        <div className="gn-bar-track">
+                            <div className="gn-bar-axis" style={{ left: `${chartRange.zeroRatio * 100}%` }} />
+                            <div className="gn-bar-fill" style={buildBarStyle(point.value, chartRange)}>
+                                <span className="gn-bar-fill-label">{formatNumber(point.value)}</span>
+                            </div>
                         </div>
+                        <div className="gn-bar-value">{formatNumber(point.value)}</div>
                     </div>
-                    <div className="gn-bar-value">{formatNumber(point.value)}</div>
-                </div>
-            ))}
-        </div>
+                ))}
+            </div>
+        </>
     );
 }
 
@@ -1892,6 +2423,7 @@ function renderNarrative(text: string): React.ReactNode {
     const lines = text.split("\n");
     const elements: React.ReactNode[] = [];
     let listItems: React.ReactNode[] = [];
+    let i = 0;
 
     const flushList = () => {
         if (listItems.length > 0) {
@@ -1900,22 +2432,60 @@ function renderNarrative(text: string): React.ReactNode {
         }
     };
 
-    lines.forEach((line, li) => {
+    while (i < lines.length) {
+        const line = lines[i];
         const trimmed = line.trim();
-        if (!trimmed) {
+
+        if (!trimmed) { flushList(); i++; continue; }
+
+        // ## / ### headings
+        if (/^###\s+/.test(trimmed)) {
             flushList();
-            return;
+            elements.push(<h3 key={`h3-${i}`} className="gn-narrative-h3">{inlineFormat(trimmed.replace(/^###\s+/, ""))}</h3>);
+            i++; continue;
+        }
+        if (/^##\s+/.test(trimmed)) {
+            flushList();
+            elements.push(<h2 key={`h2-${i}`} className="gn-narrative-h2">{inlineFormat(trimmed.replace(/^##\s+/, ""))}</h2>);
+            i++; continue;
+        }
+
+        // Pipe table: current line is a header row, next is a separator
+        if (/^\|.+\|$/.test(trimmed) && i + 1 < lines.length && /^\|[\s:|-]+\|$/.test(lines[i + 1].trim())) {
+            flushList();
+            const headerCells = trimmed.split("|").slice(1, -1).map(c => c.trim());
+            i += 2; // skip header + separator
+            const tableRows: React.ReactNode[] = [];
+            while (i < lines.length && /^\|.+\|$/.test(lines[i].trim())) {
+                const cells = lines[i].trim().split("|").slice(1, -1).map(c => c.trim());
+                tableRows.push(
+                    <tr key={`tr-${i}`}>
+                        {cells.map((c, ci) => <td key={ci} className="gn-narrative-td">{inlineFormat(c)}</td>)}
+                    </tr>
+                );
+                i++;
+            }
+            elements.push(
+                <div key={`tbl-${elements.length}`} className="gn-narrative-table-wrap">
+                    <table className="gn-narrative-table">
+                        <thead><tr>{headerCells.map((h, hi) => <th key={hi} className="gn-narrative-th">{inlineFormat(h)}</th>)}</tr></thead>
+                        <tbody>{tableRows}</tbody>
+                    </table>
+                </div>
+            );
+            continue;
         }
 
         // Bullet list item
         if (/^[-*•]\s+/.test(trimmed)) {
-            listItems.push(<li key={`li-${li}`}>{inlineFormat(trimmed.replace(/^[-*•]\s+/, ""))}</li>);
-            return;
+            listItems.push(<li key={`li-${i}`}>{inlineFormat(trimmed.replace(/^[-*•]\s+/, ""))}</li>);
+            i++; continue;
         }
 
         flushList();
-        elements.push(<p key={`p-${li}`} className="gn-narrative-p">{inlineFormat(trimmed)}</p>);
-    });
+        elements.push(<p key={`p-${i}`} className="gn-narrative-p">{inlineFormat(trimmed)}</p>);
+        i++;
+    }
 
     flushList();
     return <>{elements}</>;

@@ -18,7 +18,7 @@ export type AssistantIntent =
     | "summary";
 export type OutputMode = "narrative" | "chart" | "table" | "sql" | "trace";
 
-export type ConnectionMode = "auto" | "proxy" | "direct" | "gateway" | "azure-openai" | "bedrock";
+export type ConnectionMode = "auto" | "proxy" | "direct" | "gateway" | "azure-openai" | "bedrock" | "supervisor";
 
 export interface GenieConfig {
     host: string;
@@ -75,6 +75,12 @@ export interface AssistantRouteMeta {
     routedIntent?: string;
     routeLabel?: string;
     source?: string;
+    /** Metadata from supervisor agent explaining which spaces were queried */
+    spaceResults?: Array<{
+        profileName: string;
+        ok: boolean;
+        status: string;
+    }>;
 }
 
 export interface GenieMessage {
@@ -94,6 +100,8 @@ export interface GenieFeedbackPayload {
     messageId?: string | null;
     rating: "up" | "down";
     comment?: string;
+    feedbackComment?: string;
+    feedbackReason?: string;
     question?: string;
     answer?: string;
     sql?: string;
@@ -101,6 +109,37 @@ export interface GenieFeedbackPayload {
     scope?: string;
     assistantProfile?: string;
     routeLabel?: string;
+    viewerUserKey?: string;
+    viewerRole?: string;
+    spaceLabel?: string;
+}
+
+export interface GenieHistoryEntry {
+    id: string;
+    ts: string;
+    viewerUserKey: string;
+    viewerRole?: string;
+    assistantProfile?: string;
+    spaceLabel?: string;
+    conversationId?: string | null;
+    messageId?: string | null;
+    question?: string;
+    answer?: string;
+    sql?: string;
+    trace?: string[];
+    rating?: "up" | "down";
+    feedbackComment?: string;
+    feedbackReason?: string;
+    scope?: string;
+    routeLabel?: string;
+}
+
+export interface GenieHistoryPayload {
+    viewerUserKey?: string;
+    viewerRole?: string;
+    includeAll?: boolean;
+    assistantProfile?: string;
+    limit?: number;
 }
 
 interface ConversationStartResult {
@@ -115,630 +154,190 @@ interface SendOptions {
 }
 
 export class GenieClient {
-    private host: string;
-    private apiBaseUrl: string;
-    private assistantProfile: string;
-    private token: string;
-    private spaceId: string;
-    private userMode: UserMode;
-    private connectionMode: ConnectionMode;
-    private warehouseId: string;
-    private proxyKey: string;
-    /** In-flight XHRs so we can abort on client replacement / unmount. */
-    private inflight: Set<XMLHttpRequest> = new Set();
-    /** When true, further requests reject immediately and polling exits. */
-    private cancelled: boolean = false;
-    /** Memoised warehouse-state check so direct mode doesn't probe every call. */
-    private warehouseKnownRunning: boolean = false;
-    private rpcId: number = 1;
+    private config: GenieConfig;
+    private activeXhrs: XMLHttpRequest[] = [];
 
     constructor(config: GenieConfig) {
-        this.host = config.host.replace(/\/$/, "");
-        this.apiBaseUrl = (config.apiBaseUrl ?? "").replace(/\/$/, "");
-        this.assistantProfile = (config.assistantProfile ?? "").trim();
-        this.token = config.token;
-        this.spaceId = (config.spaceId ?? "").trim();
-        this.userMode = config.userMode ?? "manager";
-        this.connectionMode = config.connectionMode ?? "auto";
-        this.warehouseId = (config.warehouseId ?? "").trim();
-        this.proxyKey = (config.proxyKey ?? "").trim();
+        this.config = config;
     }
 
-    /**
-     * Abort all in-flight requests and mark the client as cancelled.
-     * Safe to call multiple times. After cancel(), the client should be
-     * discarded — construct a new GenieClient for future requests.
-     */
-    cancel(): void {
-        this.cancelled = true;
-        for (const xhr of this.inflight) {
-            try { xhr.abort(); } catch { /* ignore */ }
+    public cancel(): void {
+        this.activeXhrs.forEach(xhr => xhr.abort());
+        this.activeXhrs = [];
+    }
+
+    private isSupervisorMode(): boolean {
+        return this.config.connectionMode === "supervisor";
+    }
+
+    private getBaseUrl(): string {
+        const base = (this.config.apiBaseUrl || "").replace(/\/$/, "");
+        if (this.isSupervisorMode()) {
+            return `${base}/supervisor`;
         }
-        this.inflight.clear();
+        return `${base}/assistant`;
     }
 
-    private isProxyMode(): boolean {
-        if (this.connectionMode === "proxy") return true;
-        if (this.connectionMode === "direct") return false;
-        if (this.connectionMode === "gateway") return false;
-        if (this.connectionMode === "azure-openai") return false;
-        if (this.connectionMode === "bedrock") return false;
-        // Auto: proxy whenever the user has supplied an API Base URL.
-        return this.apiBaseUrl.length > 0;
-    }
-
-    private isGatewayMode(): boolean {
-        return this.connectionMode === "gateway";
-    }
-
-    private isAzureOpenAiMode(): boolean {
-        return this.connectionMode === "azure-openai";
-    }
-
-    private isBedrockMode(): boolean {
-        return this.connectionMode === "bedrock";
-    }
-
-    private genieBaseUrl(): string {
-        const root = this.apiBaseUrl || this.host;
-        return `${root}/api/2.0/genie/spaces/${this.spaceId}`;
-    }
-
-    private mcpBaseUrl(): string {
-        return `${this.host}/api/2.0/mcp/genie/${this.spaceId}`;
-    }
-
-    private assistantBaseUrl(): string {
-        return `${this.apiBaseUrl}/assistant`;
-    }
-
-    private azureOpenAiBaseUrl(): string {
-        return `${this.apiBaseUrl}/openai`;
-    }
-
-    private bedrockBaseUrl(): string {
-        return `${this.apiBaseUrl}/bedrock`;
-    }
-
-    private request(method: "GET" | "POST", url: string, body?: object): Promise<any> {
+    private request<T>(method: string, path: string, body?: any): Promise<T> {
         return new Promise((resolve, reject) => {
-            if (this.cancelled) {
-                reject(new Error("GenieClient is cancelled"));
-                return;
-            }
             const xhr = new XMLHttpRequest();
-            this.inflight.add(xhr);
-            const cleanup = () => this.inflight.delete(xhr);
+            this.activeXhrs.push(xhr);
+            
+            const url = `${this.getBaseUrl()}${path}`;
             xhr.open(method, url, true);
-            const proxyMode = this.isProxyMode();
-            const gatewayMode = this.isGatewayMode();
-            if (proxyMode) {
-                // Proxy routes authenticate via config.json / managed identity;
-                // send only the routing headers the proxy actually consumes.
-                if (this.host) {
-                    xhr.setRequestHeader("X-Genie-Target-Host", this.host);
-                }
-                if (this.proxyKey) {
-                    xhr.setRequestHeader("X-Genie-Key", this.proxyKey);
-                }
-                // Deliberately NOT forwarding the user's PAT to the proxy — that
-                // would give the proxy a token it doesn't need and leak the
-                // token via CORS/logs in non-local deployments.
-            } else if (this.isAzureOpenAiMode() || this.isBedrockMode()) {
-                // Azure OpenAI / Bedrock proxy: optional bearer + proxy shared key.
-                if (this.token.trim()) {
-                    xhr.setRequestHeader("Authorization", `Bearer ${this.token}`);
-                }
-                if (this.proxyKey) {
-                    xhr.setRequestHeader("X-Genie-Key", this.proxyKey);
-                }
-            } else if (this.token.trim()) {
-                // Direct mode: the PAT authenticates the call to Databricks.
-                xhr.setRequestHeader("Authorization", `Bearer ${this.token}`);
-            }
             xhr.setRequestHeader("Content-Type", "application/json");
-            xhr.timeout = 30000;
+            
+            if (this.config.proxyKey) {
+                xhr.setRequestHeader("X-Genie-Key", this.config.proxyKey);
+            }
+            if (this.config.assistantProfile) {
+                xhr.setRequestHeader("X-Assistant-Profile", this.config.assistantProfile);
+            }
 
-            xhr.onload = () => {
-                cleanup();
-                if (xhr.status >= 200 && xhr.status < 300) {
-                    try {
-                        resolve(JSON.parse(xhr.responseText));
-                    } catch {
-                        resolve({ raw: xhr.responseText });
+            xhr.onreadystatechange = () => {
+                if (xhr.readyState === 4) {
+                    this.activeXhrs = this.activeXhrs.filter(x => x !== xhr);
+                    if (xhr.status >= 200 && xhr.status < 300) {
+                        try {
+                            resolve(JSON.parse(xhr.responseText));
+                        } catch (e) {
+                            reject(new Error("Failed to parse response"));
+                        }
+                    } else {
+                        try {
+                            const error = JSON.parse(xhr.responseText);
+                            reject(new Error(error.error || `Request failed with status ${xhr.status}`));
+                        } catch (e) {
+                            reject(new Error(`Request failed with status ${xhr.status}`));
+                        }
                     }
-                    return;
                 }
-
-                reject(new Error(
-                    `Databricks API returned ${xhr.status}: ${xhr.responseText.substring(0, 300)}`
-                ));
             };
 
             xhr.onerror = () => {
-                cleanup();
-                reject(new Error(
-                    "Power BI Desktop blocked the browser request before Databricks returned an HTTP response. " +
-                    "This is usually a custom-visual WebAccess, TLS, proxy, or CORS/preflight restriction rather than a bad assistant profile. " +
-                    "If the host is reachable outside Power BI, use a backend proxy/service instead of direct browser calls."
-                ));
-            };
-
-            xhr.ontimeout = () => {
-                cleanup();
-                reject(new Error("Request timed out after 30 seconds. Check your network and Databricks host URL."));
-            };
-
-            xhr.onabort = () => {
-                cleanup();
-                reject(new Error("Request aborted"));
+                this.activeXhrs = this.activeXhrs.filter(x => x !== xhr);
+                reject(new Error("Network error"));
             };
 
             xhr.send(body ? JSON.stringify(body) : null);
         });
     }
 
-    async testConnection(): Promise<{ ok: boolean; detail: string }> {
+    public async testConnection(): Promise<{ ok: boolean; detail: string }> {
         try {
-            if (this.isAzureOpenAiMode()) {
-                const data = await this.request("GET", `${this.azureOpenAiBaseUrl()}/health`);
-                return {
-                    ok: true,
-                    detail: `Connected to Azure OpenAI proxy. Model: ${data.model ?? "configured in proxy"}.`
-                };
+            if (this.isSupervisorMode()) {
+                const data = await this.request<any>("GET", "/health");
+                return { ok: true, detail: `Connected to Supervisor Agent: ${data.agentName ?? "Supervisor"} (profile: ${data.profile ?? "supervisor"}).` };
             }
-
-            if (this.isBedrockMode()) {
-                const data = await this.request("GET", `${this.bedrockBaseUrl()}/health`);
-                return {
-                    ok: true,
-                    detail: `Connected to AWS Bedrock proxy. Model: ${data.model ?? "configured in proxy"}.`
-                };
-            }
-
-            if (this.isGatewayMode()) {
-                await this.mcpCall("tools/list", {});
-                return {
-                    ok: true,
-                    detail: "Connected through Databricks MCP gateway."
-                };
-            }
-
-            if (this.isProxyMode()) {
-                const data = await this.request(
-                    "GET",
-                    `${this.assistantBaseUrl()}/capabilities?assistantProfile=${encodeURIComponent(this.assistantProfile || "default")}`
-                );
-                return {
-                    ok: true,
-                    detail: `Connected through assistant profile ${(data.assistantProfile ?? this.assistantProfile) || "default"}.`
-                };
-            }
-
-            const data = await this.request("GET", `${this.genieBaseUrl()}/conversations`);
-            return {
-                ok: true,
-                detail: `Connected. ${(data.conversations || []).length} existing conversation(s) found.`
-            };
+            const profile = this.config.assistantProfile || "default";
+            const data = await this.request<any>("GET", `/capabilities?assistantProfile=${encodeURIComponent(profile)}`);
+            return { ok: true, detail: `Connected. Profile: ${data.assistantProfile ?? profile}.` };
         } catch (err: any) {
-            return { ok: false, detail: err?.message ?? "Unknown error" };
-        }
-    }
-
-    async getHome(reportContext: unknown): Promise<AssistantHomePayload | null> {
-        if (!this.isProxyMode() || this.isGatewayMode()) {
-            return null;
-        }
-
-        return this.request("POST", `${this.assistantBaseUrl()}/home`, {
-            assistantProfile: this.assistantProfile,
-            userMode: this.userMode,
-            spaceId: this.spaceId,
-            reportContext
-        });
-    }
-
-    async startConversation(content: string, options?: SendOptions): Promise<ConversationStartResult> {
-        if (this.isAzureOpenAiMode()) {
-            const data = await this.request("POST", `${this.azureOpenAiBaseUrl()}/conversations/start`, {
-                content: [options?.contextText, content].filter(Boolean).join("\n\n"),
-                userMode: this.userMode
-            });
-            return this.parseConversationResult(data);
-        }
-
-        if (this.isBedrockMode()) {
-            const data = await this.request("POST", `${this.bedrockBaseUrl()}/conversations/start`, {
-                content: [options?.contextText, content].filter(Boolean).join("\n\n"),
-                userMode: this.userMode
-            });
-            return this.parseConversationResult(data);
-        }
-
-        if (this.isGatewayMode()) {
-            const data = await this.mcpToolCall(`query_space_${this.spaceId}`, {
-                query: [options?.contextText, content].filter(Boolean).join("\n\n")
-            });
-            return this.parseGatewayConversationResult(data);
-        }
-
-        if (this.isProxyMode()) {
-            const data = await this.request("POST", `${this.assistantBaseUrl()}/conversations/start`, {
-                assistantProfile: this.assistantProfile,
-                userMode: this.userMode,
-                spaceId: this.spaceId,
-                content,
-                intent: options?.intent,
-                contextText: options?.contextText
-            });
-            return this.parseConversationResult(data);
-        }
-
-        if (this.warehouseId && !this.warehouseKnownRunning) {
-            await this.ensureDirectWarehouseRunning();
-        }
-        const data = await this.request("POST", `${this.genieBaseUrl()}/start-conversation`, { content });
-        return this.parseConversationResult(data);
-    }
-
-    async sendMessage(conversationId: string, content: string, options?: SendOptions): Promise<ConversationStartResult> {
-        if (this.isAzureOpenAiMode()) {
-            const data = await this.request(
-                "POST",
-                `${this.azureOpenAiBaseUrl()}/conversations/${conversationId}/messages`,
-                {
-                    content: [options?.contextText, content].filter(Boolean).join("\n\n"),
-                    userMode: this.userMode
-                }
-            );
-            return this.parseConversationResult({ ...data, conversation_id: conversationId });
-        }
-
-        if (this.isBedrockMode()) {
-            const data = await this.request(
-                "POST",
-                `${this.bedrockBaseUrl()}/conversations/${conversationId}/messages`,
-                {
-                    content: [options?.contextText, content].filter(Boolean).join("\n\n"),
-                    userMode: this.userMode
-                }
-            );
-            return this.parseConversationResult({ ...data, conversation_id: conversationId });
-        }
-
-        if (this.isGatewayMode()) {
-            const data = await this.mcpToolCall(`query_space_${this.spaceId}`, {
-                query: [options?.contextText, content].filter(Boolean).join("\n\n"),
-                conversation_id: conversationId
-            });
-            return this.parseGatewayConversationResult(data);
-        }
-
-        if (this.isProxyMode()) {
-            const data = await this.request(
-                "POST",
-                `${this.assistantBaseUrl()}/conversations/${conversationId}/messages`,
-                {
-                    assistantProfile: this.assistantProfile,
-                    userMode: this.userMode,
-                    content,
-                    intent: options?.intent,
-                    contextText: options?.contextText
-                }
-            );
-            return this.parseConversationResult({ ...data, conversation_id: conversationId });
-        }
-
-        if (this.warehouseId && !this.warehouseKnownRunning) {
-            await this.ensureDirectWarehouseRunning();
-        }
-        const data = await this.request(
-            "POST",
-            `${this.genieBaseUrl()}/conversations/${conversationId}/messages`,
-            { content }
-        );
-        return this.parseConversationResult({ ...data, conversation_id: conversationId });
-    }
-
-    /**
-     * Direct-mode parity with the proxy's ensureWarehouseRunning: when a
-     * warehouseId is configured, check its state and issue a best-effort
-     * start if it's STOPPED/TERMINATED. Polling is capped short because the
-     * visual's XHR timeout is 30s — Databricks itself will still queue the
-     * statement, we just want to nudge a cold warehouse awake and surface
-     * a clear error if the caller lacks permission.
-     *
-     * No-op when no warehouseId is configured; the statement will then wait
-     * on Databricks' own auto-start (which can be slow or disabled).
-     */
-    private async ensureDirectWarehouseRunning(): Promise<void> {
-        if (!this.warehouseId || this.warehouseKnownRunning) return;
-        try {
-            const info = await this.request(
-                "GET",
-                `${this.host}/api/2.0/sql/warehouses/${encodeURIComponent(this.warehouseId)}`
-            );
-            const state = String(info?.state ?? "").toUpperCase();
-            if (state === "RUNNING") {
-                this.warehouseKnownRunning = true;
-                return;
+            const msg: string = err?.message ?? String(err);
+            if (msg.includes("Network error")) {
+                return { ok: false, detail: "Power BI Desktop blocked the request. Check WebAccess permissions in capabilities.json." };
             }
-            if (state === "STOPPED" || state === "TERMINATED") {
-                // Fire-and-forget start; Databricks queues and returns quickly.
-                await this.request(
-                    "POST",
-                    `${this.host}/api/2.0/sql/warehouses/${encodeURIComponent(this.warehouseId)}/start`,
-                    {}
-                );
-                // Don't set warehouseKnownRunning — let the next call reconfirm.
-            }
-            // Other states (STARTING, etc.) are left to Databricks.
-        } catch {
-            // Non-fatal: if probing/starting the warehouse fails we still
-            // attempt the Genie call and surface Databricks' own error.
+            return { ok: false, detail: msg };
         }
     }
 
-    async waitForMessageWithProgress(
+    public async getHome(context: any): Promise<AssistantHomePayload> {
+        return this.request<AssistantHomePayload>("POST", "/home", context);
+    }
+
+    private normalizeConversationResult(raw: any): ConversationStartResult {
+        return {
+            conversationId: raw.conversationId || raw.conversation_id || raw.conversation?.id || "",
+            messageId:      raw.messageId      || raw.message_id      || raw.message?.id      || raw.id || "",
+            route:          raw.route          || raw.assistant_meta  || undefined
+        };
+    }
+
+    public async startConversation(request: any, options?: SendOptions): Promise<ConversationStartResult> {
+        // request may be a plain string (from buildGenieRequest) or an object
+        const base = typeof request === "string" ? { content: request } : { ...request };
+        const body = {
+            ...base,
+            intent: options?.intent,
+            contextText: options?.contextText,
+            assistantProfile: this.config.assistantProfile,
+            spaceId: this.config.spaceId
+        };
+        const raw = await this.request<any>("POST", "/conversations/start", body);
+        const normalized = this.normalizeConversationResult(raw);
+        // Supervisor responses are synchronous (COMPLETED on start).
+        // Pack the full response into messageId so waitForMessageWithProgress
+        // can unpack it immediately without polling.
+        if (this.isSupervisorMode() && raw.status === "COMPLETED") {
+            normalized.messageId = JSON.stringify(raw);
+        }
+        return normalized;
+    }
+
+    public async sendMessage(conversationId: string, request: any, options?: SendOptions): Promise<ConversationStartResult> {
+        const base = typeof request === "string" ? { content: request } : { ...request };
+        const body = {
+            ...base,
+            intent: options?.intent,
+            contextText: options?.contextText,
+            assistantProfile: this.config.assistantProfile,
+            spaceId: this.config.spaceId
+        };
+        const raw = await this.request<any>("POST", `/conversations/${conversationId}/messages`, body);
+        const normalized = this.normalizeConversationResult(raw);
+        if (this.isSupervisorMode() && raw.status === "COMPLETED") {
+            normalized.messageId = JSON.stringify(raw);
+        }
+        return normalized;
+    }
+
+    public async waitForMessageWithProgress(
         conversationId: string,
         messageId: string,
-        onProgress?: (status: string, raw: any) => void
+        onProgress?: (status: string) => void
     ): Promise<GenieMessage> {
-        // Azure OpenAI and Bedrock responses are synchronous — the answer is
-        // already in the start/send response; messageId carries the full payload.
-        if (this.isAzureOpenAiMode() || this.isBedrockMode()) {
+        // If messageId is a full JSON payload (common in supervisor/sync modes), parse it immediately
+        if (messageId && messageId.startsWith("{")) {
             try {
-                const data = JSON.parse(messageId);
-                onProgress?.("COMPLETED", data);
-                return this.parseMessage(data);
-            } catch {
-                return { id: messageId, status: "COMPLETED", content: messageId };
+                const parsed = JSON.parse(messageId);
+                if (parsed.status === "COMPLETED" || parsed.status === "FAILED") {
+                    return parsed;
+                }
+            } catch (e) {
+                // Not a JSON payload, proceed to polling
             }
         }
 
-        const maxAttempts = 200;
-        let consecutiveErrors = 0;
-        let lastError: Error | null = null;
-        // Adaptive backoff: fast polls while the response is likely near
-        // completion, then ramp to the original 1500 ms steady state. This
-        // shaves several seconds off short-answer responses without adding
-        // load for long-running queries.
-        const pollDelayMs = (attempt: number): number => {
-            if (attempt < 3) return 400;
-            if (attempt < 8) return 800;
-            return 1500;
+        const poll = async (): Promise<GenieMessage> => {
+            const res = await this.request<GenieMessage>("GET", `/conversations/${conversationId}/messages/${messageId}?assistantProfile=${this.config.assistantProfile || ""}&spaceId=${this.config.spaceId || ""}`);
+            if (onProgress) onProgress(res.status);
+            
+            if (res.status === "COMPLETED" || res.status === "FAILED" || res.status === "CANCELLED") {
+                return res;
+            }
+            
+            await new Promise(r => setTimeout(r, 2000));
+            return poll();
         };
-        for (let i = 0; i < maxAttempts; i++) {
-            if (this.cancelled) {
-                throw new Error("Polling cancelled");
-            }
-            await sleep(pollDelayMs(i));
-            try {
-                const data = this.isGatewayMode()
-                    ? await this.mcpToolCall(`poll_response_${this.spaceId}`, {
-                        conversation_id: conversationId,
-                        message_id: messageId
-                    })
-                    : await this.request("GET", this.isProxyMode()
-                    ? `${this.assistantBaseUrl()}/conversations/${conversationId}/messages/${messageId}` +
-                      `?assistantProfile=${encodeURIComponent(this.assistantProfile)}&spaceId=${encodeURIComponent(this.spaceId)}`
-                    : `${this.genieBaseUrl()}/conversations/${conversationId}/messages/${messageId}`);
 
-                consecutiveErrors = 0;
-                lastError = null;
-                const status: string = (data.status ?? "").toUpperCase();
-                onProgress?.(status, data);
-                if (status === "COMPLETED" || status === "FAILED" || status === "CANCELLED") {
-                    return this.parseMessage(data);
-                }
-            } catch (err: any) {
-                lastError = err instanceof Error ? err : new Error(String(err));
-                consecutiveErrors += 1;
-                // Surface persistent errors (not transient). Abort immediately
-                // on cancel. Bail after 3 consecutive failures so the user
-                // sees the real error rather than waiting 5 minutes.
-                if (lastError.message?.includes("cancelled") || lastError.message?.includes("aborted")) {
-                    throw lastError;
-                }
-                if (consecutiveErrors >= 3) {
-                    throw new Error(`Genie polling failed after ${consecutiveErrors} attempts: ${lastError.message}`);
-                }
-                // Emit a progress event so the UI can surface transient retry state.
-                onProgress?.("RETRYING", { error: lastError.message, attempt: consecutiveErrors });
-            }
-        }
-
-        throw new Error(
-            lastError
-                ? `Genie response timed out after 5 minutes. Last error: ${lastError.message}`
-                : "Genie response timed out after 5 minutes."
-        );
+        return poll();
     }
 
-    async submitFeedback(payload: GenieFeedbackPayload): Promise<boolean> {
-        if (!this.apiBaseUrl) {
+    public async submitFeedback(payload: GenieFeedbackPayload): Promise<boolean> {
+        try {
+            await this.request<any>("POST", "/feedback", payload);
+            return true;
+        } catch (e) {
             return false;
         }
-
-        await this.request("POST", `${this.apiBaseUrl}/feedback`, payload);
-        return true;
     }
 
-    private parseConversationResult(data: any): ConversationStartResult {
-        return {
-            conversationId: data.conversation_id ?? data.conversation?.id ?? "",
-            messageId: data.message_id ?? data.message?.id ?? data.id ?? "",
-            route: parseRouteMeta(data)
-        };
+    public async saveHistory(entry: GenieHistoryEntry): Promise<void> {
+        await this.request<any>("POST", "/history", entry);
     }
 
-    private async mcpCall(method: string, params: object): Promise<any> {
-        const data = await this.request("POST", this.mcpBaseUrl(), {
-            jsonrpc: "2.0",
-            id: this.rpcId++,
-            method,
-            params
-        });
-        if (data?.error) {
-            throw new Error(data.error.message ?? "Databricks MCP gateway returned an error.");
-        }
-        return data?.result ?? data;
+    public async getHistory(payload: GenieHistoryPayload): Promise<GenieHistoryEntry[]> {
+        const query = `?viewerUserKey=${encodeURIComponent(payload.viewerUserKey || "")}&includeAll=${!!payload.includeAll}&limit=${payload.limit || 50}&assistantProfile=${encodeURIComponent(payload.assistantProfile || "")}`;
+        return this.request<GenieHistoryEntry[]>("GET", `/history${query}`);
     }
-
-    private async mcpToolCall(name: string, args: object): Promise<any> {
-        const result = await this.mcpCall("tools/call", {
-            name,
-            ["arguments"]: args
-        });
-        return unwrapMcpToolResult(result);
-    }
-
-    private parseGatewayConversationResult(data: any): ConversationStartResult {
-        return {
-            conversationId: data.conversationId ?? data.conversation_id ?? "",
-            messageId: data.messageId ?? data.message_id ?? "",
-            route: {
-                routedSpaceId: this.spaceId,
-                routeLabel: "Databricks MCP Gateway",
-                source: "gateway"
-            }
-        };
-    }
-
-    private parseMessage(data: any): GenieMessage {
-        if (data?.conversationId || data?.messageId || data?.content?.textAttachments || data?.content?.queryAttachments) {
-            return parseGatewayMessage(data, this.spaceId);
-        }
-
-        const msg: GenieMessage = {
-            id: data.id ?? data.message_id ?? "",
-            status: data.status ?? "UNKNOWN",
-            trace: data.assistant_meta?.trace ?? data.trace,
-            route: parseRouteMeta(data),
-            suggestedActions: data.suggested_actions ?? data.assistant_meta?.suggestedActions
-        };
-
-        if (data.attachments) {
-            for (const att of data.attachments) {
-                if (att.text?.content) {
-                    msg.content = att.text.content;
-                }
-                if (att.query?.query) {
-                    msg.sqlQuery = att.query.query;
-                }
-                if (att.query?.result?.data_table && att.query?.result?.columns) {
-                    msg.queryResult = {
-                        columns: att.query.result.columns.map((c: any) => c.name || c),
-                        rows: att.query.result.data_table
-                    };
-                }
-            }
-        }
-
-        if (!msg.content && data.content) {
-            msg.content = data.content;
-        }
-
-        if (!msg.queryResult && data.query_result?.rows && data.query_result?.columns) {
-            msg.queryResult = {
-                columns: data.query_result.columns,
-                rows: data.query_result.rows
-            };
-        }
-
-        if (!msg.sqlQuery && data.sql_query) {
-            msg.sqlQuery = data.sql_query;
-        }
-
-        if (data.status === "FAILED") {
-            msg.error = data.error ?? "Genie returned an error.";
-        }
-
-        return msg;
-    }
-}
-
-function parseRouteMeta(data: any): AssistantRouteMeta | undefined {
-    const raw = data.assistant_meta ?? data.route ?? {};
-    if (!raw || Object.keys(raw).length === 0) {
-        return undefined;
-    }
-
-    return {
-        assistantProfile: raw.assistantProfile ?? raw.assistant_profile,
-        routedSpaceId: raw.routedSpaceId ?? raw.routed_space_id ?? raw.spaceId,
-        routedIntent: raw.routedIntent ?? raw.routed_intent,
-        routeLabel: raw.routeLabel ?? raw.route_label,
-        source: raw.source
-    };
-}
-
-function unwrapMcpToolResult(result: any): any {
-    if (result?.structuredContent) {
-        return result.structuredContent;
-    }
-
-    const text = result?.content?.find((item: any) => item?.type === "text")?.text;
-    if (typeof text === "string" && text.trim()) {
-        try {
-            return JSON.parse(text);
-        } catch {
-            return {
-                content: { textAttachments: [text], queryAttachments: [], suggestedQuestions: [] },
-                status: result?.isError ? "FAILED" : "COMPLETED"
-            };
-        }
-    }
-
-    return result;
-}
-
-function parseGatewayMessage(data: any, spaceId: string): GenieMessage {
-    const content = data.content ?? {};
-    const textAttachments: string[] = content.textAttachments ?? [];
-    const queryAttachments: any[] = content.queryAttachments ?? [];
-    const firstQuery = queryAttachments[0];
-    const statement = firstQuery?.statement_response;
-    const columns = statement?.manifest?.schema?.columns ?? [];
-    const rows = statement?.result?.data_array ?? [];
-
-    const msg: GenieMessage = {
-        id: data.messageId ?? data.message_id ?? "",
-        status: data.status ?? "UNKNOWN",
-        content: textAttachments.join("\n\n") || undefined,
-        sqlQuery: firstQuery?.query,
-        route: {
-            routedSpaceId: spaceId,
-            routeLabel: "Databricks MCP Gateway",
-            source: "gateway"
-        },
-        suggestedActions: (content.suggestedQuestions ?? []).map((question: string, index: number) => ({
-            id: `gateway-suggested-${index}`,
-            label: question,
-            kind: "ask",
-            prompt: question
-        }))
-    };
-
-    if (columns.length > 0 && rows.length > 0) {
-        msg.queryResult = {
-            columns: columns.map((c: any) => c.name || c),
-            rows: rows.map((row: any) => {
-                const values = Array.isArray(row) ? row : (row.values ?? []);
-                return values.map((value: any) =>
-                    value?.str ?? value?.string_value ?? value?.value ?? value ?? null
-                );
-            })
-        };
-    }
-
-    if (String(msg.status).toUpperCase() === "FAILED") {
-        msg.error = textAttachments.join("\n\n") || "Databricks MCP gateway returned an error.";
-    }
-
-    return msg;
-}
-
-function sleep(ms: number): Promise<void> {
-    return new Promise(resolve => setTimeout(resolve, ms));
 }

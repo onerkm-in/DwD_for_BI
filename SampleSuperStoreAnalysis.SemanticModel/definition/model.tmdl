@@ -6,13 +6,36 @@ model Model
 		legacyRedirects
 		returnErrorValuesAsNull
 
-annotation __PBI_TimeIntelligenceEnabled = 0
+	relationship rel_sp_date
+		fromTable: Sales_Performance
+		fromColumn: order_date
+		toTable: DimDate
+		toColumn: Date
 
-annotation PBI_QueryOrder = ["vw_superstore_analysis_flat"]
+	relationship rel_cr_date
+		fromTable: Customer_Returns
+		fromColumn: order_date
+		toTable: DimDate
+		toColumn: Date
+		isActive: false
+
+	relationship rel_ops_date
+		fromTable: Ops_Fulfillment_HSE
+		fromColumn: metric_date
+		toTable: DimDate
+		toColumn: Date
+		isActive: false
+
+annotation __PBI_TimeIntelligenceEnabled = 1
+
+annotation PBI_QueryOrder = ["Sales_Performance","Customer_Returns","Ops_Fulfillment_HSE","DimDate","_Measures"]
 
 annotation PBI_ProTooling = ["DevMode"]
 
-ref table vw_superstore_analysis_flat
+ref table Sales_Performance
+ref table Customer_Returns
+ref table Ops_Fulfillment_HSE
+ref table DimDate
+ref table _Measures
 
 ref cultureInfo en-IN
-

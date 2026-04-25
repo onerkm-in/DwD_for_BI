@@ -103,6 +103,19 @@ table _Measures
 		displayFolder: 05 Composite
 		lineageTag: 75d038cd-df5d-416e-97c0-597d8cdd06ea
 
+	measure 'Current User UPN' = USERPRINCIPALNAME()
+		displayFolder: 06 Security Context
+		lineageTag: 6a16e637-5d4f-4b2d-82ac-0c33262eab21
+
+	measure 'Current User Role' =
+			VAR _upn = USERPRINCIPALNAME()
+			RETURN COALESCE(
+			    LOOKUPVALUE(dim_user[role_label], dim_user[user_principal_name], _upn),
+			    "Viewer"
+			)
+		displayFolder: 06 Security Context
+		lineageTag: d6106f54-8261-4c7c-97c4-45e33d2e7705
+
 	column Value
 		lineageTag: 86133b11-bc3b-4ad2-948b-8e295bbbad69
 		isNameInferred

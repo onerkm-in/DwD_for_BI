@@ -12,8 +12,12 @@ import FormattingSettingsGroup = formattingSettings.Group;
  *  - "gateway":      Databricks AI Gateway / MCP endpoint.
  *  - "azure-openai": Route through proxy to Azure OpenAI Chat Completions.
  *  - "bedrock":      Route through proxy to AWS Bedrock RetrieveAndGenerate.
+ *  - "supervisor":   Route through a Databricks Mosaic AI supervisor agent that
+ *                    orchestrates multiple Genie spaces internally. One question in,
+ *                    one unified answer out — the supervisor decides which spaces to
+ *                    query and synthesises the result server-side.
  */
-export type ConnectionMode = "auto" | "proxy" | "direct" | "gateway" | "azure-openai" | "bedrock";
+export type ConnectionMode = "auto" | "proxy" | "direct" | "gateway" | "azure-openai" | "bedrock" | "supervisor";
 
 /**
  * Authentication model for Databricks requests.
@@ -58,6 +62,12 @@ export interface GenieVisualSettings {
     kbChartRules: boolean;
     kbStatRules: boolean;
     kbReportingRules: boolean;
+    // Supervisor agent
+    supervisorEndpoint: string;
+    supervisorAgentName: string;
+    supervisorSynthesisPrompt: string;
+    supervisorSynthesisProfile: string;
+    supervisorAutoFusion: boolean;
     // Multi-space
     multiSpaceEnabled: boolean;
     space2Label: string;
@@ -97,7 +107,8 @@ class ConnectionGroup extends FormattingSettingsGroup {
             { value: "direct",       displayName: "Direct  —  Genie REST  (dev / demo)" },
             { value: "gateway",      displayName: "Gateway  —  Databricks AI Gateway" },
             { value: "azure-openai", displayName: "Azure OpenAI  —  via proxy" },
-            { value: "bedrock",      displayName: "AWS Bedrock  —  via proxy" }
+            { value: "bedrock",      displayName: "AWS Bedrock  —  via proxy" },
+            { value: "supervisor",   displayName: "Supervisor Agent  —  Mosaic AI orchestrator" }
         ],
         value: { value: "auto", displayName: "Auto  —  proxy if URL set, else direct" }
     });
@@ -158,6 +169,7 @@ class ConnectionGroup extends FormattingSettingsGroup {
         value: ""
     });
 
+
     slices = [
         this.connectionMode,
         this.host,
@@ -167,6 +179,63 @@ class ConnectionGroup extends FormattingSettingsGroup {
         this.token,
         this.warehouseId,
         this.proxyKey
+    ];
+}
+
+// ─── Group 1c · Supervisor & Fusion ─────────────────────────────────────────
+// Configure the "Brain" of the visual. In Multi-Space mode, the Supervisor
+// synthesises multiple space answers into one unified narrative. In Supervisor
+// Connection Mode, this points to a server-side Mosaic AI orchestrator.
+class SupervisorGroup extends FormattingSettingsGroup {
+    name = "supervisor";
+    displayName = "🧠 1c · Supervisor Agent";
+    description = "Configure the supervisor logic. The supervisor synthesises answers from multiple Genie spaces into a single unified response (Fusion). You can customize the synthesis prompt and pick which space/profile performs the synthesis.";
+
+    supervisorEndpoint = new formattingSettings.TextInput({
+        name: "supervisorEndpoint",
+        displayName: "Supervisor Agent Endpoint",
+        description: "Supervisor mode only. URL of the Databricks Mosaic AI serving endpoint that acts as the supervisor orchestrator. The proxy forwards questions here; the supervisor queries the appropriate Genie spaces and returns a unified answer.",
+        placeholder: "https://dbc-xxx.cloud.databricks.com/serving-endpoints/dwd-supervisor/invocations",
+        value: ""
+    });
+
+    supervisorAgentName = new formattingSettings.TextInput({
+        name: "supervisorAgentName",
+        displayName: "Supervisor Display Name",
+        description: "The name shown in the visual header for the supervisor agent. Defaults to 'Supervisor'.",
+        placeholder: "Supervisor",
+        value: ""
+    });
+
+    supervisorSynthesisProfile = new formattingSettings.TextInput({
+        name: "supervisorSynthesisProfile",
+        displayName: "Synthesis Profile / Space ID",
+        description: "The proxy profile or Genie space ID used to perform the synthesis call. Defaults to the primary space ('space1'). Using a more capable model for synthesis can improve fusion quality.",
+        placeholder: "space1",
+        value: ""
+    });
+
+    supervisorAutoFusion = new formattingSettings.ToggleSwitch({
+        name: "supervisorAutoFusion",
+        displayName: "Auto-Fuse Synchronized Answers",
+        description: "When ON, the visual automatically triggers the 'Fuse answers' step after all spaces in a sync-broadcast have responded. When OFF, the user must click '⚡ Fuse answers' manually.",
+        value: false
+    });
+
+    supervisorSynthesisPrompt = new formattingSettings.TextArea({
+        name: "supervisorSynthesisPrompt",
+        displayName: "Synthesis / Fusion System Prompt",
+        description: "The instructions used to guide the supervisor when synthesising multiple space answers. Use this to control the tone, structure, and detail of the final fused response.",
+        placeholder: "Synthesise these answers into a single, complete response. Lead with a unified conclusion, highlight agreements, and preserve all numbers.",
+        value: ""
+    });
+
+    slices = [
+        this.supervisorEndpoint,
+        this.supervisorAgentName,
+        this.supervisorSynthesisProfile,
+        this.supervisorAutoFusion,
+        this.supervisorSynthesisPrompt
     ];
 }
 
@@ -585,6 +654,7 @@ class GenieSettingsCard extends FormattingSettingsCompositeCard {
 
     connection      = new ConnectionGroup({} as any);
     multiSpace      = new MultiSpaceGroup({} as any);
+    supervisor      = new SupervisorGroup({} as any);
     securityPosture = new SecurityGroup({} as any);
     instructions    = new InstructionsGroup({} as any);
     aiInsights      = new InsightsGroup({} as any);
@@ -595,6 +665,7 @@ class GenieSettingsCard extends FormattingSettingsCompositeCard {
     groups = [
         this.connection,
         this.multiSpace,
+        this.supervisor,
         this.securityPosture,
         this.instructions,
         this.aiInsights,
@@ -647,6 +718,12 @@ export function toGenieVisualSettings(model: VisualFormattingSettingsModel): Gen
         kbChartRules:          g.knowledgeBase.kbChartRules.value,
         kbStatRules:           g.knowledgeBase.kbStatRules.value,
         kbReportingRules:      g.knowledgeBase.kbReportingRules.value,
+        // Supervisor agent
+        supervisorEndpoint:    g.supervisor.supervisorEndpoint.value,
+        supervisorAgentName:   g.supervisor.supervisorAgentName.value,
+        supervisorSynthesisPrompt: g.supervisor.supervisorSynthesisPrompt.value,
+        supervisorSynthesisProfile: g.supervisor.supervisorSynthesisProfile.value,
+        supervisorAutoFusion:  g.supervisor.supervisorAutoFusion.value,
         // Multi-space
         multiSpaceEnabled:     g.multiSpace.multiSpaceEnabled.value,
         space2Label:           g.multiSpace.space2Label.value,

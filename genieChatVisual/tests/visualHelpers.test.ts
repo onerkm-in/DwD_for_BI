@@ -78,6 +78,7 @@ import {
     MAX_CONTEXT_CHARS,
     MAX_GUIDANCE_CHARS,
     MAX_QUESTION_CHARS,
+    isCalendarYear,
     type FormatRule,
     type ChartSeriesPoint,
     type ChartRange,
@@ -180,6 +181,22 @@ describe('getConfigIssues', () => {
         expect(issues.some(i => /access token/i.test(i))).toBe(true);
         expect(issues.some(i => /space ID/i.test(i))).toBe(true);
     });
+
+    it('supervisor mode only requires the proxy API Base URL', () => {
+        const issues = getConfigIssues(makeSettings({
+            apiBaseUrl: 'http://localhost:8787',
+            connectionMode: 'supervisor' as any,
+        }));
+        expect(issues).toEqual([]);
+    });
+
+    it('supervisor mode reports a clear issue when the proxy URL is missing', () => {
+        const issues = getConfigIssues(makeSettings({
+            host: 'https://adb.azure.com',
+            connectionMode: 'supervisor' as any,
+        }));
+        expect(issues.some(i => /Supervisor mode requires an API Base URL/i.test(i))).toBe(true);
+    });
 });
 
 describe('getConfigWarnings', () => {
@@ -241,6 +258,16 @@ describe('getConfigWarnings', () => {
             connectionMode: 'direct' as any,
         }));
         expect(warnings.some(w => /Proxy Shared Key is ignored/i.test(w))).toBe(true);
+    });
+
+    it('does not warn that supervisor mode stores the Databricks PAT for direct use', () => {
+        const warnings = getConfigWarnings(makeSettings({
+            apiBaseUrl: 'http://localhost:8787',
+            token: 'dapi123',
+            connectionMode: 'supervisor' as any,
+        }));
+        expect(warnings.some(w => /stores the Databricks access token/i.test(w))).toBe(false);
+        expect(warnings.some(w => /Supervisor mode ignores/i.test(w))).toBe(true);
     });
 });
 
@@ -464,6 +491,53 @@ describe('formatCell / isNumericString / detectNumericColumns', () => {
         expect(numCols.has(1)).toBe(true);
         expect(numCols.has(2)).toBe(true);
         expect(numCols.has(0)).toBe(false);
+    });
+
+    it('detectNumericColumns excludes calendar-year columns', () => {
+        const cols = ['Year', 'Sales'];
+        const rows = [[2022, 1000], [2023, 2000], [2024, 3000]];
+        const numCols = detectNumericColumns(cols, rows);
+        expect(numCols.has(0)).toBe(false);  // Year column excluded
+        expect(numCols.has(1)).toBe(true);   // Sales column included
+    });
+});
+
+describe('isCalendarYear', () => {
+    it('returns true for 4-digit calendar years', () => {
+        expect(isCalendarYear(2015)).toBe(true);
+        expect(isCalendarYear(1900)).toBe(true);
+        expect(isCalendarYear(2100)).toBe(true);
+        expect(isCalendarYear(2024)).toBe(true);
+    });
+
+    it('returns false for non-year integers', () => {
+        expect(isCalendarYear(999)).toBe(false);
+        expect(isCalendarYear(2101)).toBe(false);
+        expect(isCalendarYear(0)).toBe(false);
+        expect(isCalendarYear(50000)).toBe(false);
+    });
+
+    it('returns false for non-integers', () => {
+        expect(isCalendarYear(2024.5)).toBe(false);
+        expect(isCalendarYear(NaN)).toBe(false);
+    });
+});
+
+describe('formatTableNumber — calendar year guard', () => {
+    beforeEach(() => setActiveFormatRules([]));
+
+    it('formats calendar years as plain integers (no commas, no decimals)', () => {
+        expect(formatTableNumber(2015)).toBe('2015');
+        expect(formatTableNumber(2024)).toBe('2024');
+        expect(formatTableNumber(1999)).toBe('1999');
+    });
+
+    it('still formats large non-year integers with locale grouping', () => {
+        expect(formatTableNumber(2015000)).toBe('2,015,000');
+    });
+
+    it('still formats regular integers with locale grouping', () => {
+        expect(formatTableNumber(1000)).toBe('1,000');
     });
 });
 
@@ -760,13 +834,16 @@ describe('truncateForPrompt', () => {
 });
 
 describe('isRankOrIndexColumn', () => {
-    it('flags columns named rank, index, row_num, rn, seq', () => {
+    it('flags columns named rank, index, row_num, rn, seq, id', () => {
         expect(isRankOrIndexColumn('rank', [1, 2, 3])).toBe(true);
         expect(isRankOrIndexColumn('Row Number', [1, 2, 3])).toBe(true);
         expect(isRankOrIndexColumn('RowNum', [1, 2, 3])).toBe(true);
         expect(isRankOrIndexColumn('rn', [1, 2, 3])).toBe(true);
         expect(isRankOrIndexColumn('seq', [0, 1, 2])).toBe(true);
         expect(isRankOrIndexColumn('Customer Index', [1, 2, 3])).toBe(true);
+        expect(isRankOrIndexColumn('Row ID', [1, 2, 3])).toBe(true);
+        expect(isRankOrIndexColumn('Row_ID', [1, 2, 3])).toBe(true);
+        expect(isRankOrIndexColumn('id', [10, 20, 30])).toBe(true);
     });
 
     it('does NOT flag legit business columns that happen to contain the substring', () => {

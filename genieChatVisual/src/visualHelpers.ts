@@ -1,4 +1,4 @@
-﻿import { format as formatSql } from "sql-formatter";
+import { format as formatSql } from "sql-formatter";
 import type * as React from "react";
 import powerbi from "powerbi-visuals-api";
 
@@ -193,7 +193,7 @@ export function getConfigIssues(settings: GenieVisualSettings): string[] {
     if (apiIssue) issues.push(apiIssue);
 
     // Universal minimum.
-    if (!settings.host.trim() && !settings.apiBaseUrl.trim()) {
+    if (mode !== "supervisor" && !settings.host.trim() && !settings.apiBaseUrl.trim()) {
         issues.push("Add an Azure Databricks workspace URL or an Azure proxy endpoint.");
     }
 
@@ -239,6 +239,10 @@ export function getConfigIssues(settings: GenieVisualSettings): string[] {
     } else if (mode === "bedrock") {
         if (!settings.apiBaseUrl.trim()) {
             issues.push("AWS Bedrock mode requires an API Base URL pointing to the DwD proxy (e.g. http://localhost:8787).");
+        }
+    } else if (mode === "supervisor") {
+        if (!settings.apiBaseUrl.trim()) {
+            issues.push("Supervisor mode requires an API Base URL pointing to the DwD proxy (e.g. http://localhost:8787).");
         }
     } else {
         // Auto \u2014 infer from whether apiBaseUrl is set.
@@ -292,10 +296,16 @@ export function getConfigWarnings(settings: GenieVisualSettings): string[] {
         );
     }
 
-    // Warehouse ID only applies to direct mode; flag an obviously-misplaced value.
-    if (mode === "proxy" && settings.warehouseId.trim()) {
+    if (mode === "supervisor" && settings.token.trim()) {
         warnings.push(
-            "SQL Warehouse ID is ignored in Proxy mode — the proxy's config.json controls warehouse auto-start. Clear the field or switch to Direct mode."
+            "Supervisor mode ignores the Databricks access token in the report. The proxy owns Databricks authentication."
+        );
+    }
+
+    // Warehouse ID only applies to direct mode; flag an obviously-misplaced value.
+    if ((mode === "proxy" || mode === "supervisor") && settings.warehouseId.trim()) {
+        warnings.push(
+            "SQL Warehouse ID is ignored in Proxy/Supervisor mode — the proxy's config.json controls warehouse auto-start. Clear the field or switch to Direct mode."
         );
     }
 
@@ -303,6 +313,12 @@ export function getConfigWarnings(settings: GenieVisualSettings): string[] {
     if ((mode === "direct" || mode === "gateway") && settings.proxyKey.trim()) {
         warnings.push(
             "Proxy Shared Key is ignored in Direct/Gateway mode. Clear the field or switch Connection Mode to Proxy/Auto."
+        );
+    }
+
+    if (settings.authMode === "oauthObo") {
+        warnings.push(
+            "OAuth On-Behalf-Of mode is a placeholder for per-viewer identity and requires Proxy v2 (coming soon). The proxy currently uses the server-side PAT or Managed Identity."
         );
     }
 
@@ -332,13 +348,14 @@ export interface ConnectionStatus {
     details: string[];
 }
 
-function resolveEffectiveMode(settings: GenieVisualSettings): "proxy" | "direct" | "gateway" | "azure-openai" | "bedrock" {
+function resolveEffectiveMode(settings: GenieVisualSettings): "proxy" | "direct" | "gateway" | "azure-openai" | "bedrock" | "supervisor" {
     const mode = settings.connectionMode ?? "auto";
     if (mode === "proxy") return "proxy";
     if (mode === "direct") return "direct";
     if (mode === "gateway") return "gateway";
     if (mode === "azure-openai") return "azure-openai";
     if (mode === "bedrock") return "bedrock";
+    if (mode === "supervisor") return "supervisor";
     return settings.apiBaseUrl.trim() ? "proxy" : "direct";
 }
 
@@ -358,6 +375,7 @@ export function computeConnectionStatus(
         : effectiveMode === "gateway" ? "Gateway"
         : effectiveMode === "azure-openai" ? "Azure OpenAI"
         : effectiveMode === "bedrock" ? "AWS Bedrock"
+        : effectiveMode === "supervisor" ? "Supervisor"
         : "Direct";
 
     if (configIssues.length > 0) {
@@ -396,6 +414,16 @@ export function computeConnectionStatus(
             label: "Connected",
             modeLabel: "Gateway",
             tooltip: "Genie is connected through Databricks MCP Gateway. Ask your questions below.",
+            details: []
+        };
+    }
+
+    if (effectiveMode === "supervisor") {
+        return {
+            level: "ok",
+            label: "Connected",
+            modeLabel: "Supervisor",
+            tooltip: "The Supervisor Agent is connected through the proxy. Ask your questions below.",
             details: []
         };
     }
@@ -660,12 +688,16 @@ export function buildInsightsStagePrompts(
         "Start directly with ## HEADLINE — no preamble, no questions, no extra sections."
     ].join("\n");
 
+    // Shared rule appended to every stage prompt so Genie never stalls on clarification.
+    const noAsk = "Rules: Never ask a clarifying question. Never offer alternatives. Use all available data and state any assumptions inline.";
+
     const sTrends = [
         "Produce EXACTLY one markdown section and nothing else.",
         "",
         "## TRENDS",
         `3 to 5 short bullets describing directional movement in the key metrics (${meas}). Each bullet: one metric, direction (▲/▼), magnitude, and the most likely cause in one clause.`,
         "",
+        noAsk,
         "Do not restate the headline or KPIs. Start directly with `## TRENDS`."
     ].join("\n");
 
@@ -675,6 +707,7 @@ export function buildInsightsStagePrompts(
         "## DRIVERS",
         `A markdown pipe table with columns: Dimension | Top Contributor | Contribution. Pick the 3-5 dimensions from (${dims}) that explain the most variance in the headline metric. Contribution can be a % or a directional label (high/medium/low).`,
         "",
+        noAsk,
         "Do not restate trends. Start directly with `## DRIVERS`."
     ].join("\n");
 
@@ -684,6 +717,7 @@ export function buildInsightsStagePrompts(
         "## RISKS",
         "Top 3 risks or warning signs in the current data — declining metrics, concentration risk, anomalies. One bullet each, ≤20 words, lead with the risk in bold.",
         "",
+        noAsk,
         "Do not restate trends or drivers. Start directly with `## RISKS`."
     ].join("\n");
 
@@ -693,6 +727,7 @@ export function buildInsightsStagePrompts(
         "## RECOMMENDED ACTIONS",
         "Exactly 3 numbered actions a business owner can take this week. Each action: imperative verb, specific target (metric or segment), expected impact. ≤25 words per action.",
         "",
+        noAsk,
         "Do not restate risks. Start directly with `## RECOMMENDED ACTIONS`."
     ].join("\n");
 
@@ -848,14 +883,18 @@ export function buildGenieRequest(
     selectedFilters: Record<string, string>,
     domainGuidance: string,
     sendContextToGenie: boolean,
-    options?: { omitDomainGuidance?: boolean }
+    options?: {
+        omitDomainGuidance?: boolean;
+        kbFlags?: { enabled: boolean; charts: boolean; stats: boolean; reporting: boolean };
+    }
 ): string {
+    const kb = options?.kbFlags ?? { enabled: true, charts: true, stats: true, reporting: true };
     const sections = [
         "You are Azure Databricks Genie operating inside a Power BI custom visual.",
         "Respect the report context, explain business meaning clearly, and keep the response decision-oriented.",
         `Intent: ${intent}`,
         // Inject compact analytics KB hint on every chat call
-        getKBChatHint()
+        kb.enabled ? getKBChatHint(kb.stats, kb.reporting) : ""
     ];
 
     if (sendContextToGenie) {
@@ -951,13 +990,19 @@ export function buildBasicFilter(target: FilterTarget, value: string): IFilter {
  * false positives on legitimate columns like "Return_Revenue" or "region".
  *
  * A column is treated as rank/index when EITHER:
- *   - Its name matches a whole-word rank-ish token (rank|index|row_num|row_id|rn|seq), OR
+ *   - Its name matches a whole-word rank-ish token (rank|index|row_id|rn|seq|id), OR
  *   - ALL its values form a strict 1..N or 0..N-1 sequence (requires rows.length >= 3).
  */
 export function isRankOrIndexColumn(colName: string, values: number[]): boolean {
-    if (/\b(rank|index|row_?num|row_?id|rn|seq)\b/i.test(colName || "")) {
+    // Rank/index/surrogate key names
+    if (/\b(rank|index|row[\s_]?num(ber)?|row[\s_]?id|rn|seq(uence)?)\b/i.test(colName || "")) {
         return true;
     }
+    // Bare "id" column (exact match, not a suffix like order_id/product_id)
+    if (/^id$/i.test((colName || "").trim())) {
+        return true;
+    }
+    // Sequential 1-based or 0-based index run
     if (values.length >= 3) {
         const allOneBased = values.every((v, i) => v === i + 1);
         const allZeroBased = values.every((v, i) => v === i);
@@ -1343,8 +1388,14 @@ export function formatNumber(value: number): string {
     return new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
 }
 
+export function isCalendarYear(value: number): boolean {
+    return Number.isInteger(value) && value >= 1900 && value <= 2100;
+}
+
 export function formatTableNumber(value: number): string {
     if (!isFinite(value)) return String(value);
+    // Calendar years must never be formatted as magnitudes (2015 ≠ "2,015.00")
+    if (isCalendarYear(value)) return String(value);
     if (_activeFormatRules.length > 0) {
         const abs = Math.abs(value);
         const rule = _activeFormatRules.find(r => abs >= r.min && abs < r.max);
@@ -1388,9 +1439,12 @@ export function detectNumericColumns(columns: string[], rows: any[][]): Set<numb
     const sample = rows.slice(0, 10);
     columns.forEach((_, ci) => {
         const values = sample.map(r => r[ci]).filter(v => v !== null && v !== undefined && v !== "");
-        if (values.length > 0 && values.every(v => typeof v === "number" || isNumericString(v))) {
-            result.add(ci);
-        }
+        if (values.length === 0) return;
+        if (!values.every(v => typeof v === "number" || isNumericString(v))) return;
+        // Columns where every sample is a calendar year are dimension labels, not measures
+        const nums = values.map(v => Number(v));
+        if (nums.every(n => isCalendarYear(n))) return;
+        result.add(ci);
     });
     return result;
 }

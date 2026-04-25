@@ -1,0 +1,40 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.7.0/schema.json",
+  "name": "line_monthly_trend",
+  "position": { "x": 500, "y": 125, "z": 0, "height": 280, "width": 470 },
+  "visual": {
+    "visualType": "lineChart",
+    "query": {
+      "queryState": {
+        "Category": {
+          "projections": [
+            {
+              "field": { "Column": { "Expression": { "SourceRef": { "Entity": "Sales_Performance" } }, "Property": "order_date" } },
+              "queryRef": "Sales_Performance.order_date"
+            }
+          ]
+        },
+        "Series": {
+          "projections": [
+            {
+              "field": { "Column": { "Expression": { "SourceRef": { "Entity": "Sales_Performance" } }, "Property": "category" } },
+              "queryRef": "Sales_Performance.category"
+            }
+          ]
+        },
+        "Y": {
+          "projections": [
+            {
+              "field": { "Measure": { "Expression": { "SourceRef": { "Entity": "_Measures" } }, "Property": "Total Sales" } },
+              "queryRef": "_Measures.Total Sales"
+            }
+          ]
+        }
+      }
+    },
+    "objects": {
+      "title": [{ "properties": { "show": { "expr": { "Literal": { "Value": "true" } } }, "text": { "expr": { "Literal": { "Value": "'Monthly Sales Trend by Category'" } } } } }],
+      "xAxis": [{ "properties": { "concatenateLabels": { "expr": { "Literal": { "Value": "false" } } } } }]
+    }
+  }
+}

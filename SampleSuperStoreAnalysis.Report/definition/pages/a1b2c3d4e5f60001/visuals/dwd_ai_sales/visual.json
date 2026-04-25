@@ -1,0 +1,100 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.7.0/schema.json",
+  "name": "dwd_ai_sales",
+  "position": { "x": 500, "y": 420, "z": 0, "height": 280, "width": 470 },
+  "visual": {
+    "visualType": "genieChatVisual87799D3556EA4890BCBE3FF9F9A095F5",
+    "query": {
+      "queryState": {
+        "Region": {
+          "projections": [
+            {
+              "field": { "Column": { "Expression": { "SourceRef": { "Entity": "Sales_Performance" } }, "Property": "region" } },
+              "queryRef": "Sales_Performance.region"
+            }
+          ]
+        },
+        "Category": {
+          "projections": [
+            {
+              "field": { "Column": { "Expression": { "SourceRef": { "Entity": "Sales_Performance" } }, "Property": "category" } },
+              "queryRef": "Sales_Performance.category"
+            }
+          ]
+        },
+        "Measure": {
+          "projections": [
+            {
+              "field": { "Measure": { "Expression": { "SourceRef": { "Entity": "_Measures" } }, "Property": "Total Sales" } },
+              "queryRef": "_Measures.Total Sales"
+            },
+            {
+              "field": { "Measure": { "Expression": { "SourceRef": { "Entity": "_Measures" } }, "Property": "Total Profit" } },
+              "queryRef": "_Measures.Total Profit"
+            },
+            {
+              "field": { "Measure": { "Expression": { "SourceRef": { "Entity": "_Measures" } }, "Property": "Profit Margin %" } },
+              "queryRef": "_Measures.Profit Margin %"
+            }
+          ]
+        },
+        "UserIdentity": {
+          "projections": [
+            {
+              "field": { "Measure": { "Expression": { "SourceRef": { "Entity": "_Measures" } }, "Property": "_UserPrincipalName" } },
+              "queryRef": "_Measures._UserPrincipalName"
+            }
+          ]
+        },
+        "UserRole": {
+          "projections": [
+            {
+              "field": { "Measure": { "Expression": { "SourceRef": { "Entity": "_Measures" } }, "Property": "_UserRole" } },
+              "queryRef": "_Measures._UserRole"
+            }
+          ]
+        }
+      }
+    },
+    "objects": {
+      "connection": [
+        {
+          "properties": {
+            "connectionMode": { "expr": { "Literal": { "Value": "'proxy'" } } },
+            "apiBaseUrl": { "expr": { "Literal": { "Value": "'http://127.0.0.1:8787'" } } },
+            "assistantProfile": { "expr": { "Literal": { "Value": "'sales'" } } },
+            "host": { "expr": { "Literal": { "Value": "'https://dbc-f88d29ce-4aa2.cloud.databricks.com'" } } }
+          }
+        }
+      ],
+      "assistant": [
+        {
+          "properties": {
+            "sendContextToGenie": { "expr": { "Literal": { "Value": "true" } } },
+            "domainGuidance": { "expr": { "Literal": { "Value": "'You are a Sales Performance assistant for Sample Superstore. Focus on sales, profit, margin, and product performance. Always include the current filter context when answering. Cite regions and categories explicitly. Surface top opportunities and risks.'" } } },
+            "showSql": { "expr": { "Literal": { "Value": "false" } } },
+            "allowReportActions": { "expr": { "Literal": { "Value": "true" } } }
+          }
+        }
+      ],
+      "knowledgeBase": [
+        {
+          "properties": {
+            "kbEnabled": { "expr": { "Literal": { "Value": "true" } } },
+            "kbChartRules": { "expr": { "Literal": { "Value": "true" } } },
+            "kbStatRules": { "expr": { "Literal": { "Value": "true" } } },
+            "kbReportingRules": { "expr": { "Literal": { "Value": "true" } } }
+          }
+        }
+      ],
+      "visualFormatting": [
+        {
+          "properties": {
+            "themeName": { "expr": { "Literal": { "Value": "'aurora'" } } }
+          }
+        }
+      ],
+      "title": [{ "properties": { "show": { "expr": { "Literal": { "Value": "true" } } }, "text": { "expr": { "Literal": { "Value": "'🤖 Ask Genie — Sales'" } } } } }]
+    }
+  }
+}

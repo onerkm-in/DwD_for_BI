@@ -1,0 +1,39 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.7.0/schema.json",
+  "name": "bar_target_attainment",
+  "position": { "x": 20, "y": 125, "z": 0, "height": 260, "width": 440 },
+  "visual": {
+    "visualType": "clusteredBarChart",
+    "query": {
+      "queryState": {
+        "Category": {
+          "projections": [
+            {
+              "field": { "Column": { "Expression": { "SourceRef": { "Entity": "Ops_Fulfillment_HSE" } }, "Property": "region" } },
+              "queryRef": "Ops_Fulfillment_HSE.region"
+            }
+          ]
+        },
+        "Series": {
+          "projections": [
+            {
+              "field": { "Column": { "Expression": { "SourceRef": { "Entity": "Ops_Fulfillment_HSE" } }, "Property": "category" } },
+              "queryRef": "Ops_Fulfillment_HSE.category"
+            }
+          ]
+        },
+        "Y": {
+          "projections": [
+            {
+              "field": { "Measure": { "Expression": { "SourceRef": { "Entity": "_Measures" } }, "Property": "Sales Target Attainment %" } },
+              "queryRef": "_Measures.Sales Target Attainment %"
+            }
+          ]
+        }
+      }
+    },
+    "objects": {
+      "title": [{ "properties": { "show": { "expr": { "Literal": { "Value": "true" } } }, "text": { "expr": { "Literal": { "Value": "'Target Attainment by Region & Category'" } } } } }]
+    }
+  }
+}

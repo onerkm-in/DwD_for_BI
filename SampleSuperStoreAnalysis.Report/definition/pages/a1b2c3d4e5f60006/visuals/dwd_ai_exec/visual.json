@@ -1,0 +1,117 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.7.0/schema.json",
+  "name": "dwd_ai_exec",
+  "position": { "x": 640, "y": 10, "z": 0, "height": 695, "width": 620 },
+  "visual": {
+    "visualType": "genieChatVisual87799D3556EA4890BCBE3FF9F9A095F5",
+    "query": {
+      "queryState": {
+        "Region": {
+          "projections": [
+            {
+              "field": { "Column": { "Expression": { "SourceRef": { "Entity": "Sales_Performance" } }, "Property": "region" } },
+              "queryRef": "Sales_Performance.region"
+            }
+          ]
+        },
+        "Measure": {
+          "projections": [
+            {
+              "field": { "Measure": { "Expression": { "SourceRef": { "Entity": "_Measures" } }, "Property": "Total Sales" } },
+              "queryRef": "_Measures.Total Sales"
+            },
+            {
+              "field": { "Measure": { "Expression": { "SourceRef": { "Entity": "_Measures" } }, "Property": "Profit Margin %" } },
+              "queryRef": "_Measures.Profit Margin %"
+            },
+            {
+              "field": { "Measure": { "Expression": { "SourceRef": { "Entity": "_Measures" } }, "Property": "Return Rate %" } },
+              "queryRef": "_Measures.Return Rate %"
+            },
+            {
+              "field": { "Measure": { "Expression": { "SourceRef": { "Entity": "_Measures" } }, "Property": "Sales Target Attainment %" } },
+              "queryRef": "_Measures.Sales Target Attainment %"
+            },
+            {
+              "field": { "Measure": { "Expression": { "SourceRef": { "Entity": "_Measures" } }, "Property": "Avg HSE Risk Score" } },
+              "queryRef": "_Measures.Avg HSE Risk Score"
+            },
+            {
+              "field": { "Measure": { "Expression": { "SourceRef": { "Entity": "_Measures" } }, "Property": "Avg NPS Score" } },
+              "queryRef": "_Measures.Avg NPS Score"
+            }
+          ]
+        },
+        "UserIdentity": {
+          "projections": [
+            {
+              "field": { "Measure": { "Expression": { "SourceRef": { "Entity": "_Measures" } }, "Property": "_UserPrincipalName" } },
+              "queryRef": "_Measures._UserPrincipalName"
+            }
+          ]
+        },
+        "UserRole": {
+          "projections": [
+            {
+              "field": { "Measure": { "Expression": { "SourceRef": { "Entity": "_Measures" } }, "Property": "_UserRole" } },
+              "queryRef": "_Measures._UserRole"
+            }
+          ]
+        }
+      }
+    },
+    "objects": {
+      "connection": [
+        {
+          "properties": {
+            "connectionMode": { "expr": { "Literal": { "Value": "'supervisor'" } } },
+            "apiBaseUrl": { "expr": { "Literal": { "Value": "'http://127.0.0.1:8787'" } } },
+            "assistantProfile": { "expr": { "Literal": { "Value": "'supervisor'" } } },
+            "host": { "expr": { "Literal": { "Value": "'https://dbc-f88d29ce-4aa2.cloud.databricks.com'" } } }
+          }
+        }
+      ],
+      "supervisor": [
+        {
+          "properties": {
+            "supervisorAgentName": { "expr": { "Literal": { "Value": "'DwD Supervisor'" } } },
+            "supervisorSynthesisProfile": { "expr": { "Literal": { "Value": "'sales'" } } },
+            "supervisorAutoFusion": { "expr": { "Literal": { "Value": "true" } } },
+            "supervisorSynthesisPrompt": { "expr": { "Literal": { "Value": "'You are a Board-Ready Executive Briefing engine. Synthesise the 3 domain answers (Sales, Customer, Ops/HSE) into a 4-bullet executive summary suitable for a leadership review. Use this structure: 1) PERFORMANCE HEADLINE, 2) TOP RISK, 3) TOP OPPORTUNITY, 4) RECOMMENDED ACTION. Be data-specific. Cite regions and categories.'" } } }
+          }
+        }
+      ],
+      "assistant": [
+        {
+          "properties": {
+            "sendContextToGenie": { "expr": { "Literal": { "Value": "true" } } },
+            "domainGuidance": { "expr": { "Literal": { "Value": "'You are an executive briefing AI for Sample Superstore leadership. When asked for performance summaries, provide board-ready insights covering sales health, customer risk, and operational risk in one cohesive narrative. Avoid technical SQL details. Be concise and action-oriented.'" } } },
+            "showSql": { "expr": { "Literal": { "Value": "false" } } },
+            "showTrace": { "expr": { "Literal": { "Value": "false" } } },
+            "allowReportActions": { "expr": { "Literal": { "Value": "false" } } },
+            "refreshInsights": { "expr": { "Literal": { "Value": "true" } } },
+            "insightsPrompt": { "expr": { "Literal": { "Value": "'Provide a 4-bullet board-ready executive summary: (1) overall performance headline, (2) top risk by region, (3) top opportunity by segment, (4) single most important recommended action. Draw on sales, customer, and operational data.'" } } }
+          }
+        }
+      ],
+      "knowledgeBase": [
+        {
+          "properties": {
+            "kbEnabled": { "expr": { "Literal": { "Value": "true" } } },
+            "kbChartRules": { "expr": { "Literal": { "Value": "false" } } },
+            "kbStatRules": { "expr": { "Literal": { "Value": "true" } } },
+            "kbReportingRules": { "expr": { "Literal": { "Value": "true" } } }
+          }
+        }
+      ],
+      "visualFormatting": [
+        {
+          "properties": {
+            "themeName": { "expr": { "Literal": { "Value": "'aurora'" } } }
+          }
+        }
+      ],
+      "title": [{ "properties": { "show": { "expr": { "Literal": { "Value": "true" } } }, "text": { "expr": { "Literal": { "Value": "'🧠 Executive AI Briefing'" } } } } }]
+    }
+  }
+}

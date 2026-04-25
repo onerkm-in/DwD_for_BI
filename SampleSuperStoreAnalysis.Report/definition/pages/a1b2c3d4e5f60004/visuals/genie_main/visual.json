@@ -1,0 +1,236 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.7.0/schema.json",
+  "name": "genie_main",
+  "position": {
+    "x": 10,
+    "y": 10,
+    "z": 0,
+    "height": 700,
+    "width": 1260,
+    "tabOrder": 0
+  },
+  "visual": {
+    "visualType": "genieChatVisual87799D3556EA4890BCBE3FF9F9A095F5",
+    "query": {
+      "queryState": {
+        "category": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "vw_superstore_analysis_flat"
+                    }
+                  },
+                  "Property": "Region"
+                }
+              },
+              "queryRef": "vw_superstore_analysis_flat.Region",
+              "nativeQueryRef": "Region"
+            }
+          ]
+        },
+        "measure": {
+          "projections": [
+            {
+              "field": {
+                "Aggregation": {
+                  "Expression": {
+                    "Expression": {
+                      "SourceRef": {
+                        "Entity": "vw_superstore_analysis_flat"
+                      }
+                    },
+                    "Property": "Sales"
+                  },
+                  "Function": 0
+                }
+              },
+              "queryRef": "Sum(vw_superstore_analysis_flat.Sales)",
+              "nativeQueryRef": "Sum of Sales"
+            }
+          ]
+        }
+      },
+      "sortDefinition": {
+        "sort": [
+          {
+            "field": {
+              "Aggregation": {
+                "Expression": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "vw_superstore_analysis_flat"
+                    }
+                  },
+                  "Property": "Sales"
+                },
+                "Function": 0
+              }
+            },
+            "direction": "Descending"
+          }
+        ],
+        "isDefaultSort": true
+      }
+    },
+    "objects": {
+      "genieSettings": [
+        {
+          "properties": {
+            "token": {
+              "expr": {
+                "Literal": {
+                  "Value": "''"
+                }
+              }
+            },
+            "spaceId": {
+              "expr": {
+                "Literal": {
+                  "Value": "'01f13fe275b515608abb4182d0a37373'"
+                }
+              }
+            },
+            "host": {
+              "expr": {
+                "Literal": {
+                  "Value": "'https://dbc-f88d29ce-4aa2.cloud.databricks.com'"
+                }
+              }
+            },
+            "assistantProfile": {
+              "expr": {
+                "Literal": {
+                  "Value": "'sales'"
+                }
+              }
+            },
+            "apiBaseUrl": {
+              "expr": {
+                "Literal": {
+                  "Value": "'http://127.0.0.1:8787'"
+                }
+              }
+            },
+            "warehouseId": {
+              "expr": {
+                "Literal": {
+                  "Value": "'6510da50329f1e85'"
+                }
+              }
+            },
+            "genieFields": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Region, Category, Sub-Category, Segment, Sales, Profit, Quantity, Discount'"
+                }
+              }
+            },
+            "showSql": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "devMode": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "darkMode": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            },
+            "sendContextToGenie": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "allowReportActions": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "showGuidedFilters": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "kbEnabled": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "kbChartRules": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "kbStatRules": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "kbReportingRules": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "insightsPrompt": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Summarise the top sales and profit KPIs, highlight the best and worst performing regions and sub-categories, and flag any discount-driven margin risks.'"
+                }
+              }
+            },
+            "domainGuidance": {
+              "expr": {
+                "Literal": {
+                  "Value": "'# Superstore Sales Analysis\\n\\n## Dimensions\\n| Dimension | Values |\\n|---|---|\\n| Region | Central, East, South, West |\\n| Segment | Consumer, Corporate, Home Office |\\n| Category | Furniture, Office Supplies, Technology |\\n| Sub-Category | 17 types |\\n| Ship Mode | First Class, Second Class, Standard Class, Same Day |\\n| Returned | Yes / null |\\n\\n## Measures\\n- Sales, Profit, Quantity, Discount\\n\\n## Rules\\n- Profit Margin = Profit / Sales\\n- Filter nulls in Returned when analysing returns (only Yes = returned)\\n- Use Order Date for time series\\n\\n## Formatting Standards\\n| Range | Format | Example |\\n|---|---|---|\\n| < 1,000 | #,###.## | 567.89 |\\n| >= 1,000 | #,### | 12,345 |\\n| >= 1,000,000 | #.##M | 2.30M |\\n| Percentages | ##.##% | 12.45% |'"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "drillFilterOtherVisuals": true
+  }
+}

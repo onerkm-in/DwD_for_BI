@@ -30,6 +30,7 @@ export interface ContextSummary {
     availableFilters: FilterDimension[];
     filterCount: number;
     dataUserRole?: string;
+    dataUserId?: string;
     /**
      * Optional prefix rendered before `[Power BI Context]`. Communicates the
      * user-visible report scope (page filters, slicers, cross-filters) to
@@ -56,13 +57,19 @@ export function buildContext(dataView: DataView | undefined, highlights: Primiti
 
     const cat = dataView.categorical;
 
-    // User Role measure (bound via "userRole" data role)
+    // User Role / Identity measures (bound via dedicated data roles)
     if (cat.values) {
         for (const series of cat.values) {
             if (series.source?.roles?.["userRole"] && series.values?.length) {
                 const raw = series.values[0];
                 if (raw != null && String(raw).trim()) {
                     summary.dataUserRole = String(raw).trim().toLowerCase();
+                }
+            }
+            if (series.source?.roles?.["userIdentity"] && series.values?.length) {
+                const raw = series.values[0];
+                if (raw != null && String(raw).trim()) {
+                    summary.dataUserId = safeContextText(String(raw).trim().toLowerCase());
                 }
             }
         }

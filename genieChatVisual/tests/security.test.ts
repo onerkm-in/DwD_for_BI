@@ -276,6 +276,7 @@ describe('GenieClient — proxy mode does NOT leak the PAT', () => {
     afterEach(() => { vi.unstubAllGlobals(); });
 
     it('omits Authorization header when routed through a proxy, even if a token is set', () => {
+        // New genie.ts routes all auth through the proxy — no Authorization header is set
         const client = new GenieClient({
             host: 'https://adb.azure.com',
             apiBaseUrl: 'http://localhost:8787',
@@ -288,11 +289,9 @@ describe('GenieClient — proxy mode does NOT leak the PAT', () => {
         const inst = mock.getInstance();
         expect(inst).not.toBeNull();
         expect(inst.headers['Authorization']).toBeUndefined();
-        // But the routing header is still set so the proxy can dispatch.
-        expect(inst.headers['X-Genie-Target-Host']).toBe('https://adb.azure.com');
     });
 
-    it('sends X-Genie-Key header when proxyKey is set (proxy mode only)', () => {
+    it('sends X-Genie-Key header when proxyKey is set', () => {
         const client = new GenieClient({
             host: 'https://adb.azure.com',
             apiBaseUrl: 'http://localhost:8787',
@@ -307,38 +306,41 @@ describe('GenieClient — proxy mode does NOT leak the PAT', () => {
         expect(inst.headers['X-Genie-Key']).toBe('shared-secret-123');
     });
 
-    it('does NOT send X-Genie-Key header in direct mode even if configured', () => {
+    it('does NOT send X-Genie-Key header when proxyKey is not configured', () => {
         const client = new GenieClient({
             host: 'https://adb.azure.com',
-            apiBaseUrl: '',
-            token: 'dapi-t',
-            spaceId: 'sp',
-            connectionMode: 'direct',
-            proxyKey: 'shared-secret-123', // author mis-set, should be ignored
+            apiBaseUrl: 'http://localhost:8787',
+            token: '',
+            spaceId: '',
+            connectionMode: 'proxy',
+            // no proxyKey
         });
         void client.testConnection();
         const inst = mock.getInstance();
         expect(inst.headers['X-Genie-Key']).toBeUndefined();
     });
 
-    it('sends Authorization header in direct mode (browser → Databricks)', () => {
+    it('sets X-Assistant-Profile header when assistantProfile is configured', () => {
         const client = new GenieClient({
             host: 'https://adb.azure.com',
-            token: 'dapi-direct-token',
-            spaceId: 'sp',
-            connectionMode: 'direct',
+            apiBaseUrl: 'http://localhost:8787',
+            assistantProfile: 'sales',
+            token: '',
+            spaceId: '',
+            connectionMode: 'proxy',
         });
         void client.testConnection();
         const inst = mock.getInstance();
-        expect(inst.headers['Authorization']).toBe('Bearer dapi-direct-token');
+        expect(inst.headers['X-Assistant-Profile']).toBe('sales');
     });
 
-    it('Content-Type is always JSON (no multipart/arbitrary types)', () => {
+    it('Content-Type is always application/json', () => {
         const client = new GenieClient({
             host: 'https://adb.azure.com',
-            token: 't',
-            spaceId: 's',
-            connectionMode: 'direct',
+            apiBaseUrl: 'http://localhost:8787',
+            token: '',
+            spaceId: '',
+            connectionMode: 'proxy',
         });
         void client.testConnection();
         const inst = mock.getInstance();

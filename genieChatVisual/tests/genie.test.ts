@@ -1,11 +1,10 @@
 /**
  * genie.test.ts
  *
- * Unit tests for genieChatVisual/src/genie.ts.
+ * Unit tests for genieChatVisual/src/genie.ts — refactored implementation.
  *
- * XHR strategy: vitest runs in jsdom which provides a real XMLHttpRequest.
- * We stub it with vi.stubGlobal so individual tests control the network responses
- * without ever touching the real network.
+ * The GenieClient stores all config in this.config and routes via getBaseUrl().
+ * All XHR is stubbed via vi.stubGlobal so no real network calls are made.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -15,7 +14,6 @@ import { GenieClient, type GenieConfig } from '../src/genie';
 
 type XHRHandler = (status: number, body: any, isError?: boolean) => void;
 
-/** Creates a controllable XHR mock. Returns the class + a trigger function. */
 function makeMockXHR() {
     let lastInstance: any = null;
 
@@ -24,12 +22,11 @@ function makeMockXHR() {
         url = '';
         headers: Record<string, string> = {};
         body: string | null = null;
-        timeout = 0;
+        readyState = 0;
         status = 200;
         responseText = '';
-        onload: (() => void) | null = null;
+        onreadystatechange: (() => void) | null = null;
         onerror: (() => void) | null = null;
-        ontimeout: (() => void) | null = null;
 
         open(method: string, url: string) {
             this.method = method;
@@ -43,6 +40,7 @@ function makeMockXHR() {
             this.body = body;
             lastInstance = this;
         }
+        abort() {}
     }
 
     const trigger: XHRHandler = (status, body, isError = false) => {
@@ -52,14 +50,15 @@ function makeMockXHR() {
         } else {
             lastInstance.status = status;
             lastInstance.responseText = typeof body === 'string' ? body : JSON.stringify(body);
-            lastInstance.onload?.();
+            lastInstance.readyState = 4;
+            lastInstance.onreadystatechange?.();
         }
     };
 
     return { MockXHR, trigger, getInstance: () => lastInstance };
 }
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
+// ── Client factories ──────────────────────────────────────────────────────────
 
 function makeClient(overrides: Partial<GenieConfig> = {}): GenieClient {
     return new GenieClient({
@@ -77,322 +76,77 @@ function makeProxyClient(overrides: Partial<GenieConfig> = {}): GenieClient {
         assistantProfile: 'default',
         token: '',
         spaceId: '',
+        connectionMode: 'proxy',
         ...overrides,
     });
 }
 
-// ── GenieClient constructor — URL normalisation ───────────────────────────────
-describe('GenieClient constructor — URL normalisation', () => {
-    it('strips trailing slash from host', () => {
+function makeSupervisorClient(overrides: Partial<GenieConfig> = {}): GenieClient {
+    return new GenieClient({
+        host: '',
+        apiBaseUrl: 'http://localhost:8787',
+        assistantProfile: 'supervisor',
+        token: '',
+        spaceId: '',
+        connectionMode: 'supervisor',
+        proxyKey: 'shared-secret',
+        ...overrides,
+    });
+}
+
+// ── GenieClient constructor ───────────────────────────────────────────────────
+
+describe('GenieClient constructor', () => {
+    it('stores config as-is', () => {
         const client = makeClient({ host: 'https://ws.azuredatabricks.net/' });
-        // Access private via cast for white-box verification
-        expect((client as any).host).toBe('https://ws.azuredatabricks.net');
+        expect((client as any).config.host).toBe('https://ws.azuredatabricks.net/');
     });
 
-    it('strips trailing slash from apiBaseUrl', () => {
-        const client = makeProxyClient({ apiBaseUrl: 'http://localhost:8787/' });
-        expect((client as any).apiBaseUrl).toBe('http://localhost:8787');
+    it('is created with supervisor connectionMode', () => {
+        const client = makeSupervisorClient();
+        expect((client as any).config.connectionMode).toBe('supervisor');
     });
 
-    it('trims whitespace from assistantProfile', () => {
-        const client = makeProxyClient({ assistantProfile: '  analytics  ' });
-        expect((client as any).assistantProfile).toBe('analytics');
+    it('isSupervisorMode returns true for supervisor connectionMode', () => {
+        const client = makeSupervisorClient();
+        expect((client as any).isSupervisorMode()).toBe(true);
     });
 
-    it('trims whitespace from spaceId', () => {
-        const client = makeClient({ spaceId: '  space-001  ' });
-        expect((client as any).spaceId).toBe('space-001');
-    });
-
-    it('defaults userMode to "manager" when not provided', () => {
-        const client = makeClient();
-        expect((client as any).userMode).toBe('manager');
-    });
-
-    it('accepts a custom userMode', () => {
-        const client = makeClient({ userMode: 'executive' });
-        expect((client as any).userMode).toBe('executive');
-    });
-
-    it('isProxyMode returns false when no apiBaseUrl', () => {
-        const client = makeClient();
-        expect((client as any).isProxyMode()).toBe(false);
-    });
-
-    it('isProxyMode returns true when apiBaseUrl is set', () => {
+    it('isSupervisorMode returns false for proxy connectionMode', () => {
         const client = makeProxyClient();
-        expect((client as any).isProxyMode()).toBe(true);
-    });
-});
-
-// ── URL building ──────────────────────────────────────────────────────────────
-describe('GenieClient URL building', () => {
-    it('genieBaseUrl uses host in direct mode', () => {
-        const client = makeClient({ host: 'https://ws.azuredatabricks.net', spaceId: 'S1' });
-        expect((client as any).genieBaseUrl())
-            .toBe('https://ws.azuredatabricks.net/api/2.0/genie/spaces/S1');
+        expect((client as any).isSupervisorMode()).toBe(false);
     });
 
-    it('genieBaseUrl uses apiBaseUrl in proxy mode', () => {
-        const client = makeProxyClient({ host: 'https://ws.azuredatabricks.net', apiBaseUrl: 'http://localhost:8787', spaceId: 'S1' });
-        expect((client as any).genieBaseUrl())
-            .toBe('http://localhost:8787/api/2.0/genie/spaces/S1');
+    it('isSupervisorMode returns false for direct mode (no connectionMode set)', () => {
+        const client = makeClient();
+        expect((client as any).isSupervisorMode()).toBe(false);
     });
 
-    it('assistantBaseUrl uses apiBaseUrl', () => {
+    it('getBaseUrl returns /assistant path for proxy mode', () => {
         const client = makeProxyClient({ apiBaseUrl: 'http://localhost:8787' });
-        expect((client as any).assistantBaseUrl())
-            .toBe('http://localhost:8787/assistant');
+        expect((client as any).getBaseUrl()).toBe('http://localhost:8787/assistant');
+    });
+
+    it('getBaseUrl returns /supervisor path for supervisor mode', () => {
+        const client = makeSupervisorClient({ apiBaseUrl: 'http://localhost:8787' });
+        expect((client as any).getBaseUrl()).toBe('http://localhost:8787/supervisor');
+    });
+
+    it('getBaseUrl strips trailing slash from apiBaseUrl', () => {
+        const client = makeProxyClient({ apiBaseUrl: 'http://localhost:8787/' });
+        expect((client as any).getBaseUrl()).toBe('http://localhost:8787/assistant');
     });
 });
 
-// ── parseConversationResult (private) ────────────────────────────────────────
-describe('parseConversationResult', () => {
-    const client = makeClient();
+// ── testConnection ────────────────────────────────────────────────────────────
 
-    it('extracts conversationId from conversation_id field', () => {
-        const result = (client as any).parseConversationResult({ conversation_id: 'c-001', message_id: 'm-001' });
-        expect(result.conversationId).toBe('c-001');
-    });
-
-    it('falls back to conversation.id when conversation_id missing', () => {
-        const result = (client as any).parseConversationResult({ conversation: { id: 'c-002' }, id: 'm-002' });
-        expect(result.conversationId).toBe('c-002');
-    });
-
-    it('extracts messageId from message_id field', () => {
-        const result = (client as any).parseConversationResult({ conversation_id: 'c', message_id: 'm-003' });
-        expect(result.messageId).toBe('m-003');
-    });
-
-    it('falls back to message.id for messageId', () => {
-        const result = (client as any).parseConversationResult({ conversation_id: 'c', message: { id: 'm-004' } });
-        expect(result.messageId).toBe('m-004');
-    });
-
-    it('falls back to id for messageId', () => {
-        const result = (client as any).parseConversationResult({ conversation_id: 'c', id: 'm-005' });
-        expect(result.messageId).toBe('m-005');
-    });
-
-    it('returns empty strings when all id fields missing', () => {
-        const result = (client as any).parseConversationResult({});
-        expect(result.conversationId).toBe('');
-        expect(result.messageId).toBe('');
-    });
-
-    it('extracts route from assistant_meta', () => {
-        const result = (client as any).parseConversationResult({
-            conversation_id: 'c', message_id: 'm',
-            assistant_meta: { routeLabel: 'sales-route', source: 'router' }
-        });
-        expect(result.route?.routeLabel).toBe('sales-route');
-        expect(result.route?.source).toBe('router');
-    });
-
-    it('returns undefined route when no meta', () => {
-        const result = (client as any).parseConversationResult({ conversation_id: 'c', message_id: 'm' });
-        expect(result.route).toBeUndefined();
-    });
-});
-
-// ── parseMessage (private) ────────────────────────────────────────────────────
-describe('parseMessage', () => {
-    const client = makeClient();
-
-    it('extracts content from attachments[].text.content', () => {
-        const data = {
-            id: 'msg-1', status: 'COMPLETED',
-            attachments: [{ text: { content: 'Sales are up 12%.' } }]
-        };
-        const msg = (client as any).parseMessage(data);
-        expect(msg.content).toBe('Sales are up 12%.');
-    });
-
-    it('extracts sqlQuery from attachments[].query.query', () => {
-        const data = {
-            id: 'msg-1', status: 'COMPLETED',
-            attachments: [{ query: { query: 'SELECT * FROM orders' } }]
-        };
-        const msg = (client as any).parseMessage(data);
-        expect(msg.sqlQuery).toBe('SELECT * FROM orders');
-    });
-
-    it('extracts queryResult from attachments[].query.result', () => {
-        const data = {
-            id: 'msg-1', status: 'COMPLETED',
-            attachments: [{
-                query: {
-                    query: 'SELECT region, sales FROM t',
-                    result: {
-                        columns: [{ name: 'region' }, { name: 'sales' }],
-                        data_table: [['West', 100], ['East', 200]]
-                    }
-                }
-            }]
-        };
-        const msg = (client as any).parseMessage(data);
-        expect(msg.queryResult).toBeDefined();
-        expect(msg.queryResult!.columns).toEqual(['region', 'sales']);
-        expect(msg.queryResult!.rows).toEqual([['West', 100], ['East', 200]]);
-    });
-
-    it('falls back to top-level content field', () => {
-        const data = { id: 'msg-2', status: 'COMPLETED', content: 'Fallback answer.' };
-        const msg = (client as any).parseMessage(data);
-        expect(msg.content).toBe('Fallback answer.');
-    });
-
-    it('falls back to top-level query_result', () => {
-        const data = {
-            id: 'msg-3', status: 'COMPLETED',
-            query_result: { columns: ['a', 'b'], rows: [[1, 2]] }
-        };
-        const msg = (client as any).parseMessage(data);
-        expect(msg.queryResult!.columns).toEqual(['a', 'b']);
-        expect(msg.queryResult!.rows).toEqual([[1, 2]]);
-    });
-
-    it('falls back to top-level sql_query', () => {
-        const data = { id: 'msg-4', status: 'COMPLETED', sql_query: 'SELECT 1' };
-        const msg = (client as any).parseMessage(data);
-        expect(msg.sqlQuery).toBe('SELECT 1');
-    });
-
-    it('sets error field when status is FAILED', () => {
-        const data = { id: 'msg-5', status: 'FAILED', error: 'Table not found.' };
-        const msg = (client as any).parseMessage(data);
-        expect(msg.error).toBe('Table not found.');
-    });
-
-    it('uses default error text when error field missing but FAILED', () => {
-        const data = { id: 'msg-6', status: 'FAILED' };
-        const msg = (client as any).parseMessage(data);
-        expect(msg.error).toBeTruthy();
-    });
-
-    it('extracts trace from assistant_meta.trace', () => {
-        const data = {
-            id: 'msg-7', status: 'COMPLETED',
-            assistant_meta: { trace: ['step1', 'step2'] }
-        };
-        const msg = (client as any).parseMessage(data);
-        expect(msg.trace).toEqual(['step1', 'step2']);
-    });
-
-    it('extracts suggestedActions from top-level field', () => {
-        const data = {
-            id: 'msg-8', status: 'COMPLETED',
-            suggested_actions: [{ id: 'a1', label: 'Drill down', kind: 'ask' }]
-        };
-        const msg = (client as any).parseMessage(data);
-        expect(msg.suggestedActions).toHaveLength(1);
-        expect(msg.suggestedActions![0].id).toBe('a1');
-    });
-
-    it('handles empty attachments array', () => {
-        const data = { id: 'msg-9', status: 'COMPLETED', attachments: [] };
-        const msg = (client as any).parseMessage(data);
-        expect(msg.content).toBeUndefined();
-        expect(msg.sqlQuery).toBeUndefined();
-    });
-
-    it('handles column names as strings (not objects) in query result columns', () => {
-        const data = {
-            id: 'msg-10', status: 'COMPLETED',
-            attachments: [{
-                query: {
-                    query: 'SELECT region FROM t',
-                    result: {
-                        columns: ['region', 'sales'],  // plain strings
-                        data_table: [['West', 100]]
-                    }
-                }
-            }]
-        };
-        const msg = (client as any).parseMessage(data);
-        expect(msg.queryResult!.columns).toEqual(['region', 'sales']);
-    });
-});
-
-// ── testConnection — direct mode ──────────────────────────────────────────────
-describe('testConnection — direct mode', () => {
-    let mock: ReturnType<typeof makeMockXHR>;
-
-    beforeEach(() => {
-        mock = makeMockXHR();
-        vi.stubGlobal('XMLHttpRequest', mock.MockXHR);
-    });
-
-    afterEach(() => {
-        vi.unstubAllGlobals();
-    });
-
-    it('returns ok:true when Databricks responds 200', async () => {
-        const client = makeClient();
-        const promise = client.testConnection();
-        mock.trigger(200, { conversations: [{ id: 'c1' }, { id: 'c2' }] });
-        const result = await promise;
-        expect(result.ok).toBe(true);
-        expect(result.detail).toContain('2 existing conversation');
-    });
-
-    it('returns ok:true for empty conversations list', async () => {
-        const client = makeClient();
-        const promise = client.testConnection();
-        mock.trigger(200, { conversations: [] });
-        const result = await promise;
-        expect(result.ok).toBe(true);
-        expect(result.detail).toContain('0 existing conversation');
-    });
-
-    it('returns ok:false on HTTP 401', async () => {
-        const client = makeClient();
-        const promise = client.testConnection();
-        mock.trigger(401, 'Unauthorized');
-        const result = await promise;
-        expect(result.ok).toBe(false);
-        expect(result.detail).toContain('401');
-    });
-
-    it('returns ok:false on network error (onerror)', async () => {
-        const client = makeClient();
-        const promise = client.testConnection();
-        mock.trigger(0, null, true); // isError=true → calls onerror
-        const result = await promise;
-        expect(result.ok).toBe(false);
-        expect(result.detail).toMatch(/WebAccess|blocked|CORS/i);
-    });
-
-    it('sends Authorization header with Bearer token', async () => {
-        const client = makeClient({ token: 'my-secret-pat' });
-        client.testConnection();
-        const instance = mock.getInstance();
-        expect(instance.headers['Authorization']).toBe('Bearer my-secret-pat');
-    });
-
-    it('does NOT send Authorization header when token is empty', async () => {
-        const client = makeClient({ token: '' });
-        client.testConnection();
-        const instance = mock.getInstance();
-        expect(instance.headers['Authorization']).toBeUndefined();
-    });
-});
-
-// ── testConnection — proxy mode ───────────────────────────────────────────────
 describe('testConnection — proxy mode', () => {
     let mock: ReturnType<typeof makeMockXHR>;
 
-    beforeEach(() => {
-        mock = makeMockXHR();
-        vi.stubGlobal('XMLHttpRequest', mock.MockXHR);
-    });
+    beforeEach(() => { mock = makeMockXHR(); vi.stubGlobal('XMLHttpRequest', mock.MockXHR); });
+    afterEach(() => { vi.unstubAllGlobals(); });
 
-    afterEach(() => {
-        vi.unstubAllGlobals();
-    });
-
-    it('calls /assistant/capabilities endpoint in proxy mode', async () => {
+    it('calls /assistant/capabilities in proxy mode', async () => {
         const client = makeProxyClient({ assistantProfile: 'analytics' });
         client.testConnection();
         const instance = mock.getInstance();
@@ -400,14 +154,7 @@ describe('testConnection — proxy mode', () => {
         expect(instance.url).toContain('assistantProfile=analytics');
     });
 
-    it('sets X-Genie-Target-Host header when proxy mode + host set', async () => {
-        const client = makeProxyClient({ host: 'https://ws.azuredatabricks.net' });
-        client.testConnection();
-        const instance = mock.getInstance();
-        expect(instance.headers['X-Genie-Target-Host']).toBe('https://ws.azuredatabricks.net');
-    });
-
-    it('returns ok:true with assistantProfile in detail', async () => {
+    it('returns ok:true with profile in detail', async () => {
         const client = makeProxyClient({ assistantProfile: 'analytics' });
         const promise = client.testConnection();
         mock.trigger(200, { assistantProfile: 'analytics', ok: true });
@@ -415,61 +162,69 @@ describe('testConnection — proxy mode', () => {
         expect(result.ok).toBe(true);
         expect(result.detail).toContain('analytics');
     });
+
+    it('returns ok:false on HTTP 404', async () => {
+        const client = makeProxyClient({ assistantProfile: 'missing' });
+        const promise = client.testConnection();
+        mock.trigger(404, { error: 'No matching profile configured' });
+        const result = await promise;
+        expect(result.ok).toBe(false);
+    });
+
+    it('sets X-Genie-Key header when proxyKey provided', async () => {
+        const client = makeProxyClient({ proxyKey: 'secret-key' });
+        client.testConnection();
+        const instance = mock.getInstance();
+        expect(instance.headers['X-Genie-Key']).toBe('secret-key');
+    });
 });
 
-// ── startConversation ─────────────────────────────────────────────────────────
-describe('startConversation — direct mode', () => {
+// ── supervisor testConnection ─────────────────────────────────────────────────
+
+describe('testConnection — supervisor mode', () => {
     let mock: ReturnType<typeof makeMockXHR>;
 
-    beforeEach(() => {
-        mock = makeMockXHR();
-        vi.stubGlobal('XMLHttpRequest', mock.MockXHR);
-    });
+    beforeEach(() => { mock = makeMockXHR(); vi.stubGlobal('XMLHttpRequest', mock.MockXHR); });
+    afterEach(() => { vi.unstubAllGlobals(); });
 
-    afterEach(() => {
-        vi.unstubAllGlobals();
-    });
-
-    it('POSTs to /start-conversation with content', async () => {
-        const client = makeClient({ spaceId: 'S1' });
-        const promise = client.startConversation('What is revenue?');
+    it('calls /supervisor/health without forwarding token', async () => {
+        const client = makeSupervisorClient({ assistantProfile: 'dwd-supervisor' });
+        const promise = client.testConnection();
         const instance = mock.getInstance();
-        expect(instance.method).toBe('POST');
-        expect(instance.url).toContain('/start-conversation');
-        const sent = JSON.parse(instance.body!);
-        expect(sent.content).toBe('What is revenue?');
-        mock.trigger(200, { conversation_id: 'c1', message_id: 'm1' });
+        expect(instance.method).toBe('GET');
+        expect(instance.url).toBe('http://localhost:8787/supervisor/health');
+        expect(instance.headers['X-Assistant-Profile']).toBe('dwd-supervisor');
+        expect(instance.headers['X-Genie-Key']).toBe('shared-secret');
+        expect(instance.headers['Authorization']).toBeUndefined();
+
+        mock.trigger(200, { ok: true, agentName: 'DwD Supervisor', profile: 'dwd-supervisor' });
         const result = await promise;
-        expect(result.conversationId).toBe('c1');
-        expect(result.messageId).toBe('m1');
+        expect(result.ok).toBe(true);
+        expect(result.detail).toContain('DwD Supervisor');
     });
 
-    it('returns empty IDs on malformed response', async () => {
-        const client = makeClient();
-        const promise = client.startConversation('Hello?');
-        mock.trigger(200, {});
+    it('returns ok:false when supervisor health fails', async () => {
+        const client = makeSupervisorClient();
+        const promise = client.testConnection();
+        mock.trigger(404, { error: 'No supervisor profile configured' });
         const result = await promise;
-        expect(result.conversationId).toBe('');
-        expect(result.messageId).toBe('');
+        expect(result.ok).toBe(false);
     });
 });
+
+// ── startConversation — proxy mode ────────────────────────────────────────────
 
 describe('startConversation — proxy mode', () => {
     let mock: ReturnType<typeof makeMockXHR>;
 
-    beforeEach(() => {
-        mock = makeMockXHR();
-        vi.stubGlobal('XMLHttpRequest', mock.MockXHR);
-    });
-
-    afterEach(() => {
-        vi.unstubAllGlobals();
-    });
+    beforeEach(() => { mock = makeMockXHR(); vi.stubGlobal('XMLHttpRequest', mock.MockXHR); });
+    afterEach(() => { vi.unstubAllGlobals(); });
 
     it('POSTs to /assistant/conversations/start', async () => {
         const client = makeProxyClient({ assistantProfile: 'default' });
         const promise = client.startConversation('What is profit?', { intent: 'performance' });
         const instance = mock.getInstance();
+        expect(instance.method).toBe('POST');
         expect(instance.url).toContain('/assistant/conversations/start');
         const sent = JSON.parse(instance.body!);
         expect(sent.content).toBe('What is profit?');
@@ -478,27 +233,73 @@ describe('startConversation — proxy mode', () => {
         mock.trigger(200, { conversation_id: 'c2', message_id: 'm2' });
         const result = await promise;
         expect(result.conversationId).toBe('c2');
+        expect(result.messageId).toBe('m2');
+    });
+
+    it('includes contextText in body when provided', async () => {
+        const client = makeProxyClient();
+        const promise = client.startConversation('What is revenue?', { contextText: 'Region: West' });
+        const instance = mock.getInstance();
+        const sent = JSON.parse(instance.body!);
+        expect(sent.contextText).toBe('Region: West');
+        mock.trigger(200, { conversation_id: 'c', message_id: 'm' });
+        await promise;
+    });
+
+    it('returns conversationId and messageId from response', async () => {
+        const client = makeProxyClient();
+        const promise = client.startConversation('Hello?');
+        mock.trigger(200, { conversation_id: 'conv-abc', message_id: 'msg-xyz' });
+        const result = await promise;
+        expect(result.conversationId).toBe('conv-abc');
+        expect(result.messageId).toBe('msg-xyz');
+    });
+});
+
+// ── startConversation — supervisor mode ───────────────────────────────────────
+
+describe('startConversation — supervisor mode', () => {
+    let mock: ReturnType<typeof makeMockXHR>;
+
+    beforeEach(() => { mock = makeMockXHR(); vi.stubGlobal('XMLHttpRequest', mock.MockXHR); });
+    afterEach(() => { vi.unstubAllGlobals(); });
+
+    it('POSTs to /supervisor/conversations/start', async () => {
+        const client = makeSupervisorClient();
+        const promise = client.startConversation('What changed?', { contextText: 'Report context' });
+        const instance = mock.getInstance();
+        expect(instance.url).toBe('http://localhost:8787/supervisor/conversations/start');
+        const sent = JSON.parse(instance.body!);
+        expect(sent.assistantProfile).toBe('supervisor');
+        mock.trigger(200, {
+            conversation_id: 'sv-1', message_id: 'sv-msg-1',
+            status: 'COMPLETED', content: 'Unified answer',
+            route: { assistantProfile: 'supervisor', routeLabel: 'DwD Supervisor' }
+        });
+        const start = await promise;
+        expect(start.conversationId).toBe('sv-1');
+        // Supervisor packs the full response in messageId for sync unpack
+        const msg = await client.waitForMessageWithProgress(start.conversationId, start.messageId);
+        expect(msg.status).toBe('COMPLETED');
+        expect(msg.content).toBe('Unified answer');
+        expect(msg.route?.routeLabel).toBe('DwD Supervisor');
     });
 });
 
 // ── sendMessage ───────────────────────────────────────────────────────────────
-describe('sendMessage — direct mode', () => {
+
+describe('sendMessage — proxy mode', () => {
     let mock: ReturnType<typeof makeMockXHR>;
 
-    beforeEach(() => {
-        mock = makeMockXHR();
-        vi.stubGlobal('XMLHttpRequest', mock.MockXHR);
-    });
+    beforeEach(() => { mock = makeMockXHR(); vi.stubGlobal('XMLHttpRequest', mock.MockXHR); });
+    afterEach(() => { vi.unstubAllGlobals(); });
 
-    afterEach(() => {
-        vi.unstubAllGlobals();
-    });
-
-    it('POSTs to /conversations/:id/messages with content', async () => {
-        const client = makeClient({ spaceId: 'S1' });
+    it('POSTs to /assistant/conversations/:id/messages', async () => {
+        const client = makeProxyClient({ assistantProfile: 'default' });
         const promise = client.sendMessage('conv-001', 'Follow-up question');
         const instance = mock.getInstance();
-        expect(instance.url).toContain('/conversations/conv-001/messages');
+        expect(instance.method).toBe('POST');
+        expect(instance.url).toContain('/assistant/conversations/conv-001/messages');
         const sent = JSON.parse(instance.body!);
         expect(sent.content).toBe('Follow-up question');
         mock.trigger(200, { conversation_id: 'conv-001', message_id: 'm2' });
@@ -508,26 +309,123 @@ describe('sendMessage — direct mode', () => {
     });
 });
 
-// ── submitFeedback ────────────────────────────────────────────────────────────
-describe('submitFeedback', () => {
+describe('sendMessage — supervisor mode', () => {
     let mock: ReturnType<typeof makeMockXHR>;
 
-    beforeEach(() => {
-        mock = makeMockXHR();
-        vi.stubGlobal('XMLHttpRequest', mock.MockXHR);
+    beforeEach(() => { mock = makeMockXHR(); vi.stubGlobal('XMLHttpRequest', mock.MockXHR); });
+    afterEach(() => { vi.unstubAllGlobals(); });
+
+    it('POSTs follow-up to /supervisor/conversations/:id/messages', async () => {
+        const client = makeSupervisorClient();
+        const promise = client.sendMessage('sv-1', 'And why?');
+        const instance = mock.getInstance();
+        expect(instance.url).toBe('http://localhost:8787/supervisor/conversations/sv-1/messages');
+        const sent = JSON.parse(instance.body!);
+        expect(sent.content).toBe('And why?');
+        mock.trigger(200, { conversation_id: 'sv-1', message_id: 'sv-msg-2', status: 'COMPLETED', content: 'Follow-up answer' });
+        const result = await promise;
+        expect(result.conversationId).toBe('sv-1');
+        const msg = await client.waitForMessageWithProgress(result.conversationId, result.messageId);
+        expect(msg.content).toBe('Follow-up answer');
+    });
+});
+
+// ── waitForMessageWithProgress ────────────────────────────────────────────────
+
+describe('waitForMessageWithProgress — JSON packed messageId (sync modes)', () => {
+    it('unpacks a COMPLETED JSON payload from messageId without polling', async () => {
+        const client = makeProxyClient();
+        const packed = JSON.stringify({ id: 'msg-sv', status: 'COMPLETED', content: 'Sync answer', route: { routeLabel: 'Supervisor' } });
+        const msg = await client.waitForMessageWithProgress('conv-sv', packed);
+        expect(msg.status).toBe('COMPLETED');
+        expect(msg.content).toBe('Sync answer');
+        expect(msg.route?.routeLabel).toBe('Supervisor');
     });
 
-    afterEach(() => {
+    it('unpacks a FAILED JSON payload without polling', async () => {
+        const client = makeProxyClient();
+        const packed = JSON.stringify({ id: 'msg-fail', status: 'FAILED', content: 'Error occurred' });
+        const msg = await client.waitForMessageWithProgress('conv-x', packed);
+        expect(msg.status).toBe('FAILED');
+    });
+
+    it('falls through to polling when messageId is a plain ID string', async () => {
+        const mock = makeMockXHR();
+        vi.stubGlobal('XMLHttpRequest', mock.MockXHR);
+        vi.useFakeTimers();
+
+        const client = makeProxyClient();
+        const pollPromise = client.waitForMessageWithProgress('conv-1', 'plain-msg-id');
+
+        // First poll — still running
+        await vi.advanceTimersByTimeAsync(2000);
+        mock.trigger(200, { id: 'plain-msg-id', status: 'ASKING_AI' });
+
+        // Second poll — completed
+        await vi.advanceTimersByTimeAsync(2000);
+        mock.trigger(200, { id: 'plain-msg-id', status: 'COMPLETED', content: 'Final answer' });
+
+        const msg = await pollPromise;
+        expect(msg.status).toBe('COMPLETED');
+        expect(msg.content).toBe('Final answer');
+
+        vi.useRealTimers();
+        vi.unstubAllGlobals();
+    });
+});
+
+describe('waitForMessageWithProgress — polling', () => {
+    it('resolves on first COMPLETED poll', async () => {
+        const mock = makeMockXHR();
+        vi.stubGlobal('XMLHttpRequest', mock.MockXHR);
+        vi.useFakeTimers();
+
+        const client = makeProxyClient();
+        const pollPromise = client.waitForMessageWithProgress('c1', 'plain-msg-id');
+
+        await vi.advanceTimersByTimeAsync(2000);
+        mock.trigger(200, { id: 'plain-msg-id', status: 'COMPLETED', content: 'Done!' });
+
+        const msg = await pollPromise;
+        expect(msg.status).toBe('COMPLETED');
+        expect(msg.content).toBe('Done!');
+
+        vi.useRealTimers();
         vi.unstubAllGlobals();
     });
 
-    it('returns false in direct mode (no apiBaseUrl)', async () => {
-        const client = makeClient();
-        const result = await client.submitFeedback({ rating: 'up' });
-        expect(result).toBe(false);
-    });
+    it('calls onProgress with each status update', async () => {
+        const mock = makeMockXHR();
+        vi.stubGlobal('XMLHttpRequest', mock.MockXHR);
+        vi.useFakeTimers();
 
-    it('POSTs to /feedback and returns true in proxy mode', async () => {
+        const statuses: string[] = [];
+        const client = makeProxyClient();
+        const pollPromise = client.waitForMessageWithProgress('c1', 'plain-msg-id', s => statuses.push(s));
+
+        await vi.advanceTimersByTimeAsync(2000);
+        mock.trigger(200, { id: 'plain-msg-id', status: 'ASKING_AI' });
+        await vi.advanceTimersByTimeAsync(2000);
+        mock.trigger(200, { id: 'plain-msg-id', status: 'COMPLETED', content: 'Answer' });
+
+        await pollPromise;
+        expect(statuses).toContain('ASKING_AI');
+        expect(statuses).toContain('COMPLETED');
+
+        vi.useRealTimers();
+        vi.unstubAllGlobals();
+    });
+});
+
+// ── submitFeedback ────────────────────────────────────────────────────────────
+
+describe('submitFeedback', () => {
+    let mock: ReturnType<typeof makeMockXHR>;
+
+    beforeEach(() => { mock = makeMockXHR(); vi.stubGlobal('XMLHttpRequest', mock.MockXHR); });
+    afterEach(() => { vi.unstubAllGlobals(); });
+
+    it('POSTs to /assistant/feedback and returns true on success', async () => {
         const client = makeProxyClient();
         const promise = client.submitFeedback({ rating: 'down', comment: 'Wrong answer' });
         const instance = mock.getInstance();
@@ -538,94 +436,116 @@ describe('submitFeedback', () => {
         const result = await promise;
         expect(result).toBe(true);
     });
+
+    it('returns false when request fails', async () => {
+        const client = makeProxyClient();
+        const promise = client.submitFeedback({ rating: 'up' });
+        mock.trigger(500, { error: 'Server error' });
+        const result = await promise;
+        expect(result).toBe(false);
+    });
+
+    it('returns false on network error', async () => {
+        const client = makeProxyClient();
+        const promise = client.submitFeedback({ rating: 'up' });
+        mock.trigger(0, null, true);
+        const result = await promise;
+        expect(result).toBe(false);
+    });
+});
+
+// ── saveHistory / getHistory ──────────────────────────────────────────────────
+
+describe('saveHistory', () => {
+    let mock: ReturnType<typeof makeMockXHR>;
+
+    beforeEach(() => { mock = makeMockXHR(); vi.stubGlobal('XMLHttpRequest', mock.MockXHR); });
+    afterEach(() => { vi.unstubAllGlobals(); });
+
+    it('POSTs to /assistant/history', async () => {
+        const client = makeProxyClient();
+        const entry = { id: 'h1', ts: '2026-04-25T00:00:00Z', viewerUserKey: 'user@example.com', viewerRole: 'viewer' };
+        const promise = client.saveHistory(entry as any);
+        const instance = mock.getInstance();
+        expect(instance.url).toContain('/history');
+        expect(instance.method).toBe('POST');
+        mock.trigger(200, { ok: true });
+        await promise;
+    });
+});
+
+describe('getHistory', () => {
+    let mock: ReturnType<typeof makeMockXHR>;
+
+    beforeEach(() => { mock = makeMockXHR(); vi.stubGlobal('XMLHttpRequest', mock.MockXHR); });
+    afterEach(() => { vi.unstubAllGlobals(); });
+
+    it('GETs /assistant/history with query params', async () => {
+        const client = makeProxyClient({ assistantProfile: 'sales' });
+        const promise = client.getHistory({ viewerUserKey: 'user@example.com', limit: 20 });
+        const instance = mock.getInstance();
+        expect(instance.url).toContain('/history');
+        expect(instance.url).toContain('viewerUserKey=user%40example.com');
+        expect(instance.url).toContain('limit=20');
+        mock.trigger(200, []);
+        const result = await promise;
+        expect(Array.isArray(result)).toBe(true);
+    });
 });
 
 // ── XHR error handling ────────────────────────────────────────────────────────
-describe('request — error handling', () => {
+
+describe('request — XHR error handling', () => {
     let mock: ReturnType<typeof makeMockXHR>;
 
-    beforeEach(() => {
-        mock = makeMockXHR();
-        vi.stubGlobal('XMLHttpRequest', mock.MockXHR);
+    beforeEach(() => { mock = makeMockXHR(); vi.stubGlobal('XMLHttpRequest', mock.MockXHR); });
+    afterEach(() => { vi.unstubAllGlobals(); });
+
+    it('rejects startConversation on HTTP 500', async () => {
+        const client = makeProxyClient();
+        const promise = client.startConversation('test?');
+        mock.trigger(500, { error: 'Internal Server Error' });
+        await expect(promise).rejects.toThrow();
     });
 
-    afterEach(() => {
-        vi.unstubAllGlobals();
-    });
-
-    it('rejects with descriptive message on HTTP 500', async () => {
-        const client = makeClient();
-        const promise = client.testConnection();
-        mock.trigger(500, 'Internal Server Error');
-        const result = await promise;
-        expect(result.ok).toBe(false);
-        expect(result.detail).toContain('500');
-    });
-
-    it('rejects with network-blocked message on onerror', async () => {
-        const client = makeClient();
-        const promise = client.testConnection();
+    it('rejects on network error (onerror)', async () => {
+        const client = makeProxyClient();
+        const promise = client.startConversation('test?');
         mock.trigger(0, null, true);
-        const result = await promise;
-        expect(result.detail).toMatch(/Power BI Desktop blocked|WebAccess/i);
+        await expect(promise).rejects.toThrow(/Network error/i);
     });
 
-    it('handles non-JSON response gracefully (returns { raw })', async () => {
-        const client = makeClient();
-        // startConversation will resolve with parseConversationResult on { raw }
+    it('handles non-JSON 200 response by rejecting', async () => {
+        const client = makeProxyClient();
         const promise = client.startConversation('test?');
         const instance = mock.getInstance();
         instance.status = 200;
         instance.responseText = 'not json at all';
-        instance.onload?.();
-        const result = await promise;
-        // parseConversationResult({raw:'...'}) → empty IDs, no crash
-        expect(result.conversationId).toBe('');
+        instance.readyState = 4;
+        instance.onreadystatechange?.();
+        await expect(promise).rejects.toThrow();
     });
 });
 
-// ── waitForMessageWithProgress — timeout guard ────────────────────────────────
-describe('waitForMessageWithProgress — timeout', () => {
-    it('throws after max attempts exceeded', async () => {
+// ── cancel ────────────────────────────────────────────────────────────────────
+
+describe('cancel', () => {
+    it('aborts in-flight XHRs and clears the list', () => {
         const mock = makeMockXHR();
         vi.stubGlobal('XMLHttpRequest', mock.MockXHR);
 
-        // Use fake timers so the 200 * 1500ms sleep collapses to microseconds
-        vi.useFakeTimers();
+        const client = makeProxyClient();
+        // Fire a request without triggering it so XHR is in-flight
+        client.startConversation('pending?');
 
-        const client = makeClient({ spaceId: 'S1' });
-        const pollPromise = client.waitForMessageWithProgress('c1', 'm1');
+        const aborted: boolean[] = [];
+        const instance = mock.getInstance();
+        instance.abort = () => aborted.push(true);
 
-        // Each iteration sleeps 1500ms then does an XHR.
-        // Advance time enough for all 200 iterations to complete, responding
-        // with EXECUTING_QUERY each time (non-terminal) to trigger the timeout.
-        for (let i = 0; i < 200; i++) {
-            await vi.advanceTimersByTimeAsync(1500);
-            mock.trigger(200, { id: 'm1', status: 'EXECUTING_QUERY' });
-        }
+        client.cancel();
+        expect(aborted.length).toBe(1);
+        expect((client as any).activeXhrs.length).toBe(0);
 
-        await expect(pollPromise).rejects.toThrow(/timed out/i);
-
-        vi.useRealTimers();
-        vi.unstubAllGlobals();
-    }, 15000);
-
-    it('resolves immediately on first COMPLETED poll', async () => {
-        const mock = makeMockXHR();
-        vi.stubGlobal('XMLHttpRequest', mock.MockXHR);
-        vi.useFakeTimers();
-
-        const client = makeClient({ spaceId: 'S1' });
-        const pollPromise = client.waitForMessageWithProgress('c1', 'm1');
-
-        await vi.advanceTimersByTimeAsync(1500);
-        mock.trigger(200, { id: 'm1', status: 'COMPLETED', content: 'Done!' });
-
-        const msg = await pollPromise;
-        expect(msg.status).toBe('COMPLETED');
-        expect(msg.content).toBe('Done!');
-
-        vi.useRealTimers();
         vi.unstubAllGlobals();
     });
 });

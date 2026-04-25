@@ -1,0 +1,24 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.7.0/schema.json",
+  "name": "kpi_churn",
+  "position": { "x": 460, "y": 10, "z": 0, "height": 100, "width": 200 },
+  "visual": {
+    "visualType": "card",
+    "query": {
+      "queryState": {
+        "Values": {
+          "projections": [
+            {
+              "field": { "Measure": { "Expression": { "SourceRef": { "Entity": "_Measures" } }, "Property": "Avg Churn Risk" } },
+              "queryRef": "_Measures.Avg Churn Risk",
+              "nativeQueryRef": "Avg Churn Risk"
+            }
+          ]
+        }
+      }
+    },
+    "objects": {
+      "title": [{ "properties": { "show": { "expr": { "Literal": { "Value": "true" } } }, "text": { "expr": { "Literal": { "Value": "'⚠️ Avg Churn Risk'" } } } } }]
+    }
+  }
+}

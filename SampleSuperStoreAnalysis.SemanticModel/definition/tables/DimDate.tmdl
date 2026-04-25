@@ -1,0 +1,79 @@
+table DimDate
+	lineageTag: dd-0001-0001-0001-0001-000000000004
+
+	/// Auto-generated date table. Relationships drive time-intelligence across all fact tables.
+
+	column Date
+		dataType: dateTime
+		isKey
+		formatString: Short Date
+		lineageTag: dd-col-01
+		summarizeBy: none
+		sourceColumn: Date
+		isAvailableInMdx: false
+
+		annotation SummarizationSetBy = Automatic
+
+	column Year
+		dataType: int64
+		formatString: 0
+		lineageTag: dd-col-02
+		summarizeBy: none
+		sourceColumn: Year
+
+		annotation SummarizationSetBy = Automatic
+
+	column MonthNo
+		dataType: int64
+		formatString: 0
+		lineageTag: dd-col-03
+		summarizeBy: none
+		sourceColumn: MonthNo
+
+		annotation SummarizationSetBy = Automatic
+
+	column MonthName
+		dataType: string
+		lineageTag: dd-col-04
+		summarizeBy: none
+		sourceColumn: MonthName
+		sortByColumn: MonthNo
+
+		annotation SummarizationSetBy = Automatic
+
+	column Quarter
+		dataType: string
+		lineageTag: dd-col-05
+		summarizeBy: none
+		sourceColumn: Quarter
+
+		annotation SummarizationSetBy = Automatic
+
+	column YearMonth
+		dataType: string
+		lineageTag: dd-col-06
+		summarizeBy: none
+		sourceColumn: YearMonth
+		sortByColumn: Date
+
+		annotation SummarizationSetBy = Automatic
+
+	partition DimDate = m
+		mode: import
+		source =
+				let
+				    StartDate = #date(2019, 1, 1),
+				    EndDate   = #date(2025, 12, 31),
+				    DateList  = List.Dates(StartDate, Duration.Days(EndDate - StartDate) + 1, #duration(1,0,0,0)),
+				    Table     = Table.FromList(DateList, Splitter.SplitByNothing(), {"Date"}),
+				    TypedDate = Table.TransformColumnTypes(Table, {{"Date", type date}}),
+				    AddYear   = Table.AddColumn(TypedDate,   "Year",      each Date.Year([Date]),                   Int64.Type),
+				    AddMonNo  = Table.AddColumn(AddYear,     "MonthNo",   each Date.Month([Date]),                  Int64.Type),
+				    AddMonNm  = Table.AddColumn(AddMonNo,    "MonthName", each Date.ToText([Date], "MMM"),           type text),
+				    AddQtr    = Table.AddColumn(AddMonNm,    "Quarter",   each "Q" & Text.From(Date.QuarterOfYear([Date])), type text),
+				    AddYMon   = Table.AddColumn(AddQtr,      "YearMonth", each Text.From(Date.Year([Date])) & "-" & Text.PadStart(Text.From(Date.Month([Date])),2,"0"), type text),
+				    ToDateTime = Table.TransformColumnTypes(AddYMon, {{"Date", type datetime}})
+				in
+				    ToDateTime
+
+	annotation PBI_ResultType = Table

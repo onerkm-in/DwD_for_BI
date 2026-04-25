@@ -1,0 +1,130 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.7.0/schema.json",
+  "name": "dwd_ai_multispace",
+  "position": { "x": 20, "y": 10, "z": 0, "height": 695, "width": 870 },
+  "visual": {
+    "visualType": "genieChatVisual87799D3556EA4890BCBE3FF9F9A095F5",
+    "query": {
+      "queryState": {
+        "Region": {
+          "projections": [
+            {
+              "field": { "Column": { "Expression": { "SourceRef": { "Entity": "Sales_Performance" } }, "Property": "region" } },
+              "queryRef": "Sales_Performance.region"
+            }
+          ]
+        },
+        "Category": {
+          "projections": [
+            {
+              "field": { "Column": { "Expression": { "SourceRef": { "Entity": "Sales_Performance" } }, "Property": "category" } },
+              "queryRef": "Sales_Performance.category"
+            }
+          ]
+        },
+        "Measure": {
+          "projections": [
+            {
+              "field": { "Measure": { "Expression": { "SourceRef": { "Entity": "_Measures" } }, "Property": "Total Sales" } },
+              "queryRef": "_Measures.Total Sales"
+            },
+            {
+              "field": { "Measure": { "Expression": { "SourceRef": { "Entity": "_Measures" } }, "Property": "Profit Margin %" } },
+              "queryRef": "_Measures.Profit Margin %"
+            },
+            {
+              "field": { "Measure": { "Expression": { "SourceRef": { "Entity": "_Measures" } }, "Property": "Return Rate %" } },
+              "queryRef": "_Measures.Return Rate %"
+            },
+            {
+              "field": { "Measure": { "Expression": { "SourceRef": { "Entity": "_Measures" } }, "Property": "Sales Target Attainment %" } },
+              "queryRef": "_Measures.Sales Target Attainment %"
+            },
+            {
+              "field": { "Measure": { "Expression": { "SourceRef": { "Entity": "_Measures" } }, "Property": "Avg HSE Risk Score" } },
+              "queryRef": "_Measures.Avg HSE Risk Score"
+            }
+          ]
+        },
+        "UserIdentity": {
+          "projections": [
+            {
+              "field": { "Measure": { "Expression": { "SourceRef": { "Entity": "_Measures" } }, "Property": "_UserPrincipalName" } },
+              "queryRef": "_Measures._UserPrincipalName"
+            }
+          ]
+        },
+        "UserRole": {
+          "projections": [
+            {
+              "field": { "Measure": { "Expression": { "SourceRef": { "Entity": "_Measures" } }, "Property": "_UserRole" } },
+              "queryRef": "_Measures._UserRole"
+            }
+          ]
+        }
+      }
+    },
+    "objects": {
+      "connection": [
+        {
+          "properties": {
+            "connectionMode": { "expr": { "Literal": { "Value": "'supervisor'" } } },
+            "apiBaseUrl": { "expr": { "Literal": { "Value": "'http://127.0.0.1:8787'" } } },
+            "assistantProfile": { "expr": { "Literal": { "Value": "'supervisor'" } } },
+            "host": { "expr": { "Literal": { "Value": "'https://dbc-f88d29ce-4aa2.cloud.databricks.com'" } } }
+          }
+        }
+      ],
+      "supervisor": [
+        {
+          "properties": {
+            "supervisorAgentName": { "expr": { "Literal": { "Value": "'DwD Supervisor'" } } },
+            "supervisorSynthesisProfile": { "expr": { "Literal": { "Value": "'sales'" } } },
+            "supervisorAutoFusion": { "expr": { "Literal": { "Value": "true" } } },
+            "supervisorSynthesisPrompt": { "expr": { "Literal": { "Value": "'You are DwD Supervisor, an enterprise BI orchestrator for Sample Superstore. Synthesise answers from Sales, Customer, and Operations Genie spaces into one unified business-facing narrative. Cite each contributing space. Highlight cross-domain patterns (e.g. low margin + high churn + missed target in same region). Lead with a UNIFIED CONCLUSION, then detail by domain. Be concise and actionable.'" } } }
+          }
+        }
+      ],
+      "multiSpace": [
+        {
+          "properties": {
+            "multiSpaceEnabled": { "expr": { "Literal": { "Value": "true" } } },
+            "space2Label": { "expr": { "Literal": { "Value": "'Customer & Returns'" } } },
+            "space2AssistantProfile": { "expr": { "Literal": { "Value": "'customer'" } } },
+            "space3Label": { "expr": { "Literal": { "Value": "'Ops & HSE'" } } },
+            "space3AssistantProfile": { "expr": { "Literal": { "Value": "'ops'" } } }
+          }
+        }
+      ],
+      "assistant": [
+        {
+          "properties": {
+            "sendContextToGenie": { "expr": { "Literal": { "Value": "true" } } },
+            "domainGuidance": { "expr": { "Literal": { "Value": "'Answer cross-domain questions spanning sales, customer experience, and operational risk. When the user asks a broad question (e.g. overall health, best/worst region), automatically query all relevant Genie spaces and synthesise the result. Always reference which space each fact comes from.'" } } },
+            "showSql": { "expr": { "Literal": { "Value": "false" } } },
+            "allowReportActions": { "expr": { "Literal": { "Value": "true" } } },
+            "showGuidedFilters": { "expr": { "Literal": { "Value": "true" } } }
+          }
+        }
+      ],
+      "knowledgeBase": [
+        {
+          "properties": {
+            "kbEnabled": { "expr": { "Literal": { "Value": "true" } } },
+            "kbChartRules": { "expr": { "Literal": { "Value": "true" } } },
+            "kbStatRules": { "expr": { "Literal": { "Value": "true" } } },
+            "kbReportingRules": { "expr": { "Literal": { "Value": "true" } } }
+          }
+        }
+      ],
+      "visualFormatting": [
+        {
+          "properties": {
+            "themeName": { "expr": { "Literal": { "Value": "'aurora'" } } }
+          }
+        }
+      ],
+      "title": [{ "properties": { "show": { "expr": { "Literal": { "Value": "true" } } }, "text": { "expr": { "Literal": { "Value": "'🧠 DwD Supervisor — Cross-Domain AI Assistant'" } } } } }]
+    }
+  }
+}

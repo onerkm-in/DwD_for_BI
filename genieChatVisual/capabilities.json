@@ -18,6 +18,12 @@
             "kind": "Measure",
             "displayNameKey": "userRole",
             "description": "Optional. Bind a DAX measure that returns the viewer's role (e.g. LOOKUPVALUE on USERPRINCIPALNAME). Overrides the format-pane User Mode when bound."
+        },
+        {
+            "displayName": "User Identity (for history)",
+            "name": "userIdentity",
+            "kind": "Measure",
+            "description": "Optional but recommended for chat history. Bind a DAX measure such as USERPRINCIPALNAME() so the proxy can store and retrieve only the current viewer's history unless the role is author/admin."
         }
     ],
     "objects": {
@@ -136,8 +142,19 @@
                         { "value": "direct",       "displayName": "Direct  —  Genie REST  (dev / demo)" },
                         { "value": "gateway",      "displayName": "Gateway  —  Databricks AI Gateway" },
                         { "value": "azure-openai", "displayName": "Azure OpenAI  —  via proxy" },
-                        { "value": "bedrock",      "displayName": "AWS Bedrock  —  via proxy" }
+                        { "value": "bedrock",      "displayName": "AWS Bedrock  —  via proxy" },
+                        { "value": "supervisor",   "displayName": "Supervisor Agent  —  Mosaic AI orchestrator" }
                     ] }
+                },
+                "supervisorEndpoint": {
+                    "displayName": "Supervisor Agent Endpoint",
+                    "description": "Supervisor mode only. Databricks Mosaic AI serving endpoint URL.",
+                    "type": { "text": true }
+                },
+                "supervisorAgentName": {
+                    "displayName": "Supervisor Agent Name",
+                    "description": "Optional display label for the supervisor shown in the visual header.",
+                    "type": { "text": true }
                 },
                 "themeName": {
                     "displayName": "Theme",
@@ -196,7 +213,8 @@
                 "values": {
                     "select": [
                         { "bind": { "to": "measure" } },
-                        { "bind": { "to": "userRole" } }
+                        { "bind": { "to": "userRole" } },
+                        { "bind": { "to": "userIdentity" } }
                     ]
                 }
             }

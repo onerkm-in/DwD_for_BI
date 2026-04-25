@@ -15,6 +15,23 @@
 
 ---
 
+### Session 19 — 2026-04-24 — Chat history + feedback capture design
+
+**Commits:** pending.
+
+- `[NEW]` `genieChatVisual/capabilities.json` — added `User Identity (for history)` data role. Bind a DAX measure such as `USERPRINCIPALNAME()` so history can be stored/retrieved per viewer.
+- `[NEW]` `genieChatVisual/src/contextBuilder.ts` — captures `dataUserId` from the new role, redacted through `safeContextText`.
+- `[NEW]` `proxy/server.js` — added `/history` POST/GET endpoints. Writes completed assistant answers to Databricks SQL table `workspace.databrickspractice.dwd_ai_chat_history`; retrieval defaults to own `viewer_user_key`, while `author/admin/owner/superuser/developer` roles may request all history.
+- `[NEW]` `sql/04_chat_history_feedback.sql` — UC Delta table DDL for chat history and feedback fields.
+- `[UPDATED]` `scripts/Provision-MultiGenieSpaces.ps1` — now deploys the chat-history table as part of provisioning.
+- `[UPDATED]` `genieChatVisual/src/visual.tsx` — saves completed assistant answers to `/history`, adds a Show/Hide History panel in Chat, and restores selected history items into the chat transcript.
+- `[UPDATED]` Feedback UX — liking an answer shows an inline optional comment field; disliking shows an inline optional “what went wrong?” reason field. No popup.
+- `[DOCS]` `docs/MULTI_GENIE_SPACES_SETUP.md` — added binding and governance notes for history retrieval.
+- `[OPS]` Validation: visual lint PASS · tsc PASS · vitest 325/325 PASS · proxy jest 48/48 PASS · provisioning script rerun and created/confirmed `dwd_ai_chat_history`.
+- `[TRIPWIRE]` Per-user history is only meaningful if the report binds a stable identity measure to `User Identity (for history)`. The existing role measure alone is not unique enough for “my history only.”
+
+---
+
 ### Session 18 — 2026-04-24 — Databricks UC multi-space demo provisioned
 
 **Commits:** pending.
