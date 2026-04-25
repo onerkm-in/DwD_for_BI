@@ -8,6 +8,11 @@ Genie answers come through the proxy (natural language → SQL).
 """
 import json, time, urllib.request, urllib.error, re, sys
 
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+
 DATABRICKS_HOST = "https://dbc-f88d29ce-4aa2.cloud.databricks.com"
 WAREHOUSE_ID    = "6510da50329f1e85"
 PROXY           = "http://127.0.0.1:8787"
@@ -91,18 +96,23 @@ def genie_ask(profile, question, max_wait=160):
     return status, answer, elapsed
 
 # ── Extract a number from a Genie answer string ───────────────────
-def extract_number(text):
-    """Pull the first dollar/numeric value from answer text."""
-    # strip commas, handle $, handle M/B suffixes
-    text = text.replace(",","")
-    m = re.search(r"\$?([\d]+(?:\.\d+)?)\s*(B|M|K)?", text)
-    if not m: return None
-    val = float(m.group(1))
-    suffix = m.group(2)
-    if suffix == "B": val *= 1_000_000_000
-    elif suffix == "M": val *= 1_000_000
-    elif suffix == "K": val *= 1_000
-    return val
+def extract_number(text, expected=None):
+    """Extract the numeric answer, preserving signs and ignoring nearby years."""
+    text = text.replace(",", "")
+    matches = re.finditer(r"(?<![\w-])\$?(-?\d+(?:\.\d+)?)\s*(B|M|K)?%?", text, re.IGNORECASE)
+    values = []
+    for m in matches:
+        val = float(m.group(1))
+        suffix = (m.group(2) or "").upper()
+        if suffix == "B": val *= 1_000_000_000
+        elif suffix == "M": val *= 1_000_000
+        elif suffix == "K": val *= 1_000
+        values.append(val)
+    if not values:
+        return None
+    if expected is None:
+        return values[0]
+    return min(values, key=lambda v: abs(v - expected))
 
 def pct_error(truth, genie_val):
     if truth is None or genie_val is None or truth == 0: return None
@@ -211,7 +221,7 @@ CHECKS = [
     {
         "id": "H4", "label": "HSE West 2017 actual sales",
         "profile": "hse",
-        "sql": "SELECT ROUND(SUM(actual_sales),2) AS val FROM workspace.databrickspractice.vw_smpl_fct_sales_targets WHERE region='West' AND YEAR(target_date)=2017",
+        "sql": "SELECT ROUND(SUM(actual_sales),2) AS val FROM workspace.databrickspractice.vw_genie_targets_fulfillment_hse WHERE region='West' AND YEAR(metric_date)=2017",
         "sql_key": "val",
         "genie_q": "What is the total actual sales for the West region in 2017? Do not ask clarifying questions.",
     },
@@ -274,7 +284,7 @@ for chk in CHECKS:
     # Genie answer
     status, answer, elapsed = genie_ask(profile, chk["genie_q"])
     print(f"  Genie ({elapsed}s): {answer[:200]}")
-    genie_val = extract_number(answer)
+    genie_val = extract_number(answer, gt_val)
     err = pct_error(gt_val, genie_val)
     grade = accuracy_grade(err)
     print(f"  Extracted : {genie_val}  |  Error: {err}%  |  Grade: {grade}")

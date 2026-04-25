@@ -17,7 +17,7 @@ def col(prop):
     return {"Column": {"Expression": {"SourceRef": {"Entity": ENTITY}}, "Property": prop}}
 
 def agg(prop, fn):
-    return {"Aggregation": {"Expression": col(prop)["Column"], "Function": fn}}
+    return {"Aggregation": {"Expression": col(prop), "Function": fn}}
 
 def proj_col(prop, ref=None):
     return {"field": col(prop), "queryRef": f"{ENTITY}.{prop}", "nativeQueryRef": ref or prop}

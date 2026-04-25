@@ -12,6 +12,7 @@ This repository now separates active project documentation from archived referen
 ## Active project docs
 
 - [`../HANDOVER.md`](../HANDOVER.md) - historical implementation handover with current-state caveats at the top
+- [`./TESTING_TEAM_RUNBOOK.md`](./TESTING_TEAM_RUNBOOK.md) - QA scope, system checks, integration tests, data validation, and same-question mode comparison
 - [`./archive/MICROSOFT_FIRST_WHITEBOARD_REFERENCE.md`](./archive/MICROSOFT_FIRST_WHITEBOARD_REFERENCE.md) - archived whiteboard reference (superseded by `SOLUTION_BLUEPRINT_V1.md`)
 - [`../SOLUTION_BLUEPRINT_V1.md`](../SOLUTION_BLUEPRINT_V1.md) - target solution blueprint
 - [`../powerbi-sandbox/README.md`](../powerbi-sandbox/README.md) - sandbox workflow for PBIP validation

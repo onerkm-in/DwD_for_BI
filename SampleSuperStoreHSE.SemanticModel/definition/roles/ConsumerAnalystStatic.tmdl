@@ -1,7 +1,0 @@
-role ConsumerAnalystStatic
-	modelPermission: read
-
-	tablePermission dim_customer = [segment] = "Consumer"
-
-	annotation PBI_Id = ef8fe837d83e45a9a4c24223a62a247e
-
