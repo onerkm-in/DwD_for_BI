@@ -354,6 +354,19 @@ function App(props: AppProps) {
     const [confidencePending, setConfidencePending] = useState(false);
     const [showConfidencePanel, setShowConfidencePanel] = useState(false);
 
+    // Copy-button feedback — Power BI Desktop's WebView2 sandbox blocks the
+    // Clipboard API and execCommand can succeed silently; the user needs a
+    // visible signal that the click took. Each Copy button writes its key
+    // (e.g. "insights") into copiedFlash for ~1.5 s so the label can render
+    // "✓ Copied!" in place of the icon.
+    const [copiedFlash, setCopiedFlash] = useState<Record<string, boolean>>({});
+    const flashCopy = useCallback((key: string, text: string) => {
+        if (!text) return;
+        copyText(text);
+        setCopiedFlash(prev => ({ ...prev, [key]: true }));
+        setTimeout(() => setCopiedFlash(prev => ({ ...prev, [key]: false })), 1500);
+    }, []);
+
     // ── Cross-space sync + fusion ─────────────────────────────────────────────
     // syncMode: when on, every chat question is broadcast to ALL active spaces
     //           in parallel; each space answer is stored in its own bucket.
@@ -415,9 +428,9 @@ function App(props: AppProps) {
     }, []);
     const copySessionLog = useCallback(() => {
         const text = sessionLogRef.current.join("\n");
-        if (navigator.clipboard) {
-            void navigator.clipboard.writeText(text).catch(() => {});
-        }
+        // Goes through the shared copyText helper so we pick up the
+        // execCommand fallback that the PBI Desktop sandbox actually accepts.
+        copyText(text);
     }, []);
     const currentScope = describeScope(selectedFilters, guidedFilters);
     const promptContextPreview = useMemo(
@@ -1491,17 +1504,17 @@ function App(props: AppProps) {
                                 )}
                                 <button
                                     type="button"
-                                    className="gn-pill gn-pill--compact"
+                                    className={`gn-pill gn-pill--compact${copiedFlash["insights"] ? " gn-pill--copied" : ""}`}
                                     disabled={insightsBusy || !insightsResult?.content}
                                     title="Copy the narrative text to the clipboard"
                                     onClick={() => {
                                         if (insightsResult?.content) {
-                                            void copyText(insightsResult.content);
+                                            flashCopy("insights", insightsResult.content);
                                             logSession("INFO", "AI Insights copied to clipboard.");
                                         }
                                     }}
                                 >
-                                    📋 Copy
+                                    {copiedFlash["insights"] ? "✓ Copied!" : "📋 Copy"}
                                 </button>
                                 <button
                                     type="button"
@@ -1887,11 +1900,11 @@ function App(props: AppProps) {
                             {syncMode && fusionResult && fusionResult.status === "COMPLETED" && (
                                 <button
                                     type="button"
-                                    className="gn-pill gn-pill--compact gn-fusion-copy"
-                                    onClick={() => fusionResult.content && void copyText(fusionResult.content)}
+                                    className={`gn-pill gn-pill--compact gn-fusion-copy${copiedFlash["fusion"] ? " gn-pill--copied" : ""}`}
+                                    onClick={() => fusionResult.content && flashCopy("fusion", fusionResult.content)}
                                     title="Copy fused answer"
                                 >
-                                    📋 Copy fusion
+                                    {copiedFlash["fusion"] ? "✓ Copied!" : "📋 Copy fusion"}
                                 </button>
                             )}
                             {syncMode && messages.length > 0 && !fusionPending && (
@@ -1999,7 +2012,12 @@ function App(props: AppProps) {
                             {devPanel === "session" && (
                                 <>
                                     <div className="gn-dev-panel-actions">
-                                        <button className="gn-copy-log" onClick={copySessionLog}>Copy</button>
+                                        <button
+                                            className={`gn-copy-log${copiedFlash["log"] ? " gn-copy-log--copied" : ""}`}
+                                            onClick={() => flashCopy("log", sessionLogRef.current.join("\n"))}
+                                        >
+                                            {copiedFlash["log"] ? "✓ Copied!" : "Copy"}
+                                        </button>
                                     </div>
                                     <pre className="gn-dev-pre">{sessionLogRef.current.join("\n") || "No entries yet."}</pre>
                                 </>

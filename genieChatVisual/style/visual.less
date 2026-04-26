@@ -2451,6 +2451,22 @@
     border: none;
     border-radius: 3px;
     margin-bottom: 4px;
+    transition: background 120ms ease, transform 80ms ease;
+}
+
+.gn-copy-log:active {
+    transform: scale(0.95);
+}
+
+.gn-copy-log--copied,
+.gn-pill--copied {
+    background: @gn-success !important;
+    border-color: @gn-success !important;
+    color: #fff !important;
+}
+
+.gn-pill--copied {
+    transform: scale(1.02);
 }
 
 /* ── Status ── */

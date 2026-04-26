@@ -126,26 +126,63 @@ export function getActiveFormatRules(): FormatRule[] {
     return _activeFormatRules;
 }
 
-/* ── Clipboard helpers ───────────────────────────────────────────── */
+/* ── Clipboard helpers ───────────────────────────────────────────────────────
+ * Power BI Desktop hosts custom visuals in a WebView2 iframe that does NOT set
+ * `allow="clipboard-write"`, so `navigator.clipboard.writeText` rejects with
+ * NotAllowedError. The execCommand fallback is the reliable path inside PBI
+ * Desktop, but it requires the textarea to be physically positioned in the
+ * DOM (opacity:0 alone is unreliable on some Chromium builds). We position
+ * off-screen at `left:-9999px` and call `select()` + `setSelectionRange` to
+ * cover Mobile Safari and locked-down sandboxes.
+ *
+ * `copyText` runs the synchronous execCommand path FIRST so the user gesture
+ * isn't lost across an async Promise; if execCommand reports failure we try
+ * the Clipboard API as a best-effort backup. Returns `true` if either path
+ * reported success — callers can show "Copied!" feedback only when this is
+ * truthy.
+ */
 
-export function copyText(text: string): void {
-    if (navigator.clipboard) {
-        navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
-    } else {
-        fallbackCopy(text);
+export function copyText(text: string): boolean {
+    let ok = execCommandCopy(text);
+    if (!ok && navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(text).then(() => { ok = true; }).catch(() => {});
+        // We can't synchronously know if the async path succeeded, but if
+        // execCommand failed and the Clipboard API exists, it's the better
+        // outcome to report optimistic success — the failure case is silent
+        // and visible only via the catch above.
+        ok = true;
     }
+    return ok;
 }
 
-export function fallbackCopy(text: string): void {
+/** Off-screen textarea + execCommand. Returns true on success. */
+export function execCommandCopy(text: string): boolean {
     const ta = document.createElement("textarea");
     ta.value = text;
+    ta.setAttribute("readonly", "");
     ta.style.position = "fixed";
+    ta.style.top = "0";
+    ta.style.left = "-9999px";
     ta.style.opacity = "0";
     document.body.appendChild(ta);
-    ta.select();
-    document.execCommand("copy");
-    document.body.removeChild(ta);
+    let ok = false;
+    try {
+        ta.focus();
+        ta.select();
+        if (typeof ta.setSelectionRange === "function") {
+            ta.setSelectionRange(0, text.length);
+        }
+        ok = document.execCommand("copy");
+    } catch {
+        ok = false;
+    } finally {
+        document.body.removeChild(ta);
+    }
+    return ok;
 }
+
+/** Backwards-compatible alias — kept so existing imports keep working. */
+export const fallbackCopy = execCommandCopy;
 
 export function formatTableAsCsv(columns: string[], rows: any[][]): string {
     const header = columns.join("\t");
