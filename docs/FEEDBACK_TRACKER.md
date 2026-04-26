@@ -541,6 +541,76 @@ Don't package or test the visual until pending step 1 (poll branch) lands — Di
 
 ---
 
+### BUG-013 — Supervisor fusion output leaks "Genie space" jargon and internal profile keys
+| Field | Detail |
+|---|---|
+| **Component** | `proxy/server.js` → `synthesizeSupervisorAnswer` (synthesis prompt + source blocks) + `genieChatVisual/src/knowledgeBase.ts` → `getSupervisorSystemPrompt` + `SUPERVISOR_RULES` |
+| **Reported** | 2026-04-26 |
+| **Severity** | Medium (output quality / executive readability) |
+| **Status** | 🔵 Pending — design discussion before code |
+
+**Description (user-observed)**
+The supervisor's fused executive summary still talks like an internal monitoring dashboard:
+
+> "*…as reported by the **sales Genie space***."
+> "*The **customer Genie space** confirms…*"
+> "*The **ops** and **hse Genie spaces** were unavailable due to rate limit errors…*"
+
+The user is asking, correctly, why the room/profile name and the literal phrase "Genie space" leak into board-level output. The fusion is meant to read as a single business-facing narrative, not as a sequence of attributions to back-end rooms.
+
+**Root cause — three leak points**
+
+1. **Server-side synthesis system prompt** — `proxy/server.js:1326-1339`:
+   ```
+   "You synthesize answers from multiple Databricks Genie spaces into one unified, accurate response."
+   "2. Lead with the unified answer. State which space(s) provided the data."
+   ```
+   The instruction explicitly tells the LLM to cite "the space" by name. The synthesis model dutifully renders the term back.
+
+2. **Server-side source blocks** — `proxy/server.js:1303`:
+   ```js
+   `### ${r.profileName} — ${domainHint(r.profileName)}`
+   ```
+   `r.profileName` is the proxy-config key (`sales`, `customer`, `ops`, `hse`), and `domainHint(profileName)` falls back to `"General Genie space"` for unmapped profiles (line 1273). Both leak directly into the user message at line 1348 under the header `## Genie Space Outputs`.
+
+3. **Visual / knowledge-base prompts** — `genieChatVisual/src/knowledgeBase.ts:415`:
+   ```
+   "You are a Supervisor Agent. Your task is to synthesise answers from multiple Genie spaces into a single, complete, accurate response."
+   ```
+   And `SUPERVISOR_RULES` rule `fusion-clarity` at `knowledgeBase.ts:322`: `"If data is missing for one space, state 'Data not available for [Space Label]'."` — Space Label is correct here, but the surrounding context still says "space".
+
+The visual-side `runFusion` path (`visual.tsx:846-853`) ALREADY uses `${s.label}` (the user-defined business label) for source-block headers — that part is fine. The leak is mainly the proxy supervisor and the shared KB prompt.
+
+**Why "report by sales / customer" appears literally**
+Even when source blocks use friendly labels, the system instruction "*State which space(s) provided the data*" reinforces the citation pattern. The model copies the heading into the prose because it's the strongest noun it has for each fact.
+
+**Fix shape — generic only (no custom-fed mappings)**
+Per user direction, any fix must be rules-based, not data-driven by per-tenant label mappings. The proxy must NOT hold a `{ sales: "Sales Performance", … }` table; the visual must NOT ship a hard-coded glossary. The supervisor synthesis should produce business-facing prose without needing to know any specific domain names — purely by instruction.
+
+**Brainstorm topics — no code, no decisions yet**
+
+1. **Synthesis prompt rewrite (the core lever).** The current system prompt explicitly tells the LLM to cite "the space(s) that provided the data". Removing or softening that instruction is the single biggest behavioural change available; everything else is downstream. Open: one prompt for everyone, or two prompts gated by a "Citation Style" picker (Executive / Analyst / Auditor)?
+
+2. **Source-block headings.** Today the user message contains `### sales`, `### customer`, etc. — the proxy's profile keys. Replacing those with neutral labels (`Source A`, `Source B`, …) or just numbers (`Source 1`, `Source 2`, …) keeps the synthesis grounded without needing any tenant-specific label table. Open: anonymise the headings, or remove them entirely and concatenate evidence as a flat block?
+
+3. **Failed-source handling.** Today rule 4 says "note it briefly". The LLM ends up writing a full sentence about which spaces rate-limited. Generic rule: "Coverage limitations — if any — go in a final 'Notes' section as a single sentence, never inside the executive summary or supporting facts."
+
+4. **Vocabulary purge.** Strip the literal phrase "Genie space" from every supervisor-related prompt (proxy + KB + rules). Replace with neutral "data source" / "evidence". This is purely a generic find-and-replace, no tenant-specific knowledge required.
+
+5. **Regression guard.** A jest test that asserts the LLM request payload from `synthesizeSupervisorAnswer` never contains the substring `"Genie space"` (case-insensitive) — so future prompt edits can't silently re-introduce the term.
+
+**Open product questions for the brainstorm**
+
+- Q1. **Citation policy** — single voice (no source attribution at all in the body), neutral attribution ("Source A", "Source 1"), or domain attribution that stays purely thematic ("the customer evidence", "the sales evidence")? Each is achievable with prompt instructions alone — no label table.
+- Q2. **Where does failed-source coverage live** — body of the answer, end-of-answer footnote, or out-of-band in the visual's status badge / dev log?
+- Q3. **Persona toggle** — single output style, or one format-pane setting ("Audience: Executive / Analyst / Auditor") that swaps between three pre-baked synthesis prompts? (Persona setting is generic, not tenant-specific.)
+- Q4. **Should the "no citation" rule extend to the chat tab too**, or only to the supervisor's fused output? Today the per-space chat answers already use friendly labels, so this is mainly a supervisor-fusion concern.
+
+**Why this matters**
+The supervisor pitch is "board-level synthesis." Leaking the system topology into the output undermines the value proposition — it reads like an integration log, not a strategic briefing. The fix is generic (rules and vocabulary, not tenant data); the citation policy is a product decision.
+
+---
+
 ### IDEA-011 — Scale multi-space from 4 to up to 10 with a "Number of Spaces" picker
 | Field | Detail |
 |---|---|

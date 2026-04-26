@@ -23,6 +23,7 @@ _(Nothing currently in flight. End-of-Session-25 state.)_
 
 ## 🔵 Backlog — captured but not yet sequenced
 
+- **BUG-013** — Supervisor fusion output leaks "Genie space" jargon and internal profile keys ("as reported by the sales Genie space", "ops and hse Genie spaces were unavailable…"). Generic-only fix: rewrite supervisor synthesis prompt + strip the phrase "Genie space" from all KB / proxy / rule strings, anonymise source-block headings. **No tenant-specific label tables.** Brainstorm citation policy (single voice vs neutral source attribution vs persona toggle) before any code. Detail in FEEDBACK_TRACKER.
 - **IDEA-011** — Scale multi-space from 4 to up to 10 with a "Number of Spaces" picker. Cross-workspace already supported; the open questions are format-pane UX (individual slots vs JSON array vs hybrid) and a Fusion cost cap separate from the connection count. **Design discussion locked in FEEDBACK_TRACKER before code.**
 - **IDEA-006** — Dynamic suggestions from Genie home `suggested_questions` payload.
 - **IDEA-008** — Route Genie clarifying follow-ups into Chat tab follow-up suggestions (currently dropped on the floor by `stripClarifyingQuestions`).
