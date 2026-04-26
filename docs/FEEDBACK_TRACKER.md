@@ -12,27 +12,18 @@
 |---|---|
 | **Component** | `genieChatVisual/src/visual.tsx` → AI Insights panel → Copy button |
 | **Reported** | 2026-04-25 |
+| **Resolved** | 2026-04-26 (Session 26) |
 | **Severity** | Medium |
-| **Status** | 🔵 Pending Fix |
+| **Status** | ✅ Resolved |
 
 **Description**  
 The 📋 Copy button in the AI Insights panel is greyed out (disabled) even when narrative text is visible on screen.
 
 **Root Cause**  
-The button's `disabled` condition checks `insightsResult.status !== "COMPLETED"`. When AI Insights fails mid-run (e.g., proxy unreachable), partial content is still rendered but status becomes `"FAILED"` — not `"COMPLETED"` — so the button stays disabled despite copyable content being on screen.
+The button's `disabled` condition checked `insightsResult.status !== "COMPLETED"`. When AI Insights failed mid-run (e.g., proxy unreachable), partial content was still rendered but status became `"FAILED"` — not `"COMPLETED"` — so the button stayed disabled despite copyable content being on screen.
 
-**Affected Code**  
-`visual.tsx` line ~1410:
-```tsx
-// Current (broken):
-disabled={insightsBusy || !insightsResult || insightsResult.status !== "COMPLETED"}
-
-// Proposed fix:
-disabled={insightsBusy || !insightsResult?.content}
-```
-
-**Proposed Fix**  
-Change the disabled condition to check for content existence rather than status. Copy should be enabled whenever `insightsResult.content` is non-empty, regardless of status.
+**Resolution**  
+`genieChatVisual/src/visual.tsx:1470` — guard changed to `insightsBusy || !insightsResult?.content`. Copy is now enabled whenever copyable content exists, regardless of terminal status. vitest 354/354 green.
 
 ---
 

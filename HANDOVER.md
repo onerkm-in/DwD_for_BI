@@ -15,6 +15,18 @@
 
 ---
 
+### Session 26 — 2026-04-26 — BUG-001 fix: AI Insights Copy button now enables on partial content
+
+**Status**: Complete. One-line guard change so a FAILED AI Insights run with rendered narrative remains copyable.
+
+- `[FIX]` `genieChatVisual/src/visual.tsx:1470` — Copy-button `disabled` predicate changed from `insightsBusy || !insightsResult || insightsResult.status !== "COMPLETED"` to `insightsBusy || !insightsResult?.content`. Symptom: 📋 Copy stayed greyed out when AI Insights failed mid-run (e.g. proxy unreachable) even though partial narrative was visible. Now the button gates on copyable content, not terminal status.
+- `[OPS]` Sessions 22-25 work (insights cache, BUG-003/010/011/012, IDEA-010, LLM onboarding) was uncommitted on entry; snapshotted as `5f93259` before this fix so the baseline matches HANDOVER/AGENDA.
+- `[OPS]` `python run_view_update.py` re-deployed `workspace.databrickspractice.vw_smpl_dim_product` with restored `category` / `sub_category` columns (Databricks SQL statement state: SUCCEEDED). Note: the script's emoji prints crash on Windows cp1252 console after the API call returns — set `PYTHONIOENCODING=utf-8` or patch the script.
+
+**Tests:** vitest 354/354 green.
+
+---
+
 ### Session 25 — 2026-04-26 — LLM onboarding scripts (entry/exit + crash detection + AGENDA + logs)
 
 **Status**: Complete. Universal entry/exit harness for any LLM working on this repo, with crash detection, rolling agenda, and proxy-log surfacing.

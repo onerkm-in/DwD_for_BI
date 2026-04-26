@@ -1467,7 +1467,7 @@ function App(props: AppProps) {
                                 <button
                                     type="button"
                                     className="gn-pill gn-pill--compact"
-                                    disabled={insightsBusy || !insightsResult || insightsResult.status !== "COMPLETED"}
+                                    disabled={insightsBusy || !insightsResult?.content}
                                     title="Copy the narrative text to the clipboard"
                                     onClick={() => {
                                         if (insightsResult?.content) {

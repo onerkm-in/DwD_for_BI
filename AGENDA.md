@@ -14,12 +14,11 @@ _(Nothing currently in flight. End-of-Session-25 state.)_
 
 ## 🟡 Next — top of the queue (in order)
 
-1. **BUG-001** — Copy button disabled even when content is visible. One-line fix at [genieChatVisual/src/visual.tsx:1411](genieChatVisual/src/visual.tsx#L1411).
-2. **BUG-006** — Stale confidence score after FAILED. Clear `confidenceLog`/`confidencePending` on FAILED state.
-3. **BUG-005** — Trend pill light-theme styles missing. Move `.gn-trend-up` / `.gn-trend-down` out of the dark-mode block.
-4. **BUG-004 + BUG-008 + IDEA-007** — Bundled responsive header pass (overlap fix + adaptive sizing + compact mode).
-5. **BUG-007 + IDEA-003 + IDEA-004** — Header / landing cleanup (title sync, merge info pill, drop hero).
-6. **Live test pending: Direct mode** — End-to-end smoke in PBI Desktop against a real Databricks workspace (validates Session 24 work).
+1. **BUG-006** — Stale confidence score after FAILED. Clear `confidenceLog`/`confidencePending` on FAILED state.
+2. **BUG-005** — Trend pill light-theme styles missing. Move `.gn-trend-up` / `.gn-trend-down` out of the dark-mode block.
+3. **BUG-004 + BUG-008 + IDEA-007** — Bundled responsive header pass (overlap fix + adaptive sizing + compact mode).
+4. **BUG-007 + IDEA-003 + IDEA-004** — Header / landing cleanup (title sync, merge info pill, drop hero).
+5. **Live test pending: Direct mode** — End-to-end smoke in PBI Desktop against a real Databricks workspace (validates Session 24 work).
 
 ---
 
@@ -37,6 +36,7 @@ _(Nothing currently in flight. End-of-Session-25 state.)_
 
 | Session | Date | What |
 |---|---|---|
+| 26 | 2026-04-26 | BUG-001 — AI Insights Copy button now enables on partial content (`!insightsResult?.content` guard). |
 | 25 | 2026-04-26 | LLM onboarding scripts (`scripts/llm_onboard.py` + `scripts/llm_wrapup.py`) with `.dwd-session.state.json` crash detection. |
 | 24 | 2026-04-26 | Direct mode revival (BUG-012) — true browser → Databricks with PAT for dev/lower envs. Node version sharpened (IDEA-010). |
 | 23 | 2026-04-26 | BUG-003 prompt leak fix (proxy-side `normalizeGenieResponse`), BUG-010 clarifier strip, BUG-011 AI Insights cache (memory + localStorage, 30-min TTL). |
@@ -63,4 +63,4 @@ See [auto-memory `roadmap_architecture.md`](C:\Users\rajes\.claude\projects\d--W
 - tsc / eslint: clean
 - `.\build.ps1`: PASS — `.pbiviz` 196.6 KB
 
-_Last updated: end of Session 25 (2026-04-26)_
+_Last updated: end of Session 26 (2026-04-26)_
