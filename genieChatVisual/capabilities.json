@@ -196,7 +196,35 @@
                 "space4AssistantProfile": { "displayName": "Space 4: Proxy Profile",    "type": { "text": true } },
                 "space4SpaceId":          { "displayName": "Space 4: Space ID",         "type": { "text": true } },
                 "space4Host":             { "displayName": "Space 4: Workspace URL",     "type": { "text": true } },
-                "space4Token":            { "displayName": "Space 4: Access Token",      "type": { "text": true } }
+                "space4Token":            { "displayName": "Space 4: Access Token",      "type": { "text": true } },
+                "headerTitle": {
+                    "displayName": "Header Title (Optional)",
+                    "description": "Text shown in the visual's internal header. Leave blank to display the default 'AI Assistant' label. Useful for branding the visual per report.",
+                    "type": { "text": true }
+                },
+                "headerSubtitle": {
+                    "displayName": "Header Subtitle (Optional)",
+                    "description": "Optional secondary line shown below the Header Title. Leave blank to hide.",
+                    "type": { "text": true }
+                },
+                "uiScale": {
+                    "displayName": "UI Scale",
+                    "description": "Adjust font and spacing density. Small condenses the layout for narrow visual panes; Large is friendlier for accessibility and presentation.",
+                    "type": { "enumeration": [
+                        { "value": "small",  "displayName": "Small  —  compact density" },
+                        { "value": "normal", "displayName": "Normal  —  default" },
+                        { "value": "large",  "displayName": "Large  —  presentation / accessibility" }
+                    ] }
+                },
+                "compactMode": {
+                    "displayName": "Compact Mode",
+                    "description": "Auto: collapse the header automatically when the visual is narrow. On: always show the compact header (icon-only chips, dropdown space selector). Off: never compact, even on narrow panes.",
+                    "type": { "enumeration": [
+                        { "value": "auto", "displayName": "Auto  —  responsive  (default)" },
+                        { "value": "on",   "displayName": "On  —  always compact" },
+                        { "value": "off",  "displayName": "Off  —  never compact" }
+                    ] }
+                }
             }
         },
         "general": {

@@ -1,0 +1,77 @@
+/**
+ * settings.test.ts
+ *
+ * Smoke tests for the format-pane settings model. Specifically pins the new
+ * Header & Layout group introduced for the BUG-004/007/008 + IDEA-003/004/007
+ * bundle so future refactors of GenieSettingsCard cannot silently drop the
+ * fields the header refactor depends on.
+ */
+
+import { describe, it, expect } from "vitest";
+import {
+    VisualFormattingSettingsModel,
+    toGenieVisualSettings,
+    UiScale,
+    CompactMode
+} from "../src/settings";
+
+describe("VisualFormattingSettingsModel — Header & Layout group", () => {
+    const model = new VisualFormattingSettingsModel();
+
+    it("exposes a header group on the genieSettings card", () => {
+        expect(model.genieSettings.header).toBeDefined();
+        expect(model.genieSettings.header.name).toBe("header");
+    });
+
+    it("includes the header group in the card's groups array (so it renders in the format pane)", () => {
+        const groupNames = model.genieSettings.groups.map(g => g.name);
+        expect(groupNames).toContain("header");
+    });
+
+    it("ships defaults: blank title/subtitle, normal scale, auto compact", () => {
+        const h = model.genieSettings.header;
+        expect(h.headerTitle.value).toBe("");
+        expect(h.headerSubtitle.value).toBe("");
+        expect(h.uiScale.value?.value).toBe("normal");
+        expect(h.compactMode.value?.value).toBe("auto");
+    });
+});
+
+describe("toGenieVisualSettings — header projection", () => {
+    it("projects defaults onto the flat settings shape", () => {
+        const model = new VisualFormattingSettingsModel();
+        const out = toGenieVisualSettings(model);
+        expect(out.headerTitle).toBe("");
+        expect(out.headerSubtitle).toBe("");
+        expect(out.uiScale).toBe<UiScale>("normal");
+        expect(out.compactMode).toBe<CompactMode>("auto");
+    });
+
+    it("respects user-set header title and subtitle", () => {
+        const model = new VisualFormattingSettingsModel();
+        model.genieSettings.header.headerTitle.value = "Sales Copilot";
+        model.genieSettings.header.headerSubtitle.value = "Q3 review";
+        const out = toGenieVisualSettings(model);
+        expect(out.headerTitle).toBe("Sales Copilot");
+        expect(out.headerSubtitle).toBe("Q3 review");
+    });
+
+    it("propagates uiScale and compactMode enum changes", () => {
+        const model = new VisualFormattingSettingsModel();
+        model.genieSettings.header.uiScale.value = { value: "small", displayName: "Small  —  compact density" };
+        model.genieSettings.header.compactMode.value = { value: "on", displayName: "On  —  always compact" };
+        const out = toGenieVisualSettings(model);
+        expect(out.uiScale).toBe<UiScale>("small");
+        expect(out.compactMode).toBe<CompactMode>("on");
+    });
+
+    it("falls back to safe defaults when an enum value is missing", () => {
+        const model = new VisualFormattingSettingsModel();
+        // Simulate a corrupt or in-flight binding by clearing the dropdown's value.
+        (model.genieSettings.header.uiScale as any).value = undefined;
+        (model.genieSettings.header.compactMode as any).value = undefined;
+        const out = toGenieVisualSettings(model);
+        expect(out.uiScale).toBe<UiScale>("normal");
+        expect(out.compactMode).toBe<CompactMode>("auto");
+    });
+});

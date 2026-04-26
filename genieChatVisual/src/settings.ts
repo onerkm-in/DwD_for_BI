@@ -28,6 +28,20 @@ export type ConnectionMode = "auto" | "proxy" | "direct" | "gateway" | "azure-op
  */
 export type AuthMode = "sharedPat" | "oauthObo";
 
+/**
+ * UI scale band applied as a CSS variable on the root container.
+ * Drives clamp()-based font sizing in visual.less.
+ */
+export type UiScale = "small" | "normal" | "large";
+
+/**
+ * Compact header mode.
+ *  - "auto": switch to compact layout below a container-width breakpoint.
+ *  - "on":   always render the compact layout.
+ *  - "off":  never compact, even on narrow panes.
+ */
+export type CompactMode = "auto" | "on" | "off";
+
 export interface GenieVisualSettings {
     connectionMode: ConnectionMode;
     host: string;
@@ -86,6 +100,11 @@ export interface GenieVisualSettings {
     space4SpaceId: string;
     space4Host: string;
     space4Token: string;
+    // Header & layout (Phase A wiring; rendering hooks land in Phase B/C)
+    headerTitle: string;
+    headerSubtitle: string;
+    uiScale: UiScale;
+    compactMode: CompactMode;
 }
 
 // ─── Group 1 · Connection ──────────────────────────────────────────────────────
@@ -422,6 +441,59 @@ class AppearanceGroup extends FormattingSettingsGroup {
     ];
 }
 
+// ─── Group 5a · Header & Layout ──────────────────────────────────────────────
+// Brand the visual's internal header and control how it adapts to narrow panes.
+// Title / Subtitle override the default "AI Assistant" label. UI Scale and
+// Compact Mode let report authors trade density for readability without
+// editing CSS.
+class HeaderGroup extends FormattingSettingsGroup {
+    name = "header";
+    displayName = "🧭 5a · Header & Layout";
+    description = "Brand the visual's internal header and control how it adapts to narrow panes. Title and Subtitle override the default label. UI Scale and Compact Mode trade density for readability.";
+
+    headerTitle = new formattingSettings.TextInput({
+        name: "headerTitle",
+        displayName: "Header Title  (optional)",
+        description: "Text shown at the left of the visual's internal header. Leave blank to display the default 'AI Assistant' label. Useful for branding per report (e.g. 'Sales Copilot', 'HSE Insights').",
+        placeholder: "AI Assistant",
+        value: ""
+    });
+
+    headerSubtitle = new formattingSettings.TextInput({
+        name: "headerSubtitle",
+        displayName: "Header Subtitle  (optional)",
+        description: "Optional secondary line shown beneath the Header Title. Use for a tagline, scope reminder, or environment label (e.g. 'Q3 review', 'Production'). Leave blank to hide.",
+        placeholder: "(hidden when blank)",
+        value: ""
+    });
+
+    uiScale = new formattingSettings.ItemDropdown({
+        name: "uiScale",
+        displayName: "UI Scale",
+        description: "Adjust font sizes and spacing density. Small condenses the layout for narrow visual panes. Large is friendlier for accessibility or presentation displays. Implemented in Phase C.",
+        items: [
+            { value: "small",  displayName: "Small  —  compact density" },
+            { value: "normal", displayName: "Normal  —  default" },
+            { value: "large",  displayName: "Large  —  presentation / accessibility" }
+        ],
+        value: { value: "normal", displayName: "Normal  —  default" }
+    });
+
+    compactMode = new formattingSettings.ItemDropdown({
+        name: "compactMode",
+        displayName: "Compact Mode",
+        description: "Auto: collapse the header automatically when the visual is narrow (default). On: always render the compact layout (icon-only chips, dropdown space selector). Off: never compact, even on narrow panes. Implemented in Phase B.",
+        items: [
+            { value: "auto", displayName: "Auto  —  responsive  (default)" },
+            { value: "on",   displayName: "On  —  always compact" },
+            { value: "off",  displayName: "Off  —  never compact" }
+        ],
+        value: { value: "auto", displayName: "Auto  —  responsive  (default)" }
+    });
+
+    slices = [this.headerTitle, this.headerSubtitle, this.uiScale, this.compactMode];
+}
+
 // ─── Group 6 · Analytics Knowledge Base ──────────────────────────────────────
 // The visual ships with an embedded analytics intelligence layer (chart
 // selection rules, statistical standards, reporting best practices) that is
@@ -668,6 +740,7 @@ class GenieSettingsCard extends FormattingSettingsCompositeCard {
     instructions    = new InstructionsGroup({} as any);
     aiInsights      = new InsightsGroup({} as any);
     appearance      = new AppearanceGroup({} as any);
+    header          = new HeaderGroup({} as any);
     knowledgeBase   = new KnowledgeBaseGroup({} as any);
     developer       = new DeveloperGroup({} as any);
 
@@ -679,6 +752,7 @@ class GenieSettingsCard extends FormattingSettingsCompositeCard {
         this.instructions,
         this.aiInsights,
         this.appearance,
+        this.header,
         this.knowledgeBase,
         this.developer
     ];
@@ -750,6 +824,11 @@ export function toGenieVisualSettings(model: VisualFormattingSettingsModel): Gen
         space4AssistantProfile:g.multiSpace.space4AssistantProfile.value,
         space4SpaceId:         g.multiSpace.space4SpaceId.value,
         space4Host:            g.multiSpace.space4Host.value,
-        space4Token:           g.multiSpace.space4Token.value
+        space4Token:           g.multiSpace.space4Token.value,
+        // Header & layout
+        headerTitle:           g.header.headerTitle.value,
+        headerSubtitle:        g.header.headerSubtitle.value,
+        uiScale:               (g.header.uiScale.value?.value ?? "normal") as UiScale,
+        compactMode:           (g.header.compactMode.value?.value ?? "auto") as CompactMode
     };
 }
