@@ -15,15 +15,21 @@
 
 ---
 
-### Session 26 — 2026-04-26 — BUG-001 fix: AI Insights Copy button now enables on partial content
+### Session 26 — 2026-04-26 — BUG-001 + BUG-006 fixes
 
-**Status**: Complete. One-line guard change so a FAILED AI Insights run with rendered narrative remains copyable.
+**Status**: Complete. Two small UX fixes plus a baseline snapshot of pre-existing uncommitted work and an ad-hoc Databricks view redeploy.
 
-- `[FIX]` `genieChatVisual/src/visual.tsx:1470` — Copy-button `disabled` predicate changed from `insightsBusy || !insightsResult || insightsResult.status !== "COMPLETED"` to `insightsBusy || !insightsResult?.content`. Symptom: 📋 Copy stayed greyed out when AI Insights failed mid-run (e.g. proxy unreachable) even though partial narrative was visible. Now the button gates on copyable content, not terminal status.
-- `[OPS]` Sessions 22-25 work (insights cache, BUG-003/010/011/012, IDEA-010, LLM onboarding) was uncommitted on entry; snapshotted as `5f93259` before this fix so the baseline matches HANDOVER/AGENDA.
+- `[FIX]` BUG-001 — `genieChatVisual/src/visual.tsx:1470` Copy-button `disabled` predicate changed from `insightsBusy || !insightsResult || insightsResult.status !== "COMPLETED"` to `insightsBusy || !insightsResult?.content`. Symptom: 📋 Copy stayed greyed out when AI Insights failed mid-run (e.g. proxy unreachable) even though partial narrative was visible. Now the button gates on copyable content, not terminal status.
+- `[FIX]` BUG-006 — `genieChatVisual/src/visual.tsx` confidence-indicator stale display:
+  - Chat catch block now calls `setConfidencePending(false)` so a "Checking…" pending flag from a failed run does not outlive the request.
+  - Header indicator render guard now checks the latest chat message: if it is a `role: "system"` `status: "FAILED"` entry, the indicator is suppressed. Prevents the screenshot scenario where "40% confidence" rendered next to "Request failed".
+- `[OPS]` Sessions 22-25 work (insights cache, BUG-003/010/011/012, IDEA-010, LLM onboarding) was uncommitted on entry; snapshotted as `5f93259` before any new fixes so the baseline matches HANDOVER/AGENDA.
 - `[OPS]` `python run_view_update.py` re-deployed `workspace.databrickspractice.vw_smpl_dim_product` with restored `category` / `sub_category` columns (Databricks SQL statement state: SUCCEEDED). Note: the script's emoji prints crash on Windows cp1252 console after the API call returns — set `PYTHONIOENCODING=utf-8` or patch the script.
 
-**Tests:** vitest 354/354 green.
+**`[TRIPWIRE]` — Confidence indicator gates on the *active chat space's* latest message**
+The indicator state (`confidenceLog`, `confidencePending`) is global, but the suppression check at line ~1391 reads `messages = messageMap[activeSpaceKey]`. If a future change introduces a confidence indicator scoped to Insights or fusion answers, the gate must be rewritten — currently it only knows about the chat tab's last message in the active space.
+
+**Tests:** vitest 354/354 green. No new tests added — `visual.tsx` is not currently covered by component tests in this repo and the fix is a small render-time predicate change.
 
 ---
 

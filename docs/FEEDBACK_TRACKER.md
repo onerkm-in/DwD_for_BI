@@ -285,18 +285,22 @@ The `.gn-trend-up` and `.gn-trend-down` classes are currently nested entirely in
 |---|---|
 | **Component** | `src/visual.tsx` → `confidenceLog` state |
 | **Reported** | 2026-04-25 |
+| **Resolved** | 2026-04-26 (Session 26) |
 | **Severity** | Low (UX / Trust) |
-| **Status** | 🔵 Pending Fix |
+| **Status** | ✅ Resolved |
 
 **Description**  
-When a request fails (e.g., BUG-002 "status 0"), the header continues to display the confidence score of the *previous* successful answer. In the user's screenshot, a "40% confidence" badge is visible alongside a "Request failed" error, which is confusing.
+When a request fails (e.g., BUG-002 "status 0"), the header continued to display the confidence score of the *previous* successful answer. A "40% confidence" badge could appear alongside a "Request failed" error, which is confusing.
 
 **Root Cause**  
-The `confidenceLog` state persists across the session and always displays the latest entry or the session average. There is no logic to clear or hide the confidence indicator when the current/pending request enters a `FAILED` state.
+The `confidenceLog` state persists across the session and always displayed the latest entry or the session average. There was no logic to clear or hide the confidence indicator when the current/pending request entered a `FAILED` state, and `confidencePending` was not cleared on the catch path.
 
-**Proposed Fix**  
-- Clear the `confidencePending` state on any request error.
-- Optionally, dim or hide the confidence indicator if the last message in the active tab is a system error, or show a "No data to evaluate" state.
+**Resolution**  
+`genieChatVisual/src/visual.tsx`:
+- Chat catch block now calls `setConfidencePending(false)` so a "Checking…" flag from a failed run cannot outlive the request.
+- Header indicator render gate now reads `messages[messages.length - 1]` for the active space; if the latest message is a `role: "system"` / `status: "FAILED"` entry, the indicator is suppressed entirely.
+
+vitest 354/354 green. The cumulative `confidenceLog` is preserved (so successful prior answers remain visible after the user issues a new successful request).
 
 ---
 

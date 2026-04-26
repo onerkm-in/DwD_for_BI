@@ -725,6 +725,9 @@ function App(props: AppProps) {
                     }
                     : message
             ));
+            // BUG-006: a stale "Checking…" pending flag from this failed run would
+            // otherwise outlive the request and display alongside the error.
+            setConfidencePending(false);
         } finally {
             setBusy(false);
         }
@@ -1387,8 +1390,14 @@ function App(props: AppProps) {
                             </button>
                         );
                     })()}
-                    {/* Confidence indicator — always shown once at least one answer exists */}
-                    {(confidencePending || confidenceLog.length > 0) && (() => {
+                    {/* Confidence indicator — always shown once at least one answer exists.
+                        BUG-006: suppressed when the latest chat message is a system FAILED, so a
+                        stale score from an earlier successful answer doesn't render alongside an error. */}
+                    {(() => {
+                        const latest = messages[messages.length - 1];
+                        const latestFailed = !!latest && latest.role === "system" && latest.status === "FAILED";
+                        return !latestFailed && (confidencePending || confidenceLog.length > 0);
+                    })() && (() => {
                         const sessionLevel: ConfidenceLevel = (() => {
                             if (confidencePending && confidenceLog.length === 0) return "high";
                             const avg = confidenceLog.reduce((s, r) => s + r.score, 0) / (confidenceLog.length || 1);
