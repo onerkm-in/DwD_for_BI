@@ -23,6 +23,7 @@ _(Nothing currently in flight. End-of-Session-25 state.)_
 
 ## 🔵 Backlog — captured but not yet sequenced
 
+- **IDEA-011** — Scale multi-space from 4 to up to 10 with a "Number of Spaces" picker. Cross-workspace already supported; the open questions are format-pane UX (individual slots vs JSON array vs hybrid) and a Fusion cost cap separate from the connection count. **Design discussion locked in FEEDBACK_TRACKER before code.**
 - **IDEA-006** — Dynamic suggestions from Genie home `suggested_questions` payload.
 - **IDEA-008** — Route Genie clarifying follow-ups into Chat tab follow-up suggestions (currently dropped on the floor by `stripClarifyingQuestions`).
 - **IDEA-009** — Configurable AI Insights cache TTL (format-pane setting; default 30 min).

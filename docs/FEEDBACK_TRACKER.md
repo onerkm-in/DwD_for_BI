@@ -541,6 +541,55 @@ Don't package or test the visual until pending step 1 (poll branch) lands — Di
 
 ---
 
+### IDEA-011 — Scale multi-space from 4 to up to 10 with a "Number of Spaces" picker
+| Field | Detail |
+|---|---|
+| **Component** | `genieChatVisual/capabilities.json` + `genieChatVisual/src/settings.ts` + `genieChatVisual/src/visual.tsx` (active-space resolver) + format-pane UX |
+| **Reported** | 2026-04-26 |
+| **Type** | 🚀 Feature — multi-space scale-up |
+| **Status** | 🔵 Pending — design discussion before code |
+
+**Description (user request)**
+Today the visual supports 1 primary space + 3 additional spaces (`space2`/`space3`/`space4`), capped at 4. Goal: let report authors connect 1–10 Genie Spaces via a "Number of Spaces" dropdown (1 means primary only; 10 means primary + 9 additional). The fusion / sync paths should fan out across whichever count is selected.
+
+**Workspace constraint — do all spaces have to live in the same Databricks workspace?**
+**No.** The visual already supports cross-workspace spaces by design:
+- Each `spaceN` slot in `settings.ts` already has its own optional `Host` and `Token` fields (`space2Host`, `space2Token`, etc.). Leaving them blank inherits the primary connection; filling them in points that single tab at a different workspace.
+- The proxy treats each entry in `proxy/config.json` `profiles` as an independent profile with its own `host` / `token` / `warehouseId`, so cross-workspace fan-out works on the proxy side too.
+- The Supervisor / Fusion synthesis call uses the primary space's client by default (`supervisorSynthesisProfile`), so synthesis happens in whichever workspace owns that profile — separate from where the per-space answers came from.
+
+The only practical constraint today is governance / latency, not architecture: each cross-workspace call adds round-trip latency, and the Supervisor's UC-row-filter / column-mask declarations are a single posture for the whole visual rather than per-space. This is worth flagging to authors but doesn't block N=10.
+
+**Open design questions (need user decision before implementation)**
+
+1. **Picker semantics.** Does "Number of Spaces = 5" mean (a) "render slots 2..5 in the format pane and hide 6..10" — i.e. display-only progressive disclosure, with old data still preserved if the user later raises the count back up? Or (b) "validate that exactly 5 are filled in" — strict, refuses to load with mismatched count? *Recommendation: (a) display-only.* Strict validation creates upgrade pain.
+
+2. **Format-pane scaling — how to physically render 9 slots × 5 fields = 45 inputs.** Two paths:
+   - **(A) Individual slots** (today's pattern, extended): mechanical extension of `space2*` → `space2*..space10*`. Pro: familiar, every field discoverable in the format pane. Con: format pane gets very long (today's 20 fields → 50). Each new field is a fresh `capabilities.json` entry + `settings.ts` slice + `toGenieVisualSettings` projection.
+   - **(B) JSON array setting** — single `multiSpaceConfig` TextArea where authors paste an array `[{label, profile, spaceId, host?, token?}, ...]`. Pro: scales to N=∞, format pane stays compact, easier to template across reports. Con: power-user-only, no field-level validation, harder to reason about per-field tooltips.
+   - *Recommendation: hybrid.* Keep slots 2–5 as individual fields (covers the common case), expose slots 6–10 only through a compact JSON array setting visible when "Number of Spaces > 5". Two-tier UX.
+
+3. **Where does the "Number of Spaces" picker live?** Inside `🔗 1b · Additional Spaces` (alongside the existing `multiSpaceEnabled` toggle) is the natural home. Replace the boolean toggle with an enum `{ off, 2, 3, 4, 5, 6, 7, 8, 9, 10 }` (or keep the toggle and add a separate "Maximum Active Spaces" picker — fewer breaking-change risks for existing reports).
+
+4. **Tab overflow in the visual header.** Today's space tabs already fall back to a `<select>` in compact mode (BUG-008 work). With 10 tabs that fallback may need to fire at wider breakpoints, OR we add an explicit "Show as dropdown" toggle. Either way, header-bundle Phase B's compact-mode CSS already handles the basic case.
+
+5. **Supervisor / Fusion cost at N=10.** Fan-out is parallel (`Promise.allSettled` in `runSyncedAssistant`), so wall-clock is bounded by the slowest space, not the sum. But fusion synthesis tokens scale linearly with answer length × space count. At N=10 the fusion prompt could exceed model context windows. *Recommendation: add a "Max spaces in fusion" cap (default 4 or 5) separate from the connection count, so authors can connect 10 spaces but only fuse the most relevant subset.*
+
+6. **Backwards compatibility.** Existing reports with `space2..space4` filled in must keep working. New `space5..space10` fields default to blank, so adding them is non-breaking. The `multiSpaceEnabled` toggle stays as-is for v1; replacing it with the picker is a v2 migration if desired.
+
+**Proposed implementation order (once design is locked)**
+1. Add `space5..space10` × 5 fields each to `capabilities.json` + `settings.ts` (Phase A scaffolding, no rendering change yet).
+2. Add `numberOfSpaces` enum (1..10) in the multi-space group.
+3. Update `buildActiveSpaces(props.settings, roleMode)` in `visual.tsx` to honour the new picker — limits the active set.
+4. Update Supervisor / Fusion path to respect the new cap with a separate `fusionSpaceLimit`.
+5. Tests: extend `settings.test.ts` to cover the new fields + projection; add `buildActiveSpaces` cases for 1, 5, and 10 spaces.
+6. Doc: update `docs/MULTI_GENIE_SPACES_SETUP.md` with the cross-workspace recipe and the latency / fusion-cost caveats.
+
+**Why the planning step matters**
+Going from 4 to 10 spaces is mostly mechanical, but the format-pane UX choice (A vs B vs hybrid) and the supervisor cap decision shape every downstream commit. Locking those before code keeps the change to one focused PR rather than three iterative redesigns.
+
+---
+
 ### IDEA-010 — Add Node engines constraint + Node 24 refusal in build.ps1
 | Field | Detail |
 |---|---|
