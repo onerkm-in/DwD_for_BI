@@ -530,11 +530,35 @@
     }
 }
 
+.gn-header-titles {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    line-height: 1.15;
+    min-width: 0;
+}
+
 .gn-header-title {
     font-size: 15px;
     font-weight: 700;
     color: @gn-text;
     letter-spacing: -0.01em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+}
+
+.gn-header-subtitle {
+    font-size: 11px;
+    font-weight: 500;
+    color: @gn-text-muted;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+    margin-top: 1px;
 }
 
 .gn-connected {
@@ -2438,13 +2462,52 @@
     flex-shrink: 0;
 }
 
-/* ── Compact adjustments ── */
+/* ── Compact adjustments ──
+ * BUG-008 + IDEA-007: in narrow visual panes the header right cluster
+ * (security badge, status pill, confidence pill) collapses to icon-only
+ * chips so the centred tabs and title can keep their breathing room.
+ * The space selector already swaps to a <select> in compact mode (see
+ * visual.tsx). The `gn-compact` class is driven by viewport width OR
+ * the new settings.compactMode override (auto / on / off). */
+
+.gn-compact .gn-header {
+    padding: 8px 10px;
+}
 
 .gn-compact .gn-header-title {
-    font-size: 14px;
+    font-size: 13px;
+}
+
+.gn-compact .gn-header-subtitle {
+    font-size: 10.5px;
 }
 
 .gn-compact .gn-badge {
+    display: none;
+}
+
+/* Header right: hide text labels, keep icons + dots so the pills shrink
+ * to roughly square and stop competing with the centred tabs. */
+.gn-compact .gn-status-label,
+.gn-compact .gn-status-mode,
+.gn-compact .gn-security-badge-label {
+    display: none;
+}
+
+.gn-compact .gn-status,
+.gn-compact .gn-security-badge {
+    padding: 4px 7px;
+}
+
+/* Tabs become icon-emphasised at compact widths (label still visible to
+ * keep accessibility, just at smaller font). */
+.gn-compact .gn-header-tab {
+    font-size: 11px;
+    padding: 0 9px;
+    min-height: 26px;
+}
+
+.gn-compact .gn-confidence-label {
     display: none;
 }
 
@@ -2506,29 +2569,6 @@
         color: @gn-accent;
     }
     svg { width: 20px; height: 20px; }
-}
-
-/* ── Info / help button (sits before the Connected badge) ── */
-
-.gn-info-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 28px;
-    height: 28px;
-    padding: 0;
-    border: none;
-    border-radius: 50%;
-    background: transparent;
-    color: @gn-text-muted;
-    cursor: pointer;
-    transition: background 120ms, color 120ms;
-    flex-shrink: 0;
-    &:hover {
-        background: @gn-accent-subtle;
-        color: @gn-accent;
-    }
-    svg { width: 18px; height: 18px; }
 }
 
 /* ── Dev Tools Modal overlay ── */

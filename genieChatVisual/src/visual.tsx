@@ -259,7 +259,11 @@ function App(props: AppProps) {
     const roleMode = normalizeUserMode(props.context.dataUserRole || "manager");
     const viewerUserKey = (props.context.dataUserId || "").trim().toLowerCase();
     const canViewAllHistory = /^(author|admin|administrator|owner|superuser|super-user|developer)$/i.test(roleMode);
-    const compact = props.viewport.width < 600;
+    // Compact header layout. The viewport breakpoint stays at 600 px for the
+    // historical "auto" behaviour; settings.compactMode lets a report author
+    // force-on (always compact) or force-off (never compact) regardless of width.
+    const compactMode = props.settings.compactMode || "auto";
+    const compact = compactMode === "on" || (compactMode !== "off" && props.viewport.width < 600);
     const canShowSql = props.settings.showSql || roleMode === "analyst";
     const canShowTrace = props.settings.showTrace || props.settings.devMode || roleMode === "analyst";
 
@@ -1281,7 +1285,16 @@ function App(props: AppProps) {
             <div className="gn-header">
                 <div className="gn-header-left">
                     <span className="gn-logo"><svg aria-hidden="true" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M3 3h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-4l-3 3v-3H3a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" fill="#fff"/><path d="M10 5l.9 2.1L13 8l-2.1.9L10 11l-.9-2.1L7 8l2.1-.9L10 5z" fill="currentColor"/></svg></span>
-                    <span className="gn-header-title">DwD AI Assistant for PBI</span>
+                    {(() => {
+                        const title = (props.settings.headerTitle || "").trim() || "AI Assistant";
+                        const subtitle = (props.settings.headerSubtitle || "").trim();
+                        return (
+                            <div className="gn-header-titles">
+                                <span className="gn-header-title">{title}</span>
+                                {subtitle && <span className="gn-header-subtitle">{subtitle}</span>}
+                            </div>
+                        );
+                    })()}
                 </div>
                 {props.settings.multiSpaceEnabled && activeSpaces.length > 1 && (
                     <div className="gn-space-tabs" role="group" aria-label="Genie Space">
@@ -1362,14 +1375,9 @@ function App(props: AppProps) {
                             </button>
                         );
                     })()}
-                    <button
-                        className="gn-info-btn"
-                        title={"DwD AI Assistant for PBI\n\nAsk business questions in plain language. Your AI assistant searches your organisation's data and returns answers, summaries, and insights.\n\nIf you see a connection error, contact your report author."}
-                        aria-label="Help and connection info"
-                        onClick={() => setShowDevModal(true)}
-                    >
-                        <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1zm0 1.5a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11zm-.02 2.25a1 1 0 1 0 0 2 1 1 0 0 0 0-2zM7.25 7.5a.75.75 0 0 1 1.5 0v3.75a.75.75 0 0 1-1.5 0V7.5z"/></svg>
-                    </button>
+                    {/* IDEA-003: gn-info-btn removed; the diagnostics modal is reachable
+                        from the security badge above and the connection status pill below.
+                        The status pill's tooltip already says 'Click for diagnostics.' */}
                     {(() => {
                         const status = computeConnectionStatus(
                             props.settings,
