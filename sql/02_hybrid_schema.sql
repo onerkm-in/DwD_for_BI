@@ -56,16 +56,28 @@ FROM workspace.databrickspractice.sample_superstore;
 CREATE OR REPLACE VIEW workspace.databrickspractice.vw_smpl_dim_product (
     product_id        COMMENT 'Business key for the product SKU (e.g. "FUR-BO-10001798").',
     product_name      COMMENT 'Product display name (MAX() used to resolve 32 name-drift cases in raw data).',
-    sub_category_id   COMMENT 'FK → vw_smpl_dim_sub_category.sub_category_id. Traverse to category via sub-category.'
+    sub_category_id   COMMENT 'FK → vw_smpl_dim_sub_category.sub_category_id.',
+    sub_category      COMMENT 'Second-level product category (restored for backwards compatibility).',
+    category          COMMENT 'Top-level product category (restored for backwards compatibility).'
 )
-COMMENT 'Product dimension (snowflake leaf). 1,862 rows. Category/Sub-Category labels moved to parent dimensions; join through sub_category_id to reach them.'
+COMMENT 'Product dimension (snowflake leaf). 1,862 rows. Includes denormalized Category/Sub-Category labels for compatibility with Star-schema reports.'
 AS
 SELECT
-    `Product ID`                                                            AS product_id,
-    MAX(`Product Name`)                                                     AS product_name,
-    SUBSTR(SHA2(CONCAT_WS('|', ANY_VALUE(Category), ANY_VALUE(`Sub-Category`)), 256), 1, 16) AS sub_category_id
-FROM workspace.databrickspractice.sample_superstore
-GROUP BY `Product ID`;
+    p.product_id,
+    p.product_name,
+    p.sub_category_id,
+    sc.sub_category,
+    sc.category
+FROM (
+    SELECT
+        `Product ID`                                                            AS product_id,
+        MAX(`Product Name`)                                                     AS product_name,
+        SUBSTR(SHA2(CONCAT_WS('|', ANY_VALUE(Category), ANY_VALUE(`Sub-Category`)), 256), 1, 16) AS sub_category_id
+    FROM workspace.databrickspractice.sample_superstore
+    GROUP BY `Product ID`
+) p
+LEFT JOIN workspace.databrickspractice.vw_smpl_dim_sub_category sc
+       ON p.sub_category_id = sc.sub_category_id;
 
 
 -- ── FACT: Returns (order grain) ──────────────────────────────────────────────

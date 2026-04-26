@@ -169,18 +169,18 @@ describe('computeConnectionStatus — traffic light', () => {
         expect(status.tooltip).toMatch(/report author|configuration/i);
     });
 
-    it('returns caution (blue) for direct mode with no token (degenerate but valid input)', () => {
-        // getConfigIssues would flag this; but if caller already suppressed issues,
-        // the status should still surface the direct-mode caveat.
+    it('returns warn (amber) for direct mode — dev-only label', () => {
+        // Direct mode now bypasses the proxy with a PAT in the browser, so the
+        // status pill flags it as warn-level (dev-only) rather than caution.
         const settings = makeSettings({
             connectionMode: 'direct',
             host: 'https://adb.azure.com',
-            token: '', // no token → no PAT-in-pbix warning
+            token: '',
             spaceId: '',
         });
         const status = computeConnectionStatus(settings, [], []);
-        expect(status.level).toBe('caution');
-        expect(status.modeLabel).toBe('Direct');
+        expect(status.level).toBe('warn');
+        expect(status.modeLabel).toBe('Direct (dev only)');
     });
 
     it('returns ok (green) for a clean proxy setup', () => {

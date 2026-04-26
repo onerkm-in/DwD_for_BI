@@ -79,6 +79,7 @@ import {
     MAX_GUIDANCE_CHARS,
     MAX_QUESTION_CHARS,
     isCalendarYear,
+    stripClarifyingQuestions,
     type FormatRule,
     type ChartSeriesPoint,
     type ChartRange,
@@ -423,6 +424,73 @@ describe('isClarifyingQuestion', () => {
 
     it('returns false for non-question content', () => {
         expect(isClarifyingQuestion(makeGenieMessage({ content: 'Here are the results.' }))).toBe(false);
+    });
+});
+
+describe('stripClarifyingQuestions', () => {
+    it('removes a "Would you like…?" line at the top of the content', () => {
+        const input = [
+            'Would you like to see return rate calculated based on returned line items instead of returned orders?',
+            '',
+            'SITUATION: Total Sales increased to $733,215.'
+        ].join('\n');
+        const out = stripClarifyingQuestions(input);
+        expect(out).toBe('SITUATION: Total Sales increased to $733,215.');
+    });
+
+    it('removes a clarifying line between two sections', () => {
+        const input = [
+            '## TRENDS',
+            '- Sales up.',
+            '',
+            'Would you like to see the top contributors by profit instead?',
+            '',
+            '## DRIVERS',
+            '| Region | West |'
+        ].join('\n');
+        const out = stripClarifyingQuestions(input);
+        expect(out).not.toMatch(/Would you like/);
+        expect(out).toContain('## TRENDS');
+        expect(out).toContain('## DRIVERS');
+    });
+
+    it('keeps imperative recommendations that contain "?" inside narrative', () => {
+        const input = [
+            '## RECOMMENDED ACTIONS',
+            '1. Increase sales in the Technology category.',
+            '2. Reduce returns in the Central region.'
+        ].join('\n');
+        expect(stripClarifyingQuestions(input)).toBe(input);
+    });
+
+    it('removes multiple clarifier variants (Do you want / Should I / Would you prefer)', () => {
+        const input = [
+            'Do you want me to break this down by month?',
+            'Should I include returns in the calculation?',
+            'Would you prefer profit instead of revenue?',
+            'SITUATION: Sales are on-track.'
+        ].join('\n');
+        expect(stripClarifyingQuestions(input)).toBe('SITUATION: Sales are on-track.');
+    });
+
+    it('does not remove regular sentences ending with "?"', () => {
+        const input = 'Why did sales drop in Q3? Investigation suggests seasonality.';
+        expect(stripClarifyingQuestions(input)).toBe(input);
+    });
+
+    it('collapses triple-newlines created by removal', () => {
+        const input = 'A\n\nWould you like to see more?\n\nB';
+        expect(stripClarifyingQuestions(input)).toBe('A\n\nB');
+    });
+
+    it('returns empty/null inputs unchanged', () => {
+        expect(stripClarifyingQuestions('')).toBe('');
+        expect(stripClarifyingQuestions(null as unknown as string)).toBe(null);
+    });
+
+    it('preserves table rows even when they have a trailing "?"', () => {
+        const input = '| KPI | Value? |\n|-----|--------|\n| Sales | 100 |';
+        expect(stripClarifyingQuestions(input)).toBe(input);
     });
 });
 

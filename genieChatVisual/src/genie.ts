@@ -186,12 +186,122 @@ export class GenieClient {
         return this.config.connectionMode === "supervisor";
     }
 
+    // Direct mode: browser → Databricks REST with PAT, no proxy. Dev / lower
+    // env only. CORS is permitted by PBI Desktop's WebAccess allowlist for
+    // *.azuredatabricks.net / *.cloud.databricks.com / *.databricks.com.
+    private isDirectMode(): boolean {
+        return this.config.connectionMode === "direct";
+    }
+
     private getBaseUrl(): string {
         const base = (this.config.apiBaseUrl || "").replace(/\/$/, "");
         if (this.isSupervisorMode()) {
             return `${base}/supervisor`;
         }
         return `${base}/assistant`;
+    }
+
+    private getDirectBase(): string {
+        return (this.config.host || "").replace(/\/$/, "");
+    }
+
+    // BUG-003 client-side mirror — Databricks Genie poll returns the user's
+    // question in `data.content` and the AI answer inside attachments[].text.
+    // The proxy normalises this server-side; in Direct mode we have to do
+    // the same client-side or the prompt leaks into the HEADLINE card.
+    private extractAnswerText(data: any): string {
+        const attachments = Array.isArray(data?.attachments) ? data.attachments : [];
+        const parts: string[] = [];
+        for (const att of attachments) {
+            const text = att?.text;
+            if (typeof text === "string" && text.trim()) {
+                parts.push(text.trim());
+            } else if (text && typeof text === "object" && text.content && String(text.content).trim()) {
+                parts.push(String(text.content).trim());
+            }
+        }
+        return parts.length ? parts.join("\n\n") : "";
+    }
+
+    // Direct-mode XHR straight to Databricks REST. No X-Genie-Key /
+    // X-Assistant-Profile — those are proxy-only. PAT goes in the standard
+    // Authorization Bearer header.
+    private directRequest<T>(method: string, path: string, body?: any): Promise<T> {
+        return new Promise((resolve, reject) => {
+            const xhr = new XMLHttpRequest();
+            this.activeXhrs.push(xhr);
+
+            const url = `${this.getDirectBase()}${path}`;
+            xhr.open(method, url, true);
+            xhr.setRequestHeader("Content-Type", "application/json");
+            if (this.config.token) {
+                xhr.setRequestHeader("Authorization", `Bearer ${this.config.token}`);
+            }
+
+            xhr.onreadystatechange = () => {
+                if (xhr.readyState !== 4) return;
+                this.activeXhrs = this.activeXhrs.filter(x => x !== xhr);
+                if (xhr.status >= 200 && xhr.status < 300) {
+                    try {
+                        resolve(xhr.responseText ? JSON.parse(xhr.responseText) : ({} as T));
+                    } catch {
+                        reject(new Error("Failed to parse response"));
+                    }
+                } else {
+                    try {
+                        const error = JSON.parse(xhr.responseText);
+                        reject(new Error(error.message || error.error || `Request failed with status ${xhr.status}`));
+                    } catch {
+                        reject(new Error(`Request failed with status ${xhr.status}`));
+                    }
+                }
+            };
+            xhr.onerror = () => {
+                this.activeXhrs = this.activeXhrs.filter(x => x !== xhr);
+                reject(new Error("Network error"));
+            };
+            xhr.send(body ? JSON.stringify(body) : null);
+        });
+    }
+
+    // Direct-mode counterpart of proxy/server.js enrichQueryResults — when a
+    // poll comes back COMPLETED with query attachments lacking data_table,
+    // fetch the materialised result and inject it inline so the visual
+    // doesn't need a second round-trip.
+    private async enrichDirectQueryResults(spaceId: string, conversationId: string, messageId: string, data: any): Promise<void> {
+        const status = (data?.status || "").toUpperCase();
+        if (status !== "COMPLETED" || !Array.isArray(data?.attachments)) return;
+        for (let i = 0; i < data.attachments.length; i++) {
+            const att = data.attachments[i];
+            if (!att?.query || att.query.result?.data_table) continue;
+            try {
+                const result: any = await this.directRequest<any>(
+                    "GET",
+                    `/api/2.0/genie/spaces/${spaceId}/conversations/${conversationId}/messages/${messageId}/query-result`
+                );
+                const stmt = result?.statement_response || result;
+                const columns = stmt?.manifest?.schema?.columns || [];
+                const typedRows = stmt?.result?.data_typed_array || stmt?.result?.data_array || [];
+                if (columns.length > 0) {
+                    const rows = typedRows.map((row: any) =>
+                        Array.isArray(row)
+                            ? row
+                            : (row.values || []).map((v: any) => v.str ?? v.value ?? null)
+                    );
+                    att.query.result = {
+                        columns: columns.map((c: any) => ({ name: c.name, type: c.type_name })),
+                        data_table: rows
+                    };
+                } else {
+                    att.query.result = att.query.result || {};
+                    att.query.result.enrichmentWarning =
+                        "Genie returned a COMPLETED status but the query-result payload had no columns.";
+                }
+            } catch (err: any) {
+                att.query.result = att.query.result || {};
+                att.query.result.enrichmentError = err?.message ?? String(err);
+            }
+        }
     }
 
     private request<T>(method: string, path: string, body?: any): Promise<T> {
@@ -245,6 +355,13 @@ export class GenieClient {
                 const data = await this.request<any>("GET", "/health");
                 return { ok: true, detail: `Connected to Supervisor Agent: ${data.agentName ?? "Supervisor"} (profile: ${data.profile ?? "supervisor"}).` };
             }
+            if (this.isDirectMode()) {
+                if (!this.config.host || !this.config.token || !this.config.spaceId) {
+                    return { ok: false, detail: "Direct mode requires host, token (PAT), and spaceId to be set." };
+                }
+                await this.directRequest<any>("GET", `/api/2.0/genie/spaces/${this.config.spaceId}`);
+                return { ok: true, detail: `Connected directly to Databricks Genie (space ${this.config.spaceId}).` };
+            }
             const profile = this.config.assistantProfile || "default";
             const data = await this.request<any>("GET", `/capabilities?assistantProfile=${encodeURIComponent(profile)}`);
             return { ok: true, detail: `Connected. Profile: ${data.assistantProfile ?? profile}.` };
@@ -258,6 +375,19 @@ export class GenieClient {
     }
 
     public async getHome(context: any): Promise<AssistantHomePayload> {
+        if (this.isDirectMode()) {
+            // Direct mode has no proxy /home endpoint. Visual falls back to
+            // its local home model (buildLocalHomeModel) when this returns empty.
+            return {
+                snapshot: [],
+                risks: [],
+                opportunities: [],
+                changes: [],
+                suggestedActions: [],
+                generatedBy: "local",
+                assistantProfile: ""
+            };
+        }
         return this.request<AssistantHomePayload>("POST", "/home", context);
     }
 
@@ -272,6 +402,15 @@ export class GenieClient {
     public async startConversation(request: any, options?: SendOptions): Promise<ConversationStartResult> {
         // request may be a plain string (from buildGenieRequest) or an object
         const base = typeof request === "string" ? { content: request } : { ...request };
+        if (this.isDirectMode()) {
+            const content = (base.content || "").toString();
+            const raw = await this.directRequest<any>(
+                "POST",
+                `/api/2.0/genie/spaces/${this.config.spaceId}/start-conversation`,
+                { content }
+            );
+            return this.normalizeConversationResult(raw);
+        }
         const body = {
             ...base,
             intent: options?.intent,
@@ -292,6 +431,15 @@ export class GenieClient {
 
     public async sendMessage(conversationId: string, request: any, options?: SendOptions): Promise<ConversationStartResult> {
         const base = typeof request === "string" ? { content: request } : { ...request };
+        if (this.isDirectMode()) {
+            const content = (base.content || "").toString();
+            const raw = await this.directRequest<any>(
+                "POST",
+                `/api/2.0/genie/spaces/${this.config.spaceId}/conversations/${conversationId}/messages`,
+                { content }
+            );
+            return this.normalizeConversationResult(raw);
+        }
         const body = {
             ...base,
             intent: options?.intent,
@@ -324,14 +472,37 @@ export class GenieClient {
             }
         }
 
+        if (this.isDirectMode()) {
+            const spaceId = this.config.spaceId || "";
+            const pollDirect = async (): Promise<GenieMessage> => {
+                const res: any = await this.directRequest<any>(
+                    "GET",
+                    `/api/2.0/genie/spaces/${spaceId}/conversations/${conversationId}/messages/${messageId}`
+                );
+                if (onProgress) onProgress(res.status);
+
+                if (res.status === "COMPLETED" || res.status === "FAILED" || res.status === "CANCELLED") {
+                    if ((res.status || "").toUpperCase() === "COMPLETED") {
+                        await this.enrichDirectQueryResults(spaceId, conversationId, messageId, res);
+                    }
+                    res.content = this.extractAnswerText(res);
+                    return res as GenieMessage;
+                }
+
+                await new Promise(r => setTimeout(r, 2000));
+                return pollDirect();
+            };
+            return pollDirect();
+        }
+
         const poll = async (): Promise<GenieMessage> => {
             const res = await this.request<GenieMessage>("GET", `/conversations/${conversationId}/messages/${messageId}?assistantProfile=${this.config.assistantProfile || ""}&spaceId=${this.config.spaceId || ""}`);
             if (onProgress) onProgress(res.status);
-            
+
             if (res.status === "COMPLETED" || res.status === "FAILED" || res.status === "CANCELLED") {
                 return res;
             }
-            
+
             await new Promise(r => setTimeout(r, 2000));
             return poll();
         };
@@ -340,6 +511,9 @@ export class GenieClient {
     }
 
     public async submitFeedback(payload: GenieFeedbackPayload): Promise<boolean> {
+        // Direct mode: no proxy → no feedback log destination. Silent no-op
+        // so the visual doesn't surface a misleading error.
+        if (this.isDirectMode()) return false;
         try {
             await this.request<any>("POST", "/feedback", payload);
             return true;
@@ -349,10 +523,12 @@ export class GenieClient {
     }
 
     public async saveHistory(entry: GenieHistoryEntry): Promise<void> {
+        if (this.isDirectMode()) return;
         await this.request<any>("POST", "/history", entry);
     }
 
     public async getHistory(payload: GenieHistoryPayload): Promise<GenieHistoryEntry[]> {
+        if (this.isDirectMode()) return [];
         const query = `?viewerUserKey=${encodeURIComponent(payload.viewerUserKey || "")}&includeAll=${!!payload.includeAll}&limit=${payload.limit || 50}&assistantProfile=${encodeURIComponent(payload.assistantProfile || "")}`;
         return this.request<GenieHistoryEntry[]>("GET", `/history${query}`);
     }
@@ -367,6 +543,13 @@ export class GenieClient {
         onPhase1: (result: ConfidenceResult) => void,
         onPhase2?: (result: ConfidenceResult) => void
     ): void {
+        // Confidence is a proxy-only NDJSON stream. In direct mode we skip
+        // silently (could mirror Phase 1 structural scoring locally as a
+        // future enhancement; left unwired for now to keep the diff small).
+        if (this.isDirectMode()) {
+            void onPhase1; void onPhase2; void payload;
+            return;
+        }
         const base = (this.config.apiBaseUrl || "").replace(/\/$/, "");
         const url = `${base}/confidence`;
 

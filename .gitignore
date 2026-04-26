@@ -28,6 +28,9 @@ SampleSuperStoreAnalysis.SemanticModel/.pbi/
 .claude/
 session-progress.log
 
+# LLM session state — written by scripts/llm_onboard.py and llm_wrapup.py
+.dwd-session.state.json
+
 # Archives & review artifacts
 files.zip
 docs/archive/

@@ -15,6 +15,100 @@
 
 ---
 
+### Session 25 — 2026-04-26 — LLM onboarding scripts (entry/exit + crash detection + AGENDA + logs)
+
+**Status**: Complete. Universal entry/exit harness for any LLM working on this repo, with crash detection, rolling agenda, and proxy-log surfacing.
+
+- `[NEW]` `scripts/llm_onboard.py` — single-file Python (no third-party deps). Run at session start. Prints the canonical docs, auto-memory, the last 40 lines of each proxy log, and the last 20 git commits. Detects whether the prior session crashed (state file `active` with no `ended_at`). Modes: full / `--terse` / `--paths-only` / `--no-memory` / `--no-logs` / `--no-git`. Optional `--goal "..."` to record session intent.
+- `[NEW]` `scripts/llm_wrapup.py` — run at session end. Verifies HANDOVER.md was touched this session and (if code changed) FEEDBACK_TRACKER.md was touched. Refuses to mark complete if checks fail (so the next session detects the lapse as a crash). `--force` overrides; `--note "..."` records a one-line summary in the state file.
+- `[NEW]` `AGENDA.md` — rolling roadmap / checklist at project root. Sections: 🟢 Now (in flight), 🟡 Next (top of queue), 🔵 Backlog, ✅ Recently shipped, 🌐 Strategic. Source of truth for status remains `docs/FEEDBACK_TRACKER.md`; AGENDA.md is the *roadmap view*.
+- `[NEW]` `.dwd-session.state.json` — gitignored state file. JSON with `started_at`, `started_at_local`, `last_seen`, `ended_at`, `status` (active / complete / crashed), `agent_label`, `user_goal`, `git_head_at_start`, `git_branch_at_start`, `working_tree_clean_at_start`, `prior_crash_recovered`, optional `wrapup_note`/`wrapup_force_used`.
+- `[UPDATED]` `scripts/llm_onboard.py` — added `LOG_FILES` list (proxy.out.log, proxy.err.log, feedback.log), a `print_log_tail` helper that loads + slices the last 40 lines safely, and a "Recent commits (last 20)" section via `git log --oneline -n 20`. Canonical docs list now includes `AGENDA.md` second after `CLAUDE.md`.
+- `[UPDATED]` `.gitignore` — added `.dwd-session.state.json`.
+- `[UPDATED]` `CLAUDE.md` — "AI Onboarding (read first)" block now lists every section the script prints (crash recovery, 10 canonical docs incl. AGENDA, auto-memory, proxy log tails, recent commits). Mode flags documented.
+- `[OPS]` Smoke-tested the full cycle: clean entry → state written → second entry detects unwrapped session and shows in-flight git status + HANDOVER head + IN PROGRESS tracker items → log tails surface real proxy audit lines and a yesterday-recorded 403 from `proxy.err.log` → wrap-up correctly refuses when HANDOVER not freshly touched → `--force` completes cleanly with the failure flagged in the state file.
+
+**`[TRIPWIRE]` — State file is gitignored, but its content is the only crash trail**
+If a session crashes after touching code but before writing HANDOVER, the state file is the only signal that work is in flight. Don't delete it manually — let the next `llm_onboard.py` run detect and surface the recovery context. The state file will be marked `crashed` automatically.
+
+**`[TRIPWIRE]` — Wrap-up checks are mtime-based, not content-based**
+`llm_wrapup.py` verifies HANDOVER.md / FEEDBACK_TRACKER.md were modified after the session start by mtime. A `touch` would technically pass; the script trusts the LLM to have actually written substantive content. Honesty-based, not enforcement.
+
+**Why this exists:** User asked for an entry/exit ritual that any LLM (Claude, Cursor, Copilot, Gemini, …) can run, with crash recovery so an abruptly-terminated session doesn't silently lose context. Standalone Python script, no third-party deps, works on any harness.
+
+---
+
+### Session 24 — 2026-04-26 — Direct mode revival + Node-version sharpening
+
+**Status**: Complete. Direct mode (browser → Databricks Genie REST with PAT) implemented end-to-end for dev / lower environments. Node-version constraint codified.
+
+**Context:** Direct mode was dead code — the dropdown existed but `genie.ts` always hit `${apiBaseUrl}/assistant/...` regardless of mode. Decision: implement true Direct mode for environments where proxy approval is blocked. WebAccess allowlist at `capabilities.json:229-249` already covers `*.azuredatabricks.net` / `*.cloud.databricks.com` / `*.databricks.com` so no capability change was needed.
+
+- `[NEW]` `genieChatVisual/src/genie.ts` — `isDirectMode()`, `getDirectBase()`, `extractAnswerText(data)` (BUG-003 client-side mirror), `directRequest<T>(method, path, body)` (browser → Databricks REST with `Authorization: Bearer ${token}`), `enrichDirectQueryResults(spaceId, conversationId, messageId, data)` (client-side mirror of proxy/server.js enrichQueryResults).
+- `[UPDATED]` `genieChatVisual/src/genie.ts` — public methods branch for direct mode:
+  - `testConnection()` validates host/token/spaceId presence, hits `GET /api/2.0/genie/spaces/{spaceId}`.
+  - `getHome()` returns an empty local-shaped payload (visual falls back to `buildLocalHomeModel`).
+  - `startConversation()` POSTs to `/api/2.0/genie/spaces/{spaceId}/start-conversation` with bare `{content}`.
+  - `sendMessage()` POSTs to per-conversation Databricks endpoint.
+  - `waitForMessageWithProgress()` polls `/conversations/{conversationId}/messages/{messageId}`, on COMPLETED runs `enrichDirectQueryResults` then rewrites `data.content` via `extractAnswerText` (so BUG-003 fix applies in Direct too).
+  - `submitFeedback`, `saveHistory`, `getHistory`, `evaluateConfidence` silently no-op (proxy-only features — no destination, no error spam).
+- `[UPDATED]` `genieChatVisual/src/visualHelpers.ts` — `getConfigIssues` for Direct now requires `host` + `token` + `spaceId`. Status pill updated: level `warn` (was `caution`), `modeLabel: "Direct (dev only)"`, tooltip explains PAT-in-browser risk and which features are disabled.
+- `[UPDATED]` `genieChatVisual/tests/security.test.ts` — direct-mode pill expectation flipped from "caution"/"Direct" to "warn"/"Direct (dev only)".
+- `[NEW]` `genieChatVisual/tests/genie.test.ts` — 22 new vitest cases: `isDirectMode` matrix, `getDirectBase` trailing slash, `extractAnswerText` (object/string/multi/empty), `testConnection` direct (URL + Bearer + missing-field refusal), `startConversation` / `sendMessage` direct (URL + body shape), `waitForMessageWithProgress` direct (poll URL has no proxy query params, content rewritten from attachments, FAILED messages still get content stripped), feedback/history/confidence no-ops verified silent.
+- `[UPDATED]` `genieChatVisual/package.json` — added `"engines": { "node": ">=18 <23" }` so npm/pnpm warn on install (closes IDEA-010).
+- `[UPDATED]` `build.ps1` — detects Node major ≥ 23 and refuses with a clear message. Node 18–22 supported; Node 24+ rejected.
+- `[OPS]` Validation: vitest **354/354** (was 338) · proxy jest 62/62 · tsc + lint clean · `.\build.ps1` PASS · `.pbiviz` 196.6 KB.
+
+**`[TRIPWIRE]` — Direct mode is dev-only**
+- PAT lives in the format pane → exposed in browser memory. Do not ship Direct-mode reports to end users.
+- PBI Service (web) may fail CORS on `*.azuredatabricks.net` even with WebAccess set. Direct mode is **supported on PBI Desktop only**; treat web/embed as proxy-only.
+- Direct mode silently disables: feedback log, history persistence, supervisor synthesis, Phase 2 (LLM business reason) confidence — all proxy-only features. Status pill tooltip lists this.
+
+**`[TRIPWIRE]` — Node version (sharpened)**
+- `powerbi-visuals-tools@7.0.2` declares `engines.node: ">=18.0.0"`. **Truth: Node 18–22 supported, Node 24+ crashes at `WebPackWrap.configureAPIVersion`.** Node 22 is NOT documented as broken anywhere; earlier "Node 22 also crashes" claims were over-generalisations. The project package.json now codifies this with `"engines": { "node": ">=18 <23" }` and `build.ps1` refuses Node 23+.
+
+---
+
+### Session 23 — 2026-04-26 — BUG-003 fix, follow-up stripping, AI Insights cache
+
+**Status**: Three feedback items addressed and tested. New ideas raised mid-session captured in tracker.
+
+- `[FIX]` `proxy/server.js` — BUG-003 (system prompt leak in HEADLINE). Added `normalizeGenieResponse(data)` that rewrites `data.content` from `attachments[].text.content` (or clears it to `''` when no answer text). Wired into the message-poll handler after `enrichQueryResults`. Exported for testing.
+- `[FIX]` `genieChatVisual/src/visualHelpers.ts` — `stripClarifyingQuestions(content)` removes standalone interrogative lines (`Would you like…?`, `Do you want…?`, `Should I…?`, `Would you prefer…?`, `Are you interested…?`, `Shall I…?`, `Can I…?`) from AI Insights output and collapses the resulting blank-line gaps. Chat tab is unaffected.
+- `[UPDATED]` `genieChatVisual/src/visual.tsx` — applied `stripClarifyingQuestions` at the single insights-stage intake point (`contentParts[index] = stripClarifyingQuestions(...)`).
+- `[NEW]` `genieChatVisual/src/insightsCache.ts` — two-tier AI Insights cache (module-level Map + localStorage, 30-min TTL). Cache key composed from `connectionMode + assistantProfile + spaceId + spaceKey + roleMode + kbFlagsHash + customPromptId|Text + filterScopeHash`. **Theme is NOT in the key** so theme-apply does not invalidate.
+- `[UPDATED]` `genieChatVisual/src/visual.tsx` — `computeInsightsCacheKey(spaceKey)` helper, auto-fire effect rehydrates from cache instead of refiring 5 stages, `runInsights` writes the cache on success, manual ↻ Refresh / Retry / Apply-pulse all clear the active key.
+- `[UPDATED]` `proxy/tests/server.test.js` — 9 new jest cases for `normalizeGenieResponse` (object/string text forms, multi-attachment join, RUNNING clear, query-only attachments, attachment preservation, null inputs, whitespace-only).
+- `[UPDATED]` `genieChatVisual/tests/visualHelpers.test.ts` — 8 new vitest cases for `stripClarifyingQuestions` (top-of-content, mid-section, recommendations preserved, multi-variant openers, regular question kept, table-rows preserved, null/empty, triple-newline collapse).
+- `[NEW]` `genieChatVisual/tests/insightsCache.test.ts` — 12 vitest cases (key stability/independence, TTL expiry, round-trip, distinct slots, clear behavior).
+- `[OPS]` Validation: vitest 338/338 (was 326) · proxy jest 62/62 (was 53) · tsc + lint clean · `.\build.ps1` PASS · `.pbiviz` 195.6 KB.
+- `[TRIPWIRE]` BUG-003 fix is **proxy-only** — Direct mode (PAT straight to Databricks, dev/demo only) does not flow through the proxy and would still show the leak. Current PBIP sandboxes route through proxy so production demos are safe.
+- `[TRIPWIRE]` AI Insights cache key intentionally excludes theme. If a future change makes theme affect Genie output (it shouldn't), bump the cache prefix from `dwd-ai-insights:v1:` to `:v2:`.
+
+**Open thoughts raised mid-session (logged in `docs/FEEDBACK_TRACKER.md`):**
+- IDEA-008: Move clarifying follow-up questions ("Would you like…?") from Insights output into the Chat tab's follow-up-suggestions area instead of dropping them.
+- IDEA-009: Caching strategy — current 30-min TTL + per-scope key may need a configurable TTL setting later if data freshness becomes a concern.
+
+---
+
+### Session 22 — 2026-04-25 — Discovery & Documentation (Look & Feel Audit)
+
+**Status**: Discovery Complete. 9 Bugs and 7 Ideas documented in `docs/FEEDBACK_TRACKER.md`. No code changes made to `src` or `style` per user directive.
+
+- `[NEW]` `docs/FEEDBACK_TRACKER.md` — Canonical log of all UI glitches, connectivity bugs, and optimization ideas captured during the audit.
+- `[NEW]` `docs/PROJECT_MEMORY_DISCOVERY.md` — Strategic summary of findings, root causes (e.g., Windows IPv6 loopback for Status 0), and implementation roadmap.
+- `[OPS]` Audit confirmed that "Status 0" connectivity issues are likely due to dual-stack loopback behavior on Windows and Proxy polling logic needs normalization to stop prompt leakage.
+- `[DOCS]` Updated `HANDOVER.md` with links to the discovery documentation.
+
+---
+
+### Session 21 — 2026-04-25 — Node 20 Build Automation
+
+- `[NEW]` `build.ps1` — Automated build script that prepends Node 20 to PATH, runs lint/tsc, and packages the visual. Solves Node 24 incompatibility for `pbiviz package`.
+- `[UPDATED]` `CLAUDE.md`, `HANDOVER.md` — Canonical run sequences updated to use `.\build.ps1`.
+
+---
+
 ### Session 20 — 2026-04-25 — Confidence scoring on every Genie answer
 
 **Commits:** pending.
@@ -189,11 +283,8 @@
 ### Canonical Run Sequence (every change must pass these before commit)
 
 ```powershell
-cd D:\Working_Folder\Projects\DwD_AI_Assistant_for_PBI\genieChatVisual
-npm run lint
-npx tsc --noEmit
-npm test
-npm run package      # emits dist/*.pbiviz
+# Use the automated build script (sets Node 20, runs lint/tsc, packages pbiviz)
+.\build.ps1
 
 cd D:\Working_Folder\Projects\DwD_AI_Assistant_for_PBI\proxy
 npm test

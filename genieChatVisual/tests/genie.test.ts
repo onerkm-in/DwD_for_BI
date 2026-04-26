@@ -94,6 +94,17 @@ function makeSupervisorClient(overrides: Partial<GenieConfig> = {}): GenieClient
     });
 }
 
+function makeDirectClient(overrides: Partial<GenieConfig> = {}): GenieClient {
+    return new GenieClient({
+        host: 'https://workspace.azuredatabricks.net',
+        apiBaseUrl: '',
+        token: 'dapi-direct-token',
+        spaceId: 'space-direct-xyz',
+        connectionMode: 'direct',
+        ...overrides,
+    });
+}
+
 // ── GenieClient constructor ───────────────────────────────────────────────────
 
 describe('GenieClient constructor', () => {
@@ -547,5 +558,193 @@ describe('cancel', () => {
         expect((client as any).activeXhrs.length).toBe(0);
 
         vi.unstubAllGlobals();
+    });
+});
+
+// ── Direct mode — BUG-012 / Plan B implementation ─────────────────────────────
+
+describe('Direct mode helpers', () => {
+    it('isDirectMode true only for connectionMode==="direct"', () => {
+        expect((makeDirectClient() as any).isDirectMode()).toBe(true);
+        expect((makeProxyClient() as any).isDirectMode()).toBe(false);
+        expect((makeSupervisorClient() as any).isDirectMode()).toBe(false);
+        expect((makeClient() as any).isDirectMode()).toBe(false);
+    });
+
+    it('getDirectBase strips trailing slash from host', () => {
+        const client = makeDirectClient({ host: 'https://workspace.azuredatabricks.net/' });
+        expect((client as any).getDirectBase()).toBe('https://workspace.azuredatabricks.net');
+    });
+
+    it('extractAnswerText pulls text.content from object-form attachments', () => {
+        const client = makeDirectClient();
+        const out = (client as any).extractAnswerText({
+            content: 'leaked prompt',
+            attachments: [{ text: { content: '## HEADLINE\nAnswer.' } }]
+        });
+        expect(out).toBe('## HEADLINE\nAnswer.');
+    });
+
+    it('extractAnswerText pulls string-form text attachments', () => {
+        const client = makeDirectClient();
+        const out = (client as any).extractAnswerText({
+            content: 'leaked',
+            attachments: [{ text: 'plain answer' }]
+        });
+        expect(out).toBe('plain answer');
+    });
+
+    it('extractAnswerText joins multiple text attachments', () => {
+        const client = makeDirectClient();
+        const out = (client as any).extractAnswerText({
+            attachments: [
+                { text: { content: 'first' } },
+                { text: { content: 'second' } }
+            ]
+        });
+        expect(out).toBe('first\n\nsecond');
+    });
+
+    it('extractAnswerText returns empty string for no text attachments', () => {
+        const client = makeDirectClient();
+        expect((client as any).extractAnswerText({ attachments: [{ query: { query: 'SELECT 1' } }] })).toBe('');
+        expect((client as any).extractAnswerText({})).toBe('');
+        expect((client as any).extractAnswerText(null)).toBe('');
+    });
+});
+
+describe('Direct mode — testConnection', () => {
+    let mock: ReturnType<typeof makeMockXHR>;
+    beforeEach(() => { mock = makeMockXHR(); vi.stubGlobal('XMLHttpRequest', mock.MockXHR); });
+    afterEach(() => { vi.unstubAllGlobals(); });
+
+    it('hits Databricks workspace directly with Bearer header', async () => {
+        const client = makeDirectClient();
+        const promise = client.testConnection();
+        const instance = mock.getInstance();
+        expect(instance.method).toBe('GET');
+        expect(instance.url).toBe('https://workspace.azuredatabricks.net/api/2.0/genie/spaces/space-direct-xyz');
+        expect(instance.headers['Authorization']).toBe('Bearer dapi-direct-token');
+        expect(instance.headers['X-Genie-Key']).toBeUndefined();
+        expect(instance.headers['X-Assistant-Profile']).toBeUndefined();
+        mock.trigger(200, { id: 'space-direct-xyz', title: 'Test space' });
+        const res = await promise;
+        expect(res.ok).toBe(true);
+        expect(res.detail).toContain('space-direct-xyz');
+    });
+
+    it('refuses up front when host/token/spaceId is missing', async () => {
+        const client = makeDirectClient({ token: '' });
+        const res = await client.testConnection();
+        expect(res.ok).toBe(false);
+        expect(res.detail).toMatch(/host, token .*spaceId/i);
+    });
+});
+
+describe('Direct mode — startConversation / sendMessage', () => {
+    let mock: ReturnType<typeof makeMockXHR>;
+    beforeEach(() => { mock = makeMockXHR(); vi.stubGlobal('XMLHttpRequest', mock.MockXHR); });
+    afterEach(() => { vi.unstubAllGlobals(); });
+
+    it('POSTs start-conversation with bare {content} body to Databricks', async () => {
+        const client = makeDirectClient();
+        const promise = client.startConversation('What is profit?', { intent: 'performance' });
+        const instance = mock.getInstance();
+        expect(instance.method).toBe('POST');
+        expect(instance.url).toBe('https://workspace.azuredatabricks.net/api/2.0/genie/spaces/space-direct-xyz/start-conversation');
+        const sent = JSON.parse(instance.body!);
+        expect(sent).toEqual({ content: 'What is profit?' });
+        expect(instance.headers['Authorization']).toBe('Bearer dapi-direct-token');
+        mock.trigger(200, { conversation_id: 'c-direct', message_id: 'm-direct' });
+        const out = await promise;
+        expect(out.conversationId).toBe('c-direct');
+        expect(out.messageId).toBe('m-direct');
+    });
+
+    it('POSTs sendMessage to per-conversation Databricks endpoint', async () => {
+        const client = makeDirectClient();
+        const promise = client.sendMessage('c-direct', 'follow up?');
+        const instance = mock.getInstance();
+        expect(instance.url).toBe('https://workspace.azuredatabricks.net/api/2.0/genie/spaces/space-direct-xyz/conversations/c-direct/messages');
+        expect(JSON.parse(instance.body!)).toEqual({ content: 'follow up?' });
+        mock.trigger(200, { conversation_id: 'c-direct', message_id: 'm-2' });
+        const out = await promise;
+        expect(out.messageId).toBe('m-2');
+    });
+});
+
+describe('Direct mode — waitForMessageWithProgress', () => {
+    let mock: ReturnType<typeof makeMockXHR>;
+    beforeEach(() => { mock = makeMockXHR(); vi.stubGlobal('XMLHttpRequest', mock.MockXHR); });
+    afterEach(() => { vi.unstubAllGlobals(); });
+
+    it('polls Databricks message endpoint and rewrites content from attachments', async () => {
+        const client = makeDirectClient();
+        const promise = client.waitForMessageWithProgress('c-direct', 'm-direct');
+        const instance = mock.getInstance();
+        expect(instance.method).toBe('GET');
+        expect(instance.url).toBe('https://workspace.azuredatabricks.net/api/2.0/genie/spaces/space-direct-xyz/conversations/c-direct/messages/m-direct');
+        // URL must NOT include proxy-only query params
+        expect(instance.url).not.toContain('assistantProfile=');
+        mock.trigger(200, {
+            id: 'm-direct',
+            status: 'COMPLETED',
+            content: 'leaked user prompt',
+            attachments: [{ text: { content: '## HEADLINE\nGenie answer.' } }]
+        });
+        const msg = await promise;
+        expect(msg.status).toBe('COMPLETED');
+        expect(msg.content).toBe('## HEADLINE\nGenie answer.');
+    });
+
+    it('returns FAILED messages without rewriting (still strips prompt)', async () => {
+        const client = makeDirectClient();
+        const promise = client.waitForMessageWithProgress('c-direct', 'm-direct');
+        mock.trigger(200, {
+            id: 'm-direct',
+            status: 'FAILED',
+            content: 'leaked prompt',
+            attachments: []
+        });
+        const msg = await promise;
+        expect(msg.status).toBe('FAILED');
+        expect(msg.content).toBe('');
+    });
+});
+
+describe('Direct mode — feedback / history / confidence are no-ops', () => {
+    let mock: ReturnType<typeof makeMockXHR>;
+    beforeEach(() => { mock = makeMockXHR(); vi.stubGlobal('XMLHttpRequest', mock.MockXHR); });
+    afterEach(() => { vi.unstubAllGlobals(); });
+
+    it('submitFeedback returns false without making a network call', async () => {
+        const client = makeDirectClient();
+        const ok = await client.submitFeedback({ rating: 'up' });
+        expect(ok).toBe(false);
+        expect(mock.getInstance()).toBeNull();
+    });
+
+    it('saveHistory resolves without making a network call', async () => {
+        const client = makeDirectClient();
+        await client.saveHistory({ id: 'x', ts: '', viewerUserKey: 'u' });
+        expect(mock.getInstance()).toBeNull();
+    });
+
+    it('getHistory returns empty array without making a network call', async () => {
+        const client = makeDirectClient();
+        const out = await client.getHistory({});
+        expect(out).toEqual([]);
+        expect(mock.getInstance()).toBeNull();
+    });
+
+    it('evaluateConfidence does nothing in direct mode', () => {
+        const client = makeDirectClient();
+        let phase1Called = false;
+        client.evaluateConfidence(
+            { attachments: [], profileName: '', conversationId: null, question: '' },
+            () => { phase1Called = true; }
+        );
+        expect(phase1Called).toBe(false);
+        expect(mock.getInstance()).toBeNull();
     });
 });

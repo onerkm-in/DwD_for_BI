@@ -1,0 +1,150 @@
+// AI Insights cache — survives PBI page-switch and theme-apply re-mounts so
+// the user doesn't pay 5 stages of Genie latency every time they navigate.
+//
+// Two-tier:
+//   - Module-level Map for instant rehydrate inside the same iframe session.
+//   - localStorage with TTL for cross-page / report-reopen survival.
+//
+// Cache key composition is the caller's responsibility (see buildCacheKey).
+// Theme is intentionally NOT part of the key — theme changes should not bust.
+
+const CACHE_PREFIX = "dwd-ai-insights:v1:";
+const CACHE_TTL_MS = 30 * 60 * 1000;
+
+export interface CachedInsightsEntry {
+    content: string;
+    status: string;
+    sqlQuery?: string;
+    queryResult?: { columns: string[]; rows: unknown[][] };
+    trace?: string[];
+    viewMode?: string;
+    stageTitles: string[];
+    stageStatuses: string[];
+    generatedAt: number;
+}
+
+export interface InsightsCacheKeyArgs {
+    spaceKey: string;
+    assistantProfile: string;
+    spaceId: string;
+    connectionMode: string;
+    roleMode: string;
+    selectedFilters: Record<string, string>;
+    customPromptId: string | null;
+    customPromptText: string;
+    kbFlags: unknown;
+}
+
+function djb2(s: string): string {
+    let h = 5381;
+    for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) & 0xffffffff;
+    return (h >>> 0).toString(36);
+}
+
+function safeJson(value: unknown): string {
+    try { return JSON.stringify(value ?? {}); } catch { return ""; }
+}
+
+export function buildInsightsCacheKey(args: InsightsCacheKeyArgs): string {
+    const filterStr = Object.entries(args.selectedFilters || {})
+        .filter(([, v]) => v)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([k, v]) => `${k}=${v}`)
+        .join("|");
+    const composite = [
+        args.connectionMode || "",
+        args.assistantProfile || "default",
+        args.spaceId || "",
+        args.spaceKey,
+        args.roleMode || "",
+        djb2(safeJson(args.kbFlags)),
+        args.customPromptId || (args.customPromptText ? djb2(args.customPromptText) : "default"),
+        djb2(filterStr)
+    ].join(":");
+    return CACHE_PREFIX + composite;
+}
+
+const memoryCache = new Map<string, CachedInsightsEntry>();
+
+function ls(): Storage | null {
+    try {
+        return typeof localStorage !== "undefined" ? localStorage : null;
+    } catch {
+        return null;
+    }
+}
+
+export function readInsightsCache(key: string, now: number = Date.now()): CachedInsightsEntry | null {
+    const mem = memoryCache.get(key);
+    if (mem && now - mem.generatedAt < CACHE_TTL_MS) return mem;
+    if (mem) memoryCache.delete(key);
+
+    const store = ls();
+    if (!store) return null;
+    try {
+        const raw = store.getItem(key);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw) as CachedInsightsEntry;
+        if (!parsed?.generatedAt || now - parsed.generatedAt >= CACHE_TTL_MS) {
+            try { store.removeItem(key); } catch { /* ignore */ }
+            return null;
+        }
+        memoryCache.set(key, parsed);
+        return parsed;
+    } catch {
+        return null;
+    }
+}
+
+export function writeInsightsCache(key: string, entry: CachedInsightsEntry): void {
+    memoryCache.set(key, entry);
+    const store = ls();
+    if (!store) return;
+    try {
+        store.setItem(key, JSON.stringify(entry));
+    } catch {
+        // Quota exceeded or storage unavailable — memory tier still serves
+        // this session; nothing more to do.
+    }
+}
+
+export function clearInsightsCache(key: string): void {
+    memoryCache.delete(key);
+    const store = ls();
+    if (!store) return;
+    try { store.removeItem(key); } catch { /* ignore */ }
+}
+
+// Test-only helper. Prunes stale entries from localStorage based on TTL.
+// Not wired into the runtime — call from a maintenance routine if cache
+// growth becomes a concern.
+export function pruneInsightsCache(now: number = Date.now()): number {
+    const store = ls();
+    if (!store) return 0;
+    let removed = 0;
+    try {
+        const keys: string[] = [];
+        for (let i = 0; i < store.length; i++) {
+            const k = store.key(i);
+            if (k && k.startsWith(CACHE_PREFIX)) keys.push(k);
+        }
+        for (const k of keys) {
+            try {
+                const raw = store.getItem(k);
+                if (!raw) continue;
+                const parsed = JSON.parse(raw);
+                if (!parsed?.generatedAt || now - parsed.generatedAt >= CACHE_TTL_MS) {
+                    store.removeItem(k);
+                    memoryCache.delete(k);
+                    removed++;
+                }
+            } catch {
+                store.removeItem(k);
+                removed++;
+            }
+        }
+    } catch { /* ignore */ }
+    return removed;
+}
+
+export const _internals = { CACHE_TTL_MS, CACHE_PREFIX };

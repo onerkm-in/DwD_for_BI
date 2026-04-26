@@ -27,6 +27,7 @@ import {
     VisualFormattingSettingsModel
 } from "./settings";
 import { getKBSystemPrompt, getKBChatHint, parseOrgRules, getSupervisorSystemPrompt } from "./knowledgeBase";
+import { buildInsightsCacheKey, readInsightsCache, writeInsightsCache, clearInsightsCache } from "./insightsCache";
 import {
     ALL_FILTER_VALUE,
     AREA_PROMPTS,
@@ -90,6 +91,7 @@ import {
     pruneUnavailableFilters,
     setActiveFormatRules,
     STATIC_ACTIONS,
+    stripClarifyingQuestions,
     titleCase,
     validateAssignedFields,
 } from "./visualHelpers";
@@ -385,6 +387,20 @@ function App(props: AppProps) {
         return () => window.clearInterval(id);
     }, [insightsBusy, activeSpaceKey]);
     const insightsFiredRef = useRef<Record<string, boolean>>({});
+    const computeInsightsCacheKey = useCallback((spaceKey: SpaceKey): string => {
+        const space = activeSpaces.find(s => s.key === spaceKey);
+        return buildInsightsCacheKey({
+            spaceKey,
+            assistantProfile: space?.genieConfig.assistantProfile || "",
+            spaceId: space?.genieConfig.spaceId || "",
+            connectionMode: space?.genieConfig.connectionMode || "",
+            roleMode,
+            selectedFilters,
+            customPromptId: insightsActivePromptId,
+            customPromptText: insightsCustomPrompt,
+            kbFlags
+        });
+    }, [activeSpaces, roleMode, selectedFilters, insightsActivePromptId, insightsCustomPrompt, kbFlags]);
     const sessionLogRef = useRef<string[]>([]);
     const [sessionLogVersion, setSessionLogVersion] = useState(0);
     const logSession = useCallback((level: "INFO" | "ERROR" | "WARN", message: string) => {
@@ -1059,6 +1075,7 @@ function App(props: AppProps) {
         // of which stage finishes first.
         const contentParts: string[] = new Array(prompts.length).fill("");
         const joinParts = () => contentParts.filter(Boolean).join("\n\n");
+        let lastResponse: GenieMessage | null = null;
 
         const runStage = async (index: number): Promise<void> => {
             updateStatus(index, "running");
@@ -1093,7 +1110,8 @@ function App(props: AppProps) {
                     });
                 }
             );
-            contentParts[index] = (response.content ?? "").trim();
+            contentParts[index] = stripClarifyingQuestions((response.content ?? "").trim());
+            lastResponse = response;
             const assembled = joinParts();
             setSpaceInsightsResult(spaceKey, prev => ({
                 ...(prev ?? { id: createLocalId("insights"), role: "assistant" } as ChatMessageViewModel),
@@ -1133,8 +1151,24 @@ function App(props: AppProps) {
                         }
                     }
                 }
-                setInsightsGeneratedAtMap(previous => ({ ...previous, [spaceKey]: Date.now() }));
+                const generatedAt = Date.now();
+                setInsightsGeneratedAtMap(previous => ({ ...previous, [spaceKey]: generatedAt }));
                 logSession("INFO", `AI Insights generated (${prompts.length} stage${prompts.length > 1 ? "s" : ""}, 1-2-2 batch).`);
+                if (lastResponse && contentParts.every(p => p !== "")) {
+                    try {
+                        writeInsightsCache(computeInsightsCacheKey(spaceKey), {
+                            content: joinParts(),
+                            status: "COMPLETED",
+                            sqlQuery: lastResponse.sqlQuery,
+                            queryResult: lastResponse.queryResult,
+                            trace: lastResponse.trace,
+                            viewMode: getDefaultViewMode(lastResponse, canShowSql, canShowTrace),
+                            stageTitles: titles,
+                            stageStatuses: contentParts.map(p => p ? "done" : "error"),
+                            generatedAt
+                        });
+                    } catch { /* cache write best-effort */ }
+                }
             } catch (error: any) {
                 // Mark any still-running stage as errored; completed stages
                 // keep their content visible so the user sees partial results.
@@ -1152,16 +1186,41 @@ function App(props: AppProps) {
                 setInsightsBusyMap(previous => ({ ...previous, [spaceKey]: false }));
             }
         })();
-    }, [activeClient, activeSpaceKey, isConfigured, props.context, props.settings, selectedFilters, roleMode, canShowSql, canShowTrace, setSpaceInsightsResult, setSpaceStageStatuses, kbFlags]);
+    }, [activeClient, activeSpaceKey, isConfigured, props.context, props.settings, selectedFilters, roleMode, canShowSql, canShowTrace, setSpaceInsightsResult, setSpaceStageStatuses, kbFlags, computeInsightsCacheKey, logSession]);
 
     // ── AI Insights auto-fire ─────────────────────────────────────────────────
+    // PBI re-mounts the visual on page-switch and theme-apply, blowing away
+    // React state. Before triggering a fresh run, try the persistent cache so
+    // the user doesn't pay 5 stages of Genie latency for an unchanged scope.
     useEffect(() => {
         if (insightsFiredRef.current[activeSpaceKey] || !isConfigured || insightsBusy) return;
         if (!activeClient) return;
 
+        const cacheKey = computeInsightsCacheKey(activeSpaceKey);
+        const cached = readInsightsCache(cacheKey);
+        if (cached && cached.status === "COMPLETED") {
+            setSpaceInsightsResult(activeSpaceKey, {
+                id: createLocalId("insights"),
+                role: "assistant",
+                status: cached.status,
+                content: cached.content,
+                sqlQuery: cached.sqlQuery,
+                queryResult: cached.queryResult as ChatMessageViewModel["queryResult"],
+                trace: cached.trace,
+                viewMode: (cached.viewMode as OutputMode) || "narrative"
+            });
+            setInsightsGeneratedAtMap(prev => ({ ...prev, [activeSpaceKey]: cached.generatedAt }));
+            setSpaceStageStatuses(activeSpaceKey, cached.stageStatuses as StageStatus[]);
+            setPendingStageTitles(cached.stageTitles);
+            insightsFiredRef.current[activeSpaceKey] = true;
+            const ageMin = Math.max(0, Math.round((Date.now() - cached.generatedAt) / 60000));
+            logSession("INFO", `AI Insights restored from cache (generated ${ageMin}m ago).`);
+            return;
+        }
+
         insightsFiredRef.current[activeSpaceKey] = true;
         runInsights();
-    }, [activeClient, activeSpaceKey, isConfigured, insightsBusy, runInsights]);
+    }, [activeClient, activeSpaceKey, isConfigured, insightsBusy, runInsights, computeInsightsCacheKey, setSpaceInsightsResult, setSpaceStageStatuses, logSession]);
 
     // Apply / Refresh pulse ── watching the format-pane "Apply / Refresh AI Insights"
     // toggle (and the actual connection settings) so the author can re-run insights
@@ -1175,6 +1234,7 @@ function App(props: AppProps) {
             firstRefreshRun.current = false;
             return;
         }
+        clearInsightsCache(computeInsightsCacheKey(activeSpaceKey));
         insightsFiredRef.current[activeSpaceKey] = false;
         setSpaceInsightsResult(activeSpaceKey, null);
         setSpaceStageStatuses(activeSpaceKey, []);
@@ -1424,6 +1484,7 @@ function App(props: AppProps) {
                                     disabled={insightsBusy}
                                     title="Re-run the narrative with the current filters"
                                     onClick={() => {
+                                        clearInsightsCache(computeInsightsCacheKey(activeSpaceKey));
                                         setInsightsActivePromptId(null);
                                         setInsightsCustomPrompt("");
                                         runInsights();
@@ -1464,6 +1525,7 @@ function App(props: AppProps) {
                             <h3>Insights Unavailable</h3>
                             <p>{insightsResult.content}</p>
                             <button className="gn-pill" onClick={() => {
+                                clearInsightsCache(computeInsightsCacheKey(activeSpaceKey));
                                 insightsFiredRef.current[activeSpaceKey] = false;
                                 setSpaceInsightsResult(activeSpaceKey, null);
                             }}>Retry</button>

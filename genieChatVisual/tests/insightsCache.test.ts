@@ -1,0 +1,143 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+import {
+    buildInsightsCacheKey,
+    readInsightsCache,
+    writeInsightsCache,
+    clearInsightsCache,
+    _internals,
+    type CachedInsightsEntry,
+    type InsightsCacheKeyArgs
+} from '../src/insightsCache';
+
+const baseKeyArgs: InsightsCacheKeyArgs = {
+    spaceKey: 'space1',
+    assistantProfile: 'sales',
+    spaceId: 'space-id-abc',
+    connectionMode: 'proxy',
+    roleMode: 'analyst',
+    selectedFilters: { region: 'West', segment: 'Consumer' },
+    customPromptId: null,
+    customPromptText: '',
+    kbFlags: { kpiSnapshot: true, trends: true }
+};
+
+function makeEntry(overrides: Partial<CachedInsightsEntry> = {}): CachedInsightsEntry {
+    return {
+        content: '## HEADLINE\nSales up 20%.',
+        status: 'COMPLETED',
+        sqlQuery: 'SELECT 1',
+        viewMode: 'narrative',
+        stageTitles: ['HEADLINE', 'TRENDS'],
+        stageStatuses: ['done', 'done'],
+        generatedAt: Date.now(),
+        ...overrides
+    };
+}
+
+beforeEach(() => {
+    // Wipe both tiers so tests don't bleed into each other.
+    try { globalThis.localStorage?.clear(); } catch { /* ignore */ }
+    // Force the module-level memory map to forget keys we know about by
+    // calling clear on every key we'll create in the suite.
+    const variants: InsightsCacheKeyArgs[] = [
+        baseKeyArgs,
+        { ...baseKeyArgs, spaceKey: 'space2' },
+        { ...baseKeyArgs, selectedFilters: { region: 'East', segment: 'Consumer' } },
+        { ...baseKeyArgs, customPromptId: 'risks' },
+        { ...baseKeyArgs, customPromptId: 'opportunities' },
+        { ...baseKeyArgs, kbFlags: { kpiSnapshot: false, trends: true } }
+    ];
+    for (const v of variants) clearInsightsCache(buildInsightsCacheKey(v));
+});
+
+describe('buildInsightsCacheKey', () => {
+    it('produces a stable key for identical inputs', () => {
+        const a = buildInsightsCacheKey(baseKeyArgs);
+        const b = buildInsightsCacheKey({ ...baseKeyArgs });
+        expect(a).toBe(b);
+        expect(a.startsWith(_internals.CACHE_PREFIX)).toBe(true);
+    });
+
+    it('changes when spaceKey changes', () => {
+        const a = buildInsightsCacheKey(baseKeyArgs);
+        const b = buildInsightsCacheKey({ ...baseKeyArgs, spaceKey: 'space2' });
+        expect(a).not.toBe(b);
+    });
+
+    it('changes when filter selection changes', () => {
+        const a = buildInsightsCacheKey(baseKeyArgs);
+        const b = buildInsightsCacheKey({ ...baseKeyArgs, selectedFilters: { region: 'East', segment: 'Consumer' } });
+        expect(a).not.toBe(b);
+    });
+
+    it('is order-independent for filter keys', () => {
+        const a = buildInsightsCacheKey({ ...baseKeyArgs, selectedFilters: { region: 'West', segment: 'Consumer' } });
+        const b = buildInsightsCacheKey({ ...baseKeyArgs, selectedFilters: { segment: 'Consumer', region: 'West' } });
+        expect(a).toBe(b);
+    });
+
+    it('changes when KB flags change', () => {
+        const a = buildInsightsCacheKey(baseKeyArgs);
+        const b = buildInsightsCacheKey({ ...baseKeyArgs, kbFlags: { kpiSnapshot: false, trends: true } });
+        expect(a).not.toBe(b);
+    });
+
+    it('changes when custom prompt id changes', () => {
+        const a = buildInsightsCacheKey({ ...baseKeyArgs, customPromptId: 'risks' });
+        const b = buildInsightsCacheKey({ ...baseKeyArgs, customPromptId: 'opportunities' });
+        expect(a).not.toBe(b);
+    });
+});
+
+describe('writeInsightsCache / readInsightsCache', () => {
+    it('round-trips a fresh entry', () => {
+        const key = buildInsightsCacheKey(baseKeyArgs);
+        const entry = makeEntry();
+        writeInsightsCache(key, entry);
+        const out = readInsightsCache(key);
+        expect(out).not.toBeNull();
+        expect(out!.content).toBe(entry.content);
+        expect(out!.stageTitles).toEqual(entry.stageTitles);
+    });
+
+    it('returns null for unknown keys', () => {
+        expect(readInsightsCache('dwd-ai-insights:v1:nope')).toBeNull();
+    });
+
+    it('returns null when the entry has expired', () => {
+        const key = buildInsightsCacheKey(baseKeyArgs);
+        const oldEntry = makeEntry({ generatedAt: Date.now() - (_internals.CACHE_TTL_MS + 1000) });
+        writeInsightsCache(key, oldEntry);
+        const out = readInsightsCache(key);
+        expect(out).toBeNull();
+    });
+
+    it('treats two distinct keys as independent slots', () => {
+        const k1 = buildInsightsCacheKey(baseKeyArgs);
+        const k2 = buildInsightsCacheKey({ ...baseKeyArgs, spaceKey: 'space2' });
+        writeInsightsCache(k1, makeEntry({ content: 'first' }));
+        writeInsightsCache(k2, makeEntry({ content: 'second' }));
+        expect(readInsightsCache(k1)!.content).toBe('first');
+        expect(readInsightsCache(k2)!.content).toBe('second');
+    });
+});
+
+describe('clearInsightsCache', () => {
+    it('makes a previously-written entry unreadable', () => {
+        const key = buildInsightsCacheKey(baseKeyArgs);
+        writeInsightsCache(key, makeEntry());
+        expect(readInsightsCache(key)).not.toBeNull();
+        clearInsightsCache(key);
+        expect(readInsightsCache(key)).toBeNull();
+    });
+
+    it('only clears the targeted key', () => {
+        const k1 = buildInsightsCacheKey(baseKeyArgs);
+        const k2 = buildInsightsCacheKey({ ...baseKeyArgs, spaceKey: 'space2' });
+        writeInsightsCache(k1, makeEntry({ content: 'one' }));
+        writeInsightsCache(k2, makeEntry({ content: 'two' }));
+        clearInsightsCache(k1);
+        expect(readInsightsCache(k1)).toBeNull();
+        expect(readInsightsCache(k2)).not.toBeNull();
+    });
+});

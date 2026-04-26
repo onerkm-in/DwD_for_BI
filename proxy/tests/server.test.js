@@ -46,7 +46,7 @@ jest.mock('fs', () => {
 jest.mock('@azure/identity', () => { throw new Error('not installed'); }, { virtual: true });
 
 const request = require('supertest');
-const { app, conversationMap } = require('../server');
+const { app, conversationMap, normalizeGenieResponse } = require('../server');
 const fs = require('fs');
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
@@ -305,6 +305,95 @@ describe('GET /assistant/conversations/:id/messages/:msgId — profile resolutio
             .query({ assistantProfile: 'default', spaceId: 'space-default-123' });
         // Should reach Databricks layer, not profile error
         expect(res.status).not.toBe(400);
+    });
+});
+
+// ── normalizeGenieResponse — BUG-003 system prompt leak fix ──────────────────
+describe('normalizeGenieResponse', () => {
+    it('replaces user-prompt content with attachment text content (object form)', () => {
+        const data = {
+            status: 'COMPLETED',
+            content: 'You are Azure Databricks Genie operating inside a Power BI custom visual...',
+            attachments: [
+                { text: { content: '## HEADLINE\nTotal Sales of $2.30M are on-track.' } }
+            ]
+        };
+        normalizeGenieResponse(data);
+        expect(data.content).toBe('## HEADLINE\nTotal Sales of $2.30M are on-track.');
+    });
+
+    it('replaces user-prompt content with attachment text content (string form)', () => {
+        const data = {
+            status: 'COMPLETED',
+            content: 'leaked system prompt',
+            attachments: [{ text: 'Genie answer text' }]
+        };
+        normalizeGenieResponse(data);
+        expect(data.content).toBe('Genie answer text');
+    });
+
+    it('joins multiple text attachments with blank lines', () => {
+        const data = {
+            status: 'COMPLETED',
+            content: 'leaked',
+            attachments: [
+                { text: { content: 'First section' } },
+                { text: { content: 'Second section' } }
+            ]
+        };
+        normalizeGenieResponse(data);
+        expect(data.content).toBe('First section\n\nSecond section');
+    });
+
+    it('clears content to empty string when no text attachments present', () => {
+        const data = {
+            status: 'RUNNING',
+            content: 'leaked system prompt',
+            attachments: []
+        };
+        normalizeGenieResponse(data);
+        expect(data.content).toBe('');
+    });
+
+    it('clears content when attachments contain only query (SQL) entries', () => {
+        const data = {
+            status: 'COMPLETED',
+            content: 'leaked',
+            attachments: [{ query: { query: 'SELECT 1' } }]
+        };
+        normalizeGenieResponse(data);
+        expect(data.content).toBe('');
+    });
+
+    it('preserves attachments unchanged for downstream rendering', () => {
+        const sqlAtt = { query: { query: 'SELECT 1', result: { columns: [], data_table: [] } } };
+        const textAtt = { text: { content: 'answer' } };
+        const data = { status: 'COMPLETED', content: 'leaked', attachments: [textAtt, sqlAtt] };
+        normalizeGenieResponse(data);
+        expect(data.attachments[0]).toBe(textAtt);
+        expect(data.attachments[1]).toBe(sqlAtt);
+        expect(data.attachments[1].query.query).toBe('SELECT 1');
+    });
+
+    it('handles missing attachments array', () => {
+        const data = { status: 'PENDING', content: 'leaked' };
+        normalizeGenieResponse(data);
+        expect(data.content).toBe('');
+    });
+
+    it('returns null/undefined inputs unchanged', () => {
+        expect(normalizeGenieResponse(null)).toBe(null);
+        expect(normalizeGenieResponse(undefined)).toBe(undefined);
+    });
+
+    it('ignores empty/whitespace-only text content', () => {
+        const data = {
+            status: 'COMPLETED',
+            content: 'leaked',
+            attachments: [{ text: { content: '   ' } }, { text: '' }]
+        };
+        normalizeGenieResponse(data);
+        expect(data.content).toBe('');
     });
 });
 

@@ -1,5 +1,32 @@
 # DwD AI Assistant for PBI — Claude Code Guide
 
+## AI Onboarding (read first — applies to every LLM)
+
+**Entry point:** at the very start of every session, run:
+
+```bash
+python scripts/llm_onboard.py --terse
+```
+
+This prints, in one sweep:
+- Crash recovery context if the prior session didn't wrap up (git status, files changed since prior HEAD, latest HANDOVER block, IN PROGRESS tracker items).
+- The 10 canonical docs (CLAUDE.md, **AGENDA.md**, HANDOVER.md, README.md, all `docs/*.md`).
+- The full auto-memory directory (Claude Code per-project memory — what was learned across sessions).
+- The last 40 lines of each proxy log (`proxy.out.log`, `proxy.err.log`, `feedback.log`).
+- The last 20 git commits.
+
+Mode flags: `--terse` (40-line caps per file), `--no-memory`, `--no-logs`, `--no-git`, `--paths-only`, `--goal "..."`.
+
+**Exit point:** before ending any meaningful work, run:
+
+```bash
+python scripts/llm_wrapup.py --note "one-line summary of what shipped"
+```
+
+The wrap-up script verifies HANDOVER.md was touched this session (and FEEDBACK_TRACKER.md if code changed), then marks `.dwd-session.state.json` complete. If checks fail, the script refuses to mark the session complete — the next session will then see it as crashed and pick up the in-flight context. Use `--force` only when you're knowingly skipping a doc update.
+
+State file `.dwd-session.state.json` is gitignored. Full doc list and crash-detection details are in [scripts/llm_onboard.py](scripts/llm_onboard.py).
+
 ## Project in one line
 
 Power BI custom visual that embeds Databricks Genie (natural language → SQL) as a two-tab UI (AI Insights + Chat) inside Power BI reports.
@@ -20,31 +47,27 @@ Power BI custom visual that embeds Databricks Genie (natural language → SQL) a
 ## Canonical run sequence (must pass before every commit)
 
 ```powershell
-# Set Node 20 first — Node 24 crashes pbiviz packaging (see tripwires)
-$env:PATH = "C:\Users\rajes\AppData\Local\node20;$env:PATH"
+# Use the automated build script (sets Node 20, runs lint/tsc, packages pbiviz)
+.\build.ps1
 
-cd D:\Working_Folder\Projects\DwD_AI_Assistant_for_PBI\genieChatVisual
-npm run lint
-npx tsc --noEmit
-npm test
-npm run package      # emits dist/*.pbiviz
-
+# Test the Proxy
 cd D:\Working_Folder\Projects\DwD_AI_Assistant_for_PBI\proxy
 npm test
 
+# Run Smoke Tests
 cd D:\Working_Folder\Projects\DwD_AI_Assistant_for_PBI
 pwsh -NoProfile -File .\scripts\smoke-full.ps1
 pwsh -NoProfile -File .\scripts\smoke-rls-ols.ps1
 ```
 
-After `npm run package`, deploy to both PBIP sandboxes by extracting the `.pbiviz` zip and copying `package.json` + `resources/*.pbiviz.json` into:
+After `.\build.ps1` completes, deploy to both PBIP sandboxes by extracting the `.pbiviz` zip and copying `package.json` + `resources/*.pbiviz.json` into:
 - `SampleSuperStoreAnalysis.Report/CustomVisuals/genieChatVisual87799D3556EA4890BCBE3FF9F9A095F5/`
 - `SampleSuperStoreHSE.Report/CustomVisuals/genieChatVisual87799D3556EA4890BCBE3FF9F9A095F5/`
 
 ## Tripwires
 
-**Node 20 required for packaging**
-`powerbi-visuals-tools` 7.x crashes on Node 24 at `WebPackWrap.configureAPIVersion`. Node 20.19.1 portable is at `C:\Users\rajes\AppData\Local\node20`. Always prepend it to PATH before `npm run package`.
+**Node 18–22 supported; Node 24+ crashes pbiviz**
+`powerbi-visuals-tools` 7.x declares `engines.node: ">=18.0.0"` and crashes on Node 24+ at `WebPackWrap.configureAPIVersion`. Node 18, 20, and 22 all work; Node 22 is **not** broken (earlier claims were over-generalisations). Project pin: Node 20.19.1 portable at `C:\Users\rajes\AppData\Local\node20`. `genieChatVisual/package.json` declares `"engines": { "node": ">=18 <23" }` and `build.ps1` refuses Node 23+ outright.
 
 **Use `127.0.0.1`, not `localhost`, for proxy URLs**
 On Windows, `localhost` resolves to `::1` (IPv6) first. If the proxy binds IPv4-only every request pays a ~2s fallback penalty. Proxy now dual-binds (`127.0.0.1` + `::1`). All PBIP `visual.json` files and scripts use `127.0.0.1:8787`.

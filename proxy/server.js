@@ -641,6 +641,28 @@ async function enrichQueryResults(profile, spaceId, conversationId, messageId, d
     return data;
 }
 
+// BUG-003: Databricks Genie poll returns the *user's question* in `data.content`
+// and the AI answer inside `attachments[].text.content`. The visual reads
+// `message.content` as the answer, so without this rewrite the system prompt
+// leaks into the HEADLINE card. This helper replaces `data.content` with the
+// joined text-attachment content (or '' when no answer text is present) and
+// leaves attachments intact for downstream SQL/table rendering.
+function normalizeGenieResponse(data) {
+    if (!data || typeof data !== 'object') return data;
+    const attachments = Array.isArray(data.attachments) ? data.attachments : [];
+    const parts = [];
+    for (const att of attachments) {
+        const text = att?.text;
+        if (typeof text === 'string' && text.trim()) {
+            parts.push(text.trim());
+        } else if (text && typeof text === 'object' && text.content && String(text.content).trim()) {
+            parts.push(String(text.content).trim());
+        }
+    }
+    data.content = parts.length ? parts.join('\n\n') : '';
+    return data;
+}
+
 // ── Poll message status ───────────────────────────────────────────────────────
 // The visual sends ?assistantProfile and ?spaceId as query params (see genie.ts)
 // so this works even after a proxy restart clears the in-memory map.
@@ -664,6 +686,7 @@ app.get('/assistant/conversations/:conversationId/messages/:messageId', async (r
             `/api/2.0/genie/spaces/${targetSpaceId}/conversations/${conversationId}/messages/${messageId}`
         );
         await enrichQueryResults(actualProfile, targetSpaceId, conversationId, messageId, data);
+        normalizeGenieResponse(data);
         auditLog(req, { profileName: resolved.name, spaceId: targetSpaceId, action: 'poll', status: (data.status || '').toUpperCase() });
         res.json(data);
     } catch (err) {
@@ -1724,4 +1747,4 @@ if (require.main === module) {
     }
 }
 
-module.exports = { app, conversationMap };
+module.exports = { app, conversationMap, normalizeGenieResponse };
