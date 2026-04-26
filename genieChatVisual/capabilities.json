@@ -198,13 +198,13 @@
                 "space4Host":             { "displayName": "Space 4: Workspace URL",     "type": { "text": true } },
                 "space4Token":            { "displayName": "Space 4: Access Token",      "type": { "text": true } },
                 "headerTitle": {
-                    "displayName": "Header Title (Optional)",
-                    "description": "Text shown in the visual's internal header. Leave blank to display the default 'AI Assistant' label. Useful for branding the visual per report.",
+                    "displayName": "Internal Header Title (Optional)",
+                    "description": "Optional override for the visual's internal header. Leave blank to let Power BI's standard Visual Title above the visual stand alone. Set this when the standard title is hidden and you still want a label inside the visual frame.",
                     "type": { "text": true }
                 },
                 "headerSubtitle": {
-                    "displayName": "Header Subtitle (Optional)",
-                    "description": "Optional secondary line shown below the Header Title. Leave blank to hide.",
+                    "displayName": "Internal Header Subtitle (Optional)",
+                    "description": "Optional secondary line shown below the Internal Header Title. Leave blank to hide.",
                     "type": { "text": true }
                 },
                 "uiScale": {

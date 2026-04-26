@@ -453,16 +453,16 @@ class HeaderGroup extends FormattingSettingsGroup {
 
     headerTitle = new formattingSettings.TextInput({
         name: "headerTitle",
-        displayName: "Header Title  (optional)",
-        description: "Text shown at the left of the visual's internal header. Leave blank to display the default 'AI Assistant' label. Useful for branding per report (e.g. 'Sales Copilot', 'HSE Insights').",
-        placeholder: "AI Assistant",
+        displayName: "Internal Header Title  (optional)",
+        description: "Optional override for the visual's internal header. Leave blank when Power BI's standard Visual Title above the visual is enabled — duplicating it inside the frame is noisy. Set this when you have hidden the standard title and still want a label in the internal header (e.g. 'Sales Copilot', 'HSE Insights'). Power BI's standard Title is host-rendered and cannot be read from a custom visual.",
+        placeholder: "(blank — host title is used)",
         value: ""
     });
 
     headerSubtitle = new formattingSettings.TextInput({
         name: "headerSubtitle",
-        displayName: "Header Subtitle  (optional)",
-        description: "Optional secondary line shown beneath the Header Title. Use for a tagline, scope reminder, or environment label (e.g. 'Q3 review', 'Production'). Leave blank to hide.",
+        displayName: "Internal Header Subtitle  (optional)",
+        description: "Optional secondary line shown beneath the Internal Header Title. Use for a tagline, scope reminder, or environment label (e.g. 'Q3 review', 'Production'). Leave blank to hide. Like the title above, this is an internal override — the standard Power BI Subtitle is host-rendered.",
         placeholder: "(hidden when blank)",
         value: ""
     });
