@@ -302,6 +302,63 @@ describe('testQuestion', () => {
     });
 });
 
+describe('checkProxyHealth (BUG-002 + IDEA-015)', () => {
+    let mock: ReturnType<typeof makeMockXHR>;
+
+    beforeEach(() => { mock = makeMockXHR(); vi.stubGlobal('XMLHttpRequest', mock.MockXHR); });
+    afterEach(() => { vi.unstubAllGlobals(); });
+
+    it('returns ok=true with profiles + configSource on a healthy proxy', async () => {
+        const client = makeProxyClient();
+        const promise = client.checkProxyHealth();
+        const instance = mock.getInstance()!;
+        expect(instance.method).toBe('GET');
+        expect(instance.url).toMatch(/\/health$/);
+        mock.trigger(200, { ok: true, profiles: ['default', 'sales'], configSource: 'config.json', port: 8787, databricksApp: false });
+        const info = await promise;
+        expect(info.ok).toBe(true);
+        expect(info.mode).toBe('proxy');
+        expect(info.profiles).toEqual(['default', 'sales']);
+        expect(info.configSource).toBe('config.json');
+        expect(info.port).toBe(8787);
+    });
+
+    it('returns ok=false with a friendly error when the proxy is unreachable (status 0)', async () => {
+        const client = makeProxyClient();
+        const promise = client.checkProxyHealth();
+        mock.trigger(0, '');
+        const info = await promise;
+        expect(info.ok).toBe(false);
+        expect(info.mode).toBe('proxy');
+        expect(info.error).toMatch(/Proxy is not reachable|Ensure the UniBridge AI Proxy is running/i);
+    });
+
+    it('returns ok=false with the HTTP status when /health returns 5xx', async () => {
+        const client = makeProxyClient();
+        const promise = client.checkProxyHealth();
+        mock.trigger(503, 'Service Unavailable');
+        const info = await promise;
+        expect(info.ok).toBe(false);
+        expect(info.error).toMatch(/503/);
+    });
+
+    it('short-circuits to ok=true mode=direct in Direct mode (no XHR fired)', async () => {
+        const client = makeDirectClient();
+        const info = await client.checkProxyHealth();
+        expect(info.ok).toBe(true);
+        expect(info.mode).toBe('direct');
+        expect(mock.getInstance()).toBeNull();
+    });
+
+    it('returns ok=false when the proxy URL is not configured', async () => {
+        const client = makeProxyClient({ apiBaseUrl: '' });
+        const info = await client.checkProxyHealth();
+        expect(info.ok).toBe(false);
+        expect(info.error).toMatch(/proxy URL/i);
+        expect(mock.getInstance()).toBeNull();
+    });
+});
+
 // ── startConversation — proxy mode ────────────────────────────────────────────
 
 describe('startConversation — proxy mode', () => {

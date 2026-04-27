@@ -585,6 +585,64 @@ export class GenieClient {
         return this.request<AssistantProfileMetadata[]>("GET", "/profiles");
     }
 
+    /**
+     * Proactive proxy health probe (IDEA-015). Fires GET /health and
+     * returns a structured snapshot used by the SetupEditFlow's Proxy
+     * Status card and the on-load badge. Direct mode short-circuits to
+     * `{ ok: true, mode: "direct" }` because there is no proxy in the
+     * loop. Network failures resolve with `{ ok: false, error }` rather
+     * than throwing — callers want to render a clear offline state, not
+     * crash on a missing proxy.
+     */
+    public async checkProxyHealth(): Promise<ProxyHealthInfo> {
+        if (this.isDirectMode()) {
+            return { ok: true, mode: "direct" };
+        }
+        const base = (this.config.apiBaseUrl || "").replace(/\/$/, "");
+        if (!base) {
+            return { ok: false, mode: "proxy", error: "Proxy URL is not configured." };
+        }
+        try {
+            // Use a fresh XHR (not this.request) so the probe is cheap and
+            // doesn't pull in supervisor/assistant base-URL prefixing.
+            const data = await new Promise<any>((resolve, reject) => {
+                const xhr = new XMLHttpRequest();
+                xhr.open("GET", `${base}/health`, true);
+                xhr.timeout = 5000;
+                xhr.onreadystatechange = () => {
+                    if (xhr.readyState !== 4) return;
+                    if (xhr.status >= 200 && xhr.status < 300) {
+                        try { resolve(JSON.parse(xhr.responseText)); }
+                        catch { reject(new Error("Health response was not valid JSON.")); }
+                    } else if (xhr.status === 0) {
+                        reject(new Error("Proxy is not reachable. Ensure the UniBridge AI Proxy is running."));
+                    } else {
+                        reject(new Error(`Proxy /health returned status ${xhr.status}.`));
+                    }
+                };
+                xhr.ontimeout = () => reject(new Error("Proxy /health timed out after 5s."));
+                xhr.onerror = () => reject(new Error("Network error reaching the proxy."));
+                xhr.send();
+            });
+            return {
+                ok: true,
+                mode: "proxy",
+                profiles: Array.isArray(data?.profiles) ? data.profiles : undefined,
+                configSource: data?.configSource,
+                port: data?.port,
+                databricksApp: !!data?.databricksApp,
+                appName: data?.appName ?? undefined,
+                raw: data
+            };
+        } catch (err: any) {
+            return {
+                ok: false,
+                mode: "proxy",
+                error: err?.message ?? String(err)
+            };
+        }
+    }
+
     // Fires after the answer renders — never blocks the answer.
     // Calls POST /confidence and reads the NDJSON stream: Phase 1 (structural
     // score, sync) followed by Phase 2 (business reason, async LLM follow-up).
@@ -730,6 +788,21 @@ export class GenieClient {
             xhr.send(JSON.stringify({ content, contextText }));
         });
     }
+}
+
+export interface ProxyHealthInfo {
+    ok: boolean;
+    /** "direct" short-circuits with ok:true since there's no proxy.    */
+    mode: "proxy" | "direct";
+    /** Friendly error message when ok is false. */
+    error?: string;
+    profiles?: string[];
+    configSource?: string;
+    port?: number;
+    databricksApp?: boolean;
+    appName?: string;
+    /** Raw /health body for advanced surfaces; do NOT show to end users. */
+    raw?: any;
 }
 
 export interface SupervisorHelperMeta {

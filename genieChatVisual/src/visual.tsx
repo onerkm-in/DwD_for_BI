@@ -20,6 +20,7 @@ import {
     GenieHistoryEntry,
     GenieMessage,
     OutputMode,
+    ProxyHealthInfo,
     UserMode
 } from "./genie";
 import {
@@ -462,6 +463,12 @@ function App(props: AppProps) {
         const id = window.setInterval(() => setNowTick(Date.now()), 1000);
         return () => window.clearInterval(id);
     }, [fastTickActive]);
+
+    // Proactive proxy health probe state — declared here; the probe
+    // function + auto-fire effect are wired AFTER logSession is defined
+    // (search "probeProxyHealth =").
+    const [proxyHealth, setProxyHealth] = useState<ProxyHealthInfo | null>(null);
+    const [proxyHealthProbing, setProxyHealthProbing] = useState(false);
     const [insightsElapsedMap, setInsightsElapsedMap] = useState<Record<string, number>>({});
     const insightsElapsed = insightsElapsedMap[activeSpaceKey] ?? 0;
     const insightsStartTimeRef = useRef<Record<string, number>>({});
@@ -527,6 +534,38 @@ function App(props: AppProps) {
         // execCommand fallback that the PBI Desktop sandbox actually accepts.
         copyText(text);
     }, []);
+
+    // Proactive proxy health probe (BUG-002 + IDEA-015). Fires once on
+    // mount and again whenever proxy URL or auth fields change. Surfaces
+    // "Proxy offline" before the first request, instead of waiting for
+    // a chat / insights call to fail. The probe is a cheap GET /health
+    // with a 5s timeout; failures resolve gracefully (no thrown error).
+    const probeProxyHealth = useCallback(async () => {
+        if (props.settings.connectionMode === "direct") {
+            setProxyHealth({ ok: true, mode: "direct" });
+            return;
+        }
+        if (!props.settings.apiBaseUrl.trim()) {
+            setProxyHealth({ ok: false, mode: "proxy", error: "Proxy URL is not configured." });
+            return;
+        }
+        setProxyHealthProbing(true);
+        try {
+            const client = new GenieClient(props.settings);
+            const info = await client.checkProxyHealth();
+            setProxyHealth(info);
+            if (info.ok) {
+                logSession("INFO", `Proxy /health: OK (${info.profiles?.length ?? 0} profiles, source: ${info.configSource ?? "unknown"}).`);
+            } else {
+                logSession("WARN", `Proxy /health: ${info.error || "unreachable"}`);
+            }
+        } finally {
+            setProxyHealthProbing(false);
+        }
+    }, [props.settings.connectionMode, props.settings.apiBaseUrl, props.settings.token, props.settings.proxyKey, logSession, props.settings]);
+    useEffect(() => {
+        void probeProxyHealth();
+    }, [probeProxyHealth]);
     const currentScope = describeScope(selectedFilters, guidedFilters);
     const promptContextPreview = useMemo(
         () => buildFullContext(
@@ -2272,6 +2311,9 @@ function App(props: AppProps) {
                                     setIsEditing={setSetupIsEditing}
                                     draft={setupDraft}
                                     setDraft={setSetupDraft}
+                                    proxyHealth={proxyHealth}
+                                    proxyHealthProbing={proxyHealthProbing}
+                                    onProbeProxyHealth={probeProxyHealth}
                                 />
                             )}
                             {(!devPanel || (devPanel === "setup" && !props.settings.showSetupAccess)) && (
@@ -2306,6 +2348,10 @@ function SetupPanel(props: {
     setIsEditing: (v: boolean) => void;
     draft: SetupDraft;
     setDraft: React.Dispatch<React.SetStateAction<SetupDraft>>;
+    /** Latest proxy /health snapshot — drives the auto Proxy Status card. */
+    proxyHealth: ProxyHealthInfo | null;
+    proxyHealthProbing: boolean;
+    onProbeProxyHealth: () => void;
 }) {
     const { isEditing, setIsEditing, draft, setDraft } = props;
 
@@ -2396,6 +2442,9 @@ function SetupPanel(props: {
                 runTestQuestion={runTestQuestion}
                 healthCheck={healthCheck}
                 testQuestion={testQuestion}
+                proxyHealth={props.proxyHealth}
+                proxyHealthProbing={props.proxyHealthProbing}
+                onProbeProxyHealth={props.onProbeProxyHealth}
             />
         );
     }
@@ -2422,6 +2471,17 @@ function SetupPanel(props: {
                 <div><span>Space ID</span><strong>{masked(props.settings.spaceId, 6, 6)}</strong></div>
                 <div><span>Warehouse</span><strong>{masked(props.settings.warehouseId, 5, 5)}</strong></div>
             </div>
+
+            {/* Proxy status banner — auto-runs on visual load (BUG-002 +
+                IDEA-015). Tells the user immediately whether the proxy
+                is reachable, with config source + profile count, before
+                any chat/insights call has fired. */}
+            <ProxyStatusBanner
+                health={props.proxyHealth}
+                probing={props.proxyHealthProbing}
+                onRetry={props.onProbeProxyHealth}
+                connectionMode={props.settings.connectionMode}
+            />
 
             <div className="gn-setup-note">
                 <strong>Connection Health</strong><br/>
@@ -2472,6 +2532,98 @@ function SetupPanel(props: {
 
 type CheckResult = { kind: "idle" | "running" | "ok" | "error"; label: string };
 
+// ────────────────────────────────────────────────────────────────────────────
+// ProxyStatusBanner — auto-running proxy /health probe surface.
+//
+// Renders a single coloured row at the top of the Setup screen telling the
+// user immediately whether the proxy is reachable, with config source and
+// profile count visible before they touch any field. In Direct mode the
+// banner short-circuits to a dev-only notice. The "Retry" button kicks
+// off another probe; the parent owns the actual probe function so the
+// state stays single-source-of-truth (App's proxyHealth).
+// ────────────────────────────────────────────────────────────────────────────
+function ProxyStatusBanner(props: {
+    health: ProxyHealthInfo | null;
+    probing: boolean;
+    onRetry: () => void;
+    connectionMode: GenieVisualSettings["connectionMode"];
+}) {
+    if (props.connectionMode === "direct") {
+        return (
+            <div className="gn-proxy-banner gn-proxy-banner--neutral" role="status">
+                <span className="gn-proxy-banner-dot gn-proxy-banner-dot--neutral" aria-hidden="true" />
+                <div className="gn-proxy-banner-text">
+                    <strong>Direct mode (dev/demo)</strong>
+                    <span>No proxy in the loop — the visual calls Databricks Genie directly with the configured PAT.</span>
+                </div>
+            </div>
+        );
+    }
+
+    if (props.probing && !props.health) {
+        return (
+            <div className="gn-proxy-banner gn-proxy-banner--probing" role="status" aria-live="polite">
+                <span className="gn-proxy-banner-dot gn-proxy-banner-dot--probing" aria-hidden="true" />
+                <div className="gn-proxy-banner-text">
+                    <strong>Checking proxy…</strong>
+                    <span>Probing the UniBridge AI Proxy at the configured URL.</span>
+                </div>
+            </div>
+        );
+    }
+
+    if (!props.health) {
+        // No probe has run yet (mount race) — render nothing rather than
+        // a misleading offline state.
+        return null;
+    }
+
+    if (!props.health.ok) {
+        return (
+            <div className="gn-proxy-banner gn-proxy-banner--error" role="alert">
+                <span className="gn-proxy-banner-dot gn-proxy-banner-dot--error" aria-hidden="true" />
+                <div className="gn-proxy-banner-text">
+                    <strong>Proxy offline</strong>
+                    <span>{props.health.error || "The UniBridge AI Proxy is not reachable at the configured URL."}</span>
+                </div>
+                <button
+                    type="button"
+                    className="gn-btn gn-btn--compact"
+                    onClick={props.onRetry}
+                    disabled={props.probing}
+                >
+                    {props.probing ? "Retrying…" : "Retry"}
+                </button>
+            </div>
+        );
+    }
+
+    const profileCount = props.health.profiles?.length ?? 0;
+    const configSource = props.health.configSource || "unknown";
+    return (
+        <div className="gn-proxy-banner gn-proxy-banner--ok" role="status">
+            <span className="gn-proxy-banner-dot gn-proxy-banner-dot--ok" aria-hidden="true" />
+            <div className="gn-proxy-banner-text">
+                <strong>Proxy connected</strong>
+                <span>
+                    {profileCount} profile{profileCount === 1 ? "" : "s"} available · config source: <code>{configSource}</code>
+                    {props.health.databricksApp ? " · Databricks Apps" : ""}
+                    {props.health.port ? ` · port ${props.health.port}` : ""}
+                </span>
+            </div>
+            <button
+                type="button"
+                className="gn-btn gn-btn--compact"
+                onClick={props.onRetry}
+                disabled={props.probing}
+                title="Re-run the proxy /health probe"
+            >
+                {props.probing ? "…" : "Refresh"}
+            </button>
+        </div>
+    );
+}
+
 function SetupEditFlow(props: {
     draft: SetupDraft;
     setDraft: React.Dispatch<React.SetStateAction<SetupDraft>>;
@@ -2486,6 +2638,9 @@ function SetupEditFlow(props: {
     runTestQuestion: () => void;
     healthCheck: CheckResult;
     testQuestion: CheckResult;
+    proxyHealth: ProxyHealthInfo | null;
+    proxyHealthProbing: boolean;
+    onProbeProxyHealth: () => void;
 }) {
     const { draft, setDraft, profiles, isFetchingProfiles, fetchError, revealToken, setRevealToken } = props;
     const view = decodeConnection(draft.connectionMode);
@@ -2521,6 +2676,17 @@ function SetupEditFlow(props: {
                     <p>Walk through each step below. The form reveals only the fields the chosen pair needs. Apply Changes writes to this visual instance — Save the report to persist for other viewers.</p>
                 </div>
             </div>
+
+            {/* Proxy status banner — auto-runs whenever the proxy URL or
+                auth fields change. Confirms reachability + config source +
+                profile count BEFORE the user fills in any field they
+                might otherwise blame for failure (BUG-002 + IDEA-015). */}
+            <ProxyStatusBanner
+                health={props.proxyHealth}
+                probing={props.proxyHealthProbing}
+                onRetry={props.onProbeProxyHealth}
+                connectionMode={props.draft.connectionMode}
+            />
 
             {/* Step 1 — Transport */}
             <section className="gn-setup-step">

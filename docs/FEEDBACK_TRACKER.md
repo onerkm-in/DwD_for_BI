@@ -57,10 +57,16 @@ The button's `disabled` condition checked `insightsResult.status !== "COMPLETED"
 ### BUG-002 — AI Insights Failed: Request failed with status 0
 | Field | Detail |
 |---|---|
-| **Component** | AI Insights → Proxy connection |
+| **Component** | AI Insights → Proxy connection · `genieChatVisual/src/genie.ts` (XHR error message) · `genieChatVisual/src/visual.tsx` (auto health probe + ProxyStatusBanner) |
 | **Reported** | 2026-04-25 |
+| **Resolved** | 2026-04-27 (Session 39) |
 | **Severity** | High |
-| **Status** | 🔵 Pending Investigation |
+| **Status** | ✅ FIXED 2026-04-27 — error message rewritten + auto-probe on visual load + visible ProxyStatusBanner |
+
+**Resolution (2026-04-27, Sessions 32 + 39)**
+1. `genie.ts` now surfaces "Proxy Offline. Ensure the UniBridge AI Proxy is running and accessible at the configured URL." on `xhr.status === 0` instead of the raw "Request failed with status 0" (Session 32).
+2. New `GenieClient.checkProxyHealth()` probes `GET /health` with a 5 s timeout. The visual's App component fires it on mount and on every change to `connectionMode`, `apiBaseUrl`, `token`, or `proxyKey`.
+3. `ProxyStatusBanner` renders a coloured one-row banner at the top of the Setup screen (both summary and edit views): green "Proxy connected · N profiles · config source: …" when reachable, red "Proxy offline" with a Retry button when not, amber "Checking proxy…" while the probe is in flight, neutral notice in Direct mode. Authors see the offline state immediately, before they ask their first question. 5 new vitest cases under `checkProxyHealth (BUG-002 + IDEA-015)`.
 
 **Description**  
 The Developer Tools Session Log shows:
@@ -818,10 +824,21 @@ Going from 4 to 10 spaces is mostly mechanical, but the format-pane UX choice (A
 ### IDEA-015 — Guided Proxy Setup in UniBridge Setup
 | Field | Detail |
 |---|---|
-| **Component** | `genieChatVisual/src/visual.tsx` SetupPanel + `proxy/server.js` health/profile endpoints |
+| **Component** | `genieChatVisual/src/visual.tsx` SetupPanel + ProxyStatusBanner + `genieChatVisual/src/genie.ts` checkProxyHealth + `proxy/server.js` /health and /assistant/profiles |
 | **Reported** | 2026-04-27 |
 | **Type** | UX / low-code setup |
-| **Status** | 🔵 Pending — design captured |
+| **Status** | 🟡 Partially resolved 2026-04-27 (Session 39) — auto-running Proxy Status banner shipped; advanced "validate profile" + per-profile test-question affordances are next. |
+
+**Shipped 2026-04-27 (Session 39)**
+- Auto-fire `/health` probe on mount and on every connection-field change.
+- Coloured ProxyStatusBanner at the top of Setup (summary + edit views): connected (with profile count + config source + port), offline (with Retry), probing, or Direct-mode neutral.
+- Profile dropdown in Edit Step 3 already auto-fetches from `/assistant/profiles` (Session 31) and now shows `displayName` (Session 35).
+- "Run Connectivity Check" + "Test Question" buttons preserved for explicit on-demand validation.
+
+**Still open (next slice)**
+- Per-profile validate / test-question — pick a profile and run a smoke against just that profile without changing the live config.
+- Surface the proxy's auth mode (anonymous vs sharedKey) in the banner once `/health` exposes it.
+- Inline CTA when offline: a one-click "Open proxy launch instructions" link or a copyable command to start the local proxy.
 
 **Description**
 Proxy configuration is central to UniBridge AI, but the current Setup panel presents it as a few fields mixed into connection mode. Report authors need a guided, low-code flow that clearly separates connecting to the proxy from selecting a backend profile.

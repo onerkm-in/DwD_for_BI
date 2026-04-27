@@ -15,7 +15,7 @@
 
 ## 🟡 Next — Databricks-first closeout (in order)
 
-1. **IDEA-015** — Low-code / no-code Proxy Setup. Guided Proxy step in Setup: connect proxy, show health/config source/auth, refresh profiles, select profile, validate, test question.
+1. **IDEA-015 follow-ups** — per-profile validate + test-question (without mutating the live config), surface proxy auth mode in the status banner, inline "how to start the proxy" CTA when offline.
 2. **IDEA-016** — Dynamic profile registry. Keep UniBridge AI Proxy lean: load profiles from pluggable config sources (`config.json`, env, Databricks SQL table / secret manager later) so new projects/backends onboard without code changes.
 3. **IDEA-011** — Multi-space count picker. Primary Genie space stays fixed; when Multi-space is enabled, authors choose 1-9 additional spaces (max 10 total) with a dropdown/stepper, then Setup reveals only the needed slots.
 4. **BUG-004 + BUG-008 + BUG-007** — Header cleanup reconciliation. Final audit of visual alignment and redundant titles after recent UI shifts.
@@ -48,6 +48,7 @@
 
 | Session | Date | What |
 |---|---|---|
+| 39 | 2026-04-27 | **BUG-002 ✅ FIXED + IDEA-015 partial** — `GenieClient.checkProxyHealth` + auto-running ProxyStatusBanner at the top of Setup (green/red/amber/neutral). Authors see "Proxy offline" the moment it happens. vitest 464/464. |
 | 38 | 2026-04-27 | **IDEA-018 shipped** — per-mode demo pages in `DwD_PBI_Demo` (Proxy · Single, Proxy · Multi-Space, Proxy · Supervisor, Direct, Gateway-WIP, Overview). Direct + Gateway commit blank credentials by design. |
 | 37 | 2026-04-27 | **BUG-013 + IDEA-020 ✅ CLOSED** — proxy restarted; live NDJSON smoke against real Databricks fan-out (4 helpers) PASSED with no "Genie space" wording in the synthesised answer. End-to-end invariants verified. |
 | 36 | 2026-04-27 | **IDEA-020 Phase 5 shipped** — proxy `/supervisor/conversations/start-stream` NDJSON endpoint + `GenieClient.startSupervisorStream` + per-helper chips wired into the chat ProgressIndicator. Graceful fallback to non-streaming flow on older proxies. proxy jest 68/68. |
@@ -81,9 +82,9 @@ See [auto-memory `roadmap_architecture.md`](C:\Users\rajes\.claude\projects\d--W
 
 ## 📋 Test counts (last green)
 
-- vitest: **459/459** (366 + 37 connection-matrix + 56 progress-vocab/icon-inference)
-- proxy jest: **68/68** (62 + 3 profile-discovery + 3 supervisor-stream validation)
+- vitest: **464/464** (459 + 5 checkProxyHealth)
+- proxy jest: **68/68**
 - tsc / eslint: clean
-- `.\build.ps1`: PASS — `.pbiviz` 209.5 KB
+- `.\build.ps1`: PASS — `.pbiviz` 210.7 KB
 
-_Last updated: Session 38 IDEA-018 per-mode demo pages (2026-04-27)_
+_Last updated: Session 39 BUG-002 fix + IDEA-015 partial (proxy status banner) — 2026-04-27_

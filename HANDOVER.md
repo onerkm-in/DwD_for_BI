@@ -15,6 +15,33 @@
 
 ---
 
+### Session 39 — 2026-04-27 — IDEA-015 + BUG-002: proactive proxy health probe + status banner
+
+**Status**: Shipped end-to-end. The visual now probes `/health` on mount and surfaces a coloured Proxy Status banner at the top of the Setup screen, in both summary and edit views. BUG-002 ("Status 0 -> clearer Proxy offline") closed; IDEA-015 partially closed (auto-running health card with config source, profile count, port).
+
+- `[NEW]` `genieChatVisual/src/genie.ts` — `GenieClient.checkProxyHealth(): Promise<ProxyHealthInfo>`. Fires `GET /health` with a 5 s timeout. Resolves with a structured snapshot (`{ ok, mode, profiles, configSource, port, databricksApp, appName }`) on success or `{ ok: false, mode, error }` on any failure (timeout, status 0, 5xx, missing URL). Direct mode short-circuits to `{ ok: true, mode: "direct" }` since there is no proxy. New exported type `ProxyHealthInfo`.
+- `[NEW]` `genieChatVisual/src/visual.tsx` — `ProxyStatusBanner` component. Four states: probing (amber dot + "Checking proxy…"), ok (green dot + "Proxy connected · N profiles · config source: …"), error (red dot + the friendly error + Retry button), neutral (Direct-mode notice). Pure presentation; the parent owns the probe state.
+- `[NEW]` `genieChatVisual/src/visual.tsx` — App-level proxy health state + auto-probe. `proxyHealth` and `proxyHealthProbing` `useState`; `probeProxyHealth` `useCallback` instantiates a `GenieClient` from `props.settings`, calls `checkProxyHealth`, and stores the result. `useEffect` fires it on mount and any time `connectionMode`, `apiBaseUrl`, `token`, or `proxyKey` change — so editing the proxy URL in Setup re-probes automatically. Outcomes are also written to the Session Log so a developer can audit the probe history.
+- `[UPDATED]` `genieChatVisual/src/visual.tsx` — `SetupPanel` (summary view) and `SetupEditFlow` (edit view) both render the banner at the top of their content. The existing per-Step "Connection Health" buttons (Run Connectivity Check + Test Question) still exist for explicit on-demand validation; the banner gives the at-a-glance signal without making the user click.
+- `[NEW]` `genieChatVisual/style/visual.less` — `.gn-proxy-banner` + 4 state modifiers (`--ok`, `--error`, `--probing`, `--neutral`) + `.gn-proxy-banner-dot` colour-coded indicator. Probing dot pulses via the existing `gn-progress-pulse` keyframe (so it respects `prefers-reduced-motion`).
+- `[NEW]` `genieChatVisual/tests/genie.test.ts` — 5 vitest cases for `checkProxyHealth`: healthy 200 with profiles + configSource, status-0 unreachable, 5xx error, Direct-mode short-circuit (no XHR fired), missing-URL refusal.
+- `[OPS]` Validation: visual vitest **464/464** (was 459; +5) · proxy jest 68/68 unchanged · tsc + lint clean · `.\build.ps1` PASS · `.pbiviz` 210.7 KB. Redeployed to `PBI/DwD_PBI_Demo.Report/CustomVisuals/...`.
+
+**`[TRIPWIRE]` — `checkProxyHealth` MUST resolve, never throw**
+The probe is wired into a `useEffect` that fires on every settings change. If it ever rejected, an unhandled promise would surface as a console error in PBI Desktop's WebView2 and confuse authors. Catch every transport failure and return `{ ok: false, error }` — let the banner render the friendly state.
+
+**`[TRIPWIRE]` — Probe deps include `props.settings` plus the four primitive fields**
+Including `props.settings` directly causes the effect to fire on every PBI `update()` tick (`settings` is reconstructed each call). The four primitive fields catch real edits cheaply. Keep both — `props.settings` is in the deps mainly to satisfy the exhaustive-deps lint (`new GenieClient(props.settings)` reads the whole object); the primitives prevent stale-closure bugs if a future refactor changes which fields the client uses.
+
+**Live-test plan** (after proxy restart — your local proxy already has this from Session 37)
+1. Open `PBI/DwD_PBI_Demo.pbip`.
+2. On any Genie page, the Connected/status capsule should resolve to "Proxy connected" within ~1 s.
+3. Open Setup → confirm a green "Proxy connected · N profiles · config source: config.json" banner at the top.
+4. Stop the proxy. Within ~5 s of the next tick, the banner should flip to red "Proxy offline" with a Retry button.
+5. Restart the proxy + click Retry. Banner should flip back to green.
+
+---
+
 ### Session 38 — 2026-04-27 — IDEA-018 per-mode demo pages (Databricks-first)
 
 **Status**: 6 pages now live in `PBI/DwD_PBI_Demo.Report` — one per supported connection mode plus the existing Overview. Direct + Gateway pages ship with **blank credentials by design** so no PAT ever lands in source. Authors fill in via the new in-visual Setup tab.
