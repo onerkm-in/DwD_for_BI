@@ -30,6 +30,11 @@ export interface ProgressStep {
     state: StepState;
     /** Wall-clock ms this step took (set when state transitions to done/failed). */
     elapsedMs?: number;
+    /** Optional live sub-status appended in parentheses after the main label
+     *  (e.g. "Spotting trends" + "Pulling the data…" → renders as
+     *  "Spotting trends (Pulling the data…)"). Lets the polished verb stay
+     *  the marquee while the underlying Genie poll state is still visible. */
+    subLabel?: string;
 }
 
 /** Helper-chip view-model used in supervisor flows (Phase 5). */

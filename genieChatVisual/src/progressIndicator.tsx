@@ -17,7 +17,7 @@
 // Animations are CSS-only (`@keyframes`) and respect prefers-reduced-motion.
 
 import * as React from "react";
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import { fmtElapsed, HelperChipView, ProgressStep, StepIcon } from "./progressVocab";
 
 export interface ProgressIndicatorProps {
@@ -39,11 +39,19 @@ export interface ProgressIndicatorProps {
 
 export function ProgressIndicator(props: ProgressIndicatorProps) {
     const { steps, elapsedMs, isComplete, isFailed, helperChips, activeOverride } = props;
-    // Default to expanded at all times so the user can always see the step
-    // timeline alongside whatever content has rendered. The toggle still
-    // lets them collapse manually if they want a quieter surface — once
-    // collapsed it stays that way across renders.
-    const [expanded, setExpanded] = useState(true);
+    // Expanded while running (so the user watches progress live), auto-
+    // collapses on transition into the COMPLETED state (so the answer
+    // area isn't cluttered with the now-finished timeline). Failed runs
+    // stay expanded — the user needs to see which step actually broke.
+    // The chevron toggle below lets the user override either way.
+    const [expanded, setExpanded] = useState(!isComplete);
+    const prevCompleteRef = useRef(isComplete);
+    useEffect(() => {
+        if (!prevCompleteRef.current && isComplete && !isFailed) {
+            setExpanded(false);
+        }
+        prevCompleteRef.current = isComplete;
+    }, [isComplete, isFailed]);
 
     const total = steps.length;
     const activeIdx = steps.findIndex(s => s.state === "active");
@@ -51,6 +59,11 @@ export function ProgressIndicator(props: ProgressIndicatorProps) {
     const stepNumber = activeIdx >= 0 ? activeIdx + 1 : (isComplete ? total : Math.max(1, doneCount + 1));
     const activeStep = activeIdx >= 0 ? steps[activeIdx] : (isComplete ? steps[steps.length - 1] : steps[0]);
 
+    // Header reads the active step's polished label and, if there's a live
+    // sub-status from Genie ("Pulling the data…", "Warming up the warehouse…"),
+    // appends it in parentheses so the underlying mechanic stays visible
+    // without losing the friendly verb.
+    const activeSub = !isComplete && activeStep?.subLabel ? activeStep.subLabel : null;
     const headerLabel = activeOverride
         || (isComplete ? (isFailed ? "That didn't finish" : "Done") : (activeStep?.label ?? "Working on it…"));
     const headerIcon: StepIcon = isComplete
@@ -64,7 +77,10 @@ export function ProgressIndicator(props: ProgressIndicatorProps) {
             <div className="gn-progress-header">
                 <StepGlyph icon={headerIcon} animated={!isComplete} />
                 <div className="gn-progress-header-text">
-                    <span className="gn-progress-active-label">{headerLabel}</span>
+                    <span className="gn-progress-active-label">
+                        {headerLabel}
+                        {activeSub && <span className="gn-progress-sublabel"> ({activeSub})</span>}
+                    </span>
                     <span className="gn-progress-meta">
                         {total > 0 && <span className="gn-progress-step-count">Step {stepNumber} of {total}</span>}
                         {total > 0 && <span className="gn-progress-meta-sep">·</span>}
@@ -74,11 +90,15 @@ export function ProgressIndicator(props: ProgressIndicatorProps) {
                 {total > 0 && (
                     <button
                         type="button"
-                        className="gn-progress-toggle"
+                        className={`gn-progress-toggle${expanded ? " gn-progress-toggle--expanded" : ""}`}
                         onClick={() => setExpanded(v => !v)}
                         aria-expanded={expanded}
+                        aria-label={expanded ? "Hide steps" : "Show steps"}
+                        title={expanded ? "Hide steps" : "Show steps"}
                     >
-                        {expanded ? "▾ Hide steps" : "▸ View steps"}
+                        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+                            <path d="M2.5 4.25L6 7.75L9.5 4.25" stroke="currentColor" strokeWidth="1.6" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+                        </svg>
                     </button>
                 )}
             </div>
@@ -103,7 +123,12 @@ export function ProgressIndicator(props: ProgressIndicatorProps) {
                     {steps.map((s, i) => (
                         <li key={s.id} className={`gn-progress-step gn-progress-step--${s.state}${i === activeIdx ? " gn-progress-step--current" : ""}`}>
                             <StepGlyph icon={s.icon} state={s.state} animated={s.state === "active"} small />
-                            <span className="gn-progress-step-label">{s.label}</span>
+                            <span className="gn-progress-step-label">
+                                {s.label}
+                                {s.state === "active" && s.subLabel && (
+                                    <span className="gn-progress-sublabel"> ({s.subLabel})</span>
+                                )}
+                            </span>
                             {s.elapsedMs != null && (s.state === "done" || s.state === "failed") && (
                                 <span className="gn-progress-step-elapsed">{fmtElapsed(s.elapsedMs)}</span>
                             )}

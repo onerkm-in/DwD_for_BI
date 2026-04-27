@@ -367,6 +367,10 @@ function App(props: AppProps) {
     // chip strip at the bottom of the Insights view + injected into the
     // Chat tab's compose suggestion area when the user clicks one.
     const [insightsFollowUps, setInsightsFollowUps] = useState<Record<string, string[]>>({});
+    // Live Genie poll status per stage — keyed `${spaceKey}:${stageIdx}` →
+    // friendly label ("Pulling the data…"). Drives the (sub-status) shown
+    // in parens after the active stage's polished label.
+    const [insightsStageLiveStatus, setInsightsStageLiveStatus] = useState<Record<string, string>>({});
     const insightsResult    = insightsResultMap[activeSpaceKey]    ?? null;
     const insightsBusy      = insightsBusyMap[activeSpaceKey]      ?? false;
     const stageStatuses     = stageStatusesMap[activeSpaceKey]     ?? [];
@@ -519,9 +523,14 @@ function App(props: AppProps) {
                 status === "running" ? "active" :
                 status === "done"    ? "done"   :
                 status === "error"   ? "failed" : "pending";
-            return { id: `insights-${i}`, label: friendly.label, icon: friendly.icon, state };
+            // Surface the live Genie poll status for the running stage as
+            // a parenthetical sub-label ("Spotting trends (Pulling the data…)").
+            const sub = state === "active"
+                ? insightsStageLiveStatus[`${activeSpaceKey}:${i}`]
+                : undefined;
+            return { id: `insights-${i}`, label: friendly.label, icon: friendly.icon, state, subLabel: sub };
         });
-    }, [stageStatuses, pendingStageTitles]);
+    }, [stageStatuses, pendingStageTitles, insightsStageLiveStatus, activeSpaceKey]);
     const insightsAllDone = stageStatuses.length > 0 && stageStatuses.every(s => s === "done" || s === "error");
     const insightsAnyError = stageStatuses.some(s => s === "error");
 
@@ -1335,6 +1344,14 @@ function App(props: AppProps) {
         // with an empty chip strip (clarifiers from a previous run shouldn't
         // bleed through). IDEA-008.
         setInsightsFollowUps(prev => ({ ...prev, [spaceKey]: [] }));
+        // Clear any stale live-status entries from a previous run.
+        setInsightsStageLiveStatus(prev => {
+            const next: Record<string, string> = {};
+            for (const k of Object.keys(prev)) {
+                if (!k.startsWith(`${spaceKey}:`)) next[k] = prev[k];
+            }
+            return next;
+        });
 
         // Local mirror of stage statuses so the error handler can find the
         // running stage without waiting for React state to flush.
@@ -1378,6 +1395,11 @@ function App(props: AppProps) {
                 start.messageId,
                 (progress) => {
                     const label = formatGenieStatus(progress);
+                    // Capture the live Genie sub-status for this stage so
+                    // <ProgressIndicator> can render it in parens after the
+                    // polished stage verb (e.g. "Spotting trends (Pulling
+                    // the data…)").
+                    setInsightsStageLiveStatus(prev => ({ ...prev, [`${spaceKey}:${index}`]: label }));
                     setSpaceInsightsResult(spaceKey, prev => {
                         if (!prev) return prev;
                         const elapsed = Math.floor((Date.now() - (insightsStartTimeRef.current[spaceKey] ?? Date.now())) / 1000);

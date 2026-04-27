@@ -15,6 +15,31 @@
 
 ---
 
+### Session 44 — 2026-04-27 — Progress polish: auto-collapse · chevron toggle · live sub-status
+
+**Status**: Three small UX refinements after live-test feedback. All shipped.
+
+- `[UPDATED]` `genieChatVisual/src/progressIndicator.tsx` — `<ProgressIndicator>` now auto-collapses the step list on transition into the COMPLETED state (success only — failed runs stay expanded so the breaking step is visible). Tracked via `useRef` of the previous `isComplete` value so the auto-collapse fires once per state transition, not on every re-render.
+- `[UPDATED]` Toggle button rewritten as a 22 px circular icon button containing a single SVG chevron. Rotates 180° on toggle via CSS `transform` with a 180 ms ease transition. Hover lifts border + colour to accent. `aria-label` + `title` carry the affordance for screen readers and tooltip. No more "Hide steps" / "View steps" text — much sleeker.
+- `[NEW]` `genieChatVisual/src/progressVocab.ts` — `ProgressStep.subLabel` optional field. Lets a step carry a live sub-status (e.g. "Pulling the data…") that renders in muted parens after the polished step verb ("Spotting trends (Pulling the data…)"). Stays visible only on the active step; past steps drop the sub-status to keep the timeline clean.
+- `[UPDATED]` `genieChatVisual/src/visual.tsx` — new `insightsStageLiveStatus` App-level state keyed `${spaceKey}:${stageIdx}` → friendly Genie label. The Insights `onProgress` callback writes into it on every poll so each stage's sub-status streams live ("Warming up the warehouse…" → "Working out the right query…" → "Pulling the data…"). `insightsProgressSteps` `useMemo` now sets `subLabel` on the active step from this map. Resets per run so old sub-statuses don't bleed across.
+- `[UPDATED]` `genieChatVisual/style/visual.less` — `.gn-progress-toggle` rewritten as a circular icon button with rotation animation. New `.gn-progress-sublabel` muted-parens style.
+
+**Credential safety (`scripts/Check-Credentials.ps1`)**
+- New PowerShell script scans every tracked file under `PBI/` for `dapi*` (Databricks PAT), `sk-*` (OpenAI), and `AKIA*` (AWS access key) patterns. Reports file + line + match preview, prints the exact `git checkout --` commands to revert. Exit 0 on clean, 1 on leak — wires cleanly into a `.githooks/pre-commit` for opt-in pre-push protection.
+- **Why this is needed**: gitignore can't suppress already-tracked files. The Direct + Gateway visual.json files MUST commit blank credentials per the IDEA-018 tripwire, but PBI Desktop saves any in-instance edits back to those files. Authors who fill creds at runtime via the Setup tab and then save the report must revert before pushing — this script catches the accidental case.
+- Authors filling Direct + Gateway creds locally for live-test should run the scanner after closing PBI Desktop and before any `git add`. Optionally configure as a pre-commit hook: `git config core.hooksPath .githooks` and add a small `.githooks/pre-commit` shim that calls the script.
+
+**Validation:** visual vitest 474/474 unchanged · proxy jest 78/78 unchanged · tsc + lint clean · `.\build.ps1` PASS · `.pbiviz` 213.6 KB.
+
+**`[TRIPWIRE]` — auto-collapse fires on success-transition only**
+The `useEffect` watches `isComplete` + `isFailed`. Auto-collapse triggers when `prevCompleteRef.current === false && isComplete === true && !isFailed`. Don't refactor to "collapse when isComplete regardless of isFailed" — failed runs need the timeline visible so the user can see which step actually broke.
+
+**`[TRIPWIRE]` — `subLabel` shows only on the active step in the list**
+The step-list row renders `subLabel` only when `s.state === "active"`. Past completed steps don't show their last-known sub-status because that's noise — the user already knows the step finished. The header line shows the active step's subLabel via `activeSub` independently. Don't change either without re-checking the chat path which uses the same widget.
+
+---
+
 ### Session 43 — 2026-04-27 — IDEA-009 cache TTL setting + BUG-009 supervisor history fallback
 
 **Status**: Backlog cleared. Both items shipped end-to-end with tests; no live-test blocked.
