@@ -3540,9 +3540,65 @@ function SetupEditFlow(props: {
                 </details>
 
                 <details className="gn-setup-advanced-section">
-                    <summary>E · Supervisor <span className="gn-setup-advanced-summary-hint">agent name · synthesis profile · auto-fusion · synthesis prompt</span></summary>
+                    <summary>E · Supervisor <span className="gn-setup-advanced-summary-hint">endpoint · display name · synthesis profile · auto-fusion · synthesis prompt</span></summary>
                     <div className="gn-setup-advanced-body">
-                        <span className="gn-setup-field-hint">Coming next commit (47.5). Fields: <code>supervisorEndpoint</code>, <code>supervisorAgentName</code>, <code>supervisorSynthesisProfile</code>, <code>supervisorAutoFusion</code>, <code>supervisorSynthesisPrompt</code>.</span>
+
+                        <div className="gn-setup-field">
+                            <label>Supervisor agent endpoint  <span className="gn-setup-field-optional">(supervisor mode only)</span></label>
+                            <input
+                                type="text"
+                                value={draft.supervisorEndpoint}
+                                onChange={e => setField("supervisorEndpoint", e.target.value)}
+                                placeholder="https://dbc-xxx.cloud.databricks.com/serving-endpoints/dwd-supervisor/invocations"
+                            />
+                            <span className="gn-setup-field-hint">Databricks Mosaic AI serving endpoint URL that acts as the supervisor orchestrator. The proxy forwards questions here; the supervisor queries the appropriate Genie spaces server-side and returns a unified answer. Used only when Connection Mode is "Supervisor".</span>
+                        </div>
+
+                        <div className="gn-setup-field">
+                            <label>Supervisor display name</label>
+                            <input
+                                type="text"
+                                value={draft.supervisorAgentName}
+                                onChange={e => setField("supervisorAgentName", e.target.value)}
+                                placeholder="Supervisor"
+                            />
+                            <span className="gn-setup-field-hint">Name shown in the visual header and progress text for the supervisor agent. Defaults to "Supervisor" when blank.</span>
+                        </div>
+
+                        <div className="gn-setup-field">
+                            <label>Synthesis profile / space ID  <span className="gn-setup-field-optional">(local supervisor)</span></label>
+                            <input
+                                type="text"
+                                value={draft.supervisorSynthesisProfile}
+                                onChange={e => setField("supervisorSynthesisProfile", e.target.value)}
+                                placeholder="space1"
+                            />
+                            <span className="gn-setup-field-hint">For the proxy-side local supervisor (multi-space cross-source fusion). The proxy profile or Genie space ID that performs the synthesis call. Defaults to the primary space ("space1"). Using a more capable model here can improve fusion quality.</span>
+                        </div>
+
+                        <div className="gn-setup-field gn-setup-field--toggle">
+                            <label>
+                                <input
+                                    type="checkbox"
+                                    checked={draft.supervisorAutoFusion}
+                                    onChange={e => setBool("supervisorAutoFusion", e.target.checked)}
+                                />
+                                <span>Auto-fuse synchronised answers</span>
+                            </label>
+                            <span className="gn-setup-field-hint">When ON, the visual automatically triggers the "⚡ Fuse answers" step after all spaces in a sync-broadcast have responded. When OFF, the user clicks Fuse manually. Only applies when sync mode is on and 2+ spaces have answered.</span>
+                        </div>
+
+                        <div className="gn-setup-field">
+                            <label>Synthesis / fusion system prompt  <span className="gn-setup-field-optional">(optional override)</span></label>
+                            <textarea
+                                rows={5}
+                                value={draft.supervisorSynthesisPrompt}
+                                onChange={e => setField("supervisorSynthesisPrompt", e.target.value)}
+                                placeholder={"Synthesise these answers into a single complete response. Lead with the unified conclusion, highlight agreements, flag discrepancies, and preserve all numbers."}
+                            />
+                            <span className="gn-setup-field-hint">Instructions guiding the supervisor when synthesising multiple space answers. Controls tone, structure, and detail of the fused response. Leave blank to use the visual's bundled default prompt (which already covers cross-source reconciliation rules).</span>
+                        </div>
+
                     </div>
                 </details>
 
