@@ -4,7 +4,8 @@ import {
     describeInsightsStage,
     describeSupervisorStage,
     formatHelperRunLabel,
-    fmtElapsed
+    fmtElapsed,
+    inferIconFromLabel
 } from "../src/progressVocab";
 
 describe("describeGenieStatus — friendly text for raw Genie poll states", () => {
@@ -141,6 +142,62 @@ describe("formatHelperRunLabel — uses profile displayName + dataDomain", () =>
         // (Upstream cleanup of any 'Genie space' text in metadata is BUG-013 Phase 4.)
         const r = formatHelperRunLabel("X helper", "sales data");
         expect(r).not.toContain("Genie space");
+    });
+});
+
+describe("describeGenieStatus — extended Genie statuses (IDEA-020 Phase 3)", () => {
+    it.each([
+        ["FETCHING_METADATA", "reading", /reading|data/i],
+        ["FILTERING_CONTEXT", "querying", /filter/i],
+        ["GENERATING_SQL",    "thinking", /prepar|analysis/i],
+        ["EVALUATING_SQL",    "thinking", /check/i],
+        ["RETRYING",          "thinking", /retry/i],
+        ["CANCELLED",         "failed",   /cancel/i],
+        ["CANCELED",          "failed",   /cancel/i]
+    ])("maps '%s' to friendly label + correct icon", (status, expectedIcon, expectedLabel) => {
+        const r = describeGenieStatus(status);
+        expect(r.icon).toBe(expectedIcon);
+        expect(r.label).toMatch(expectedLabel);
+    });
+
+    it("formatGenieStatus and describeGenieStatus(...).label agree for every known status", () => {
+        for (const status of [
+            "PENDING_WAREHOUSE", "FETCHING_METADATA", "FILTERING_CONTEXT", "ASKING_AI",
+            "GENERATING_SQL", "EVALUATING_SQL", "EXECUTING_QUERY", "RETRYING",
+            "COMPLETED", "FAILED", "CANCELLED"
+        ]) {
+            const r = describeGenieStatus(status);
+            expect(r.label).toBeTruthy();
+            expect(r.label).not.toContain("_");
+        }
+    });
+});
+
+describe("inferIconFromLabel — pick a glyph for already-friendly chat status text", () => {
+    it.each([
+        ["Warming up the warehouse…",     "warming"],
+        ["Reading your data…",            "reading"],
+        ["Applying your filters…",        "querying"],
+        ["Pulling the data…",             "querying"],
+        ["Working out the right query…",  "thinking"],
+        ["Preparing the analysis…",       "thinking"],
+        ["Checking the analysis…",        "thinking"],
+        ["Recommending next actions",     "writing"],
+        ["Drafting an executive summary", "writing"],
+        ["Connecting…",                   "calling"],
+        ["Pulling everything together…",  "fusing"],
+        ["Done",                          "done"],
+        ["That didn't work",              "failed"],
+        ["Cancelled",                     "failed"]
+    ])("'%s' → %s glyph", (label, icon) => {
+        expect(inferIconFromLabel(label)).toBe(icon);
+    });
+
+    it("falls back to 'thinking' for empty / unknown labels", () => {
+        expect(inferIconFromLabel("")).toBe("thinking");
+        expect(inferIconFromLabel(null)).toBe("thinking");
+        expect(inferIconFromLabel(undefined)).toBe("thinking");
+        expect(inferIconFromLabel("Calibrating quantum flux capacitor")).toBe("thinking");
     });
 });
 

@@ -42,13 +42,21 @@ export interface HelperChipView {
 }
 
 const PHRASE: Record<string, { label: string; icon: StepIcon }> = {
-    pendingWarehouse: { label: "Warming up the warehouse…",        icon: "warming"  },
-    askingAi:         { label: "Working out the right query…",     icon: "thinking" },
-    executing:        { label: "Pulling the data…",                icon: "querying" },
-    waiting:          { label: "Waking up resources…",             icon: "warming"  },
-    working:          { label: "Working on it…",                   icon: "thinking" },
-    completed:        { label: "Done",                             icon: "done"     },
-    failed:           { label: "That didn't work",                 icon: "failed"   }
+    pendingWarehouse:  { label: "Warming up the warehouse…",        icon: "warming"  },
+    fetchingMetadata:  { label: "Reading your data…",               icon: "reading"  },
+    filteringContext:  { label: "Applying your filters…",           icon: "querying" },
+    askingAi:          { label: "Working out the right query…",     icon: "thinking" },
+    generatingSql:     { label: "Preparing the analysis…",          icon: "thinking" },
+    evaluatingSql:     { label: "Checking the analysis…",           icon: "thinking" },
+    executing:         { label: "Pulling the data…",                icon: "querying" },
+    retrying:          { label: "Retrying…",                        icon: "thinking" },
+    waiting:           { label: "Waking up resources…",             icon: "warming"  },
+    working:           { label: "Working on it…",                   icon: "thinking" },
+    connecting:        { label: "Connecting…",                      icon: "calling"  },
+    synthesising:      { label: "Pulling everything together…",     icon: "fusing"   },
+    completed:         { label: "Done",                             icon: "done"     },
+    failed:            { label: "That didn't work",                 icon: "failed"   },
+    cancelled:         { label: "Cancelled",                        icon: "failed"   }
 };
 
 /**
@@ -59,12 +67,20 @@ export function describeGenieStatus(status: string | null | undefined): { label:
     const s = String(status || "").trim().toUpperCase();
     if (!s) return PHRASE.working;
     if (s.includes("PENDING_WAREHOUSE"))         return PHRASE.pendingWarehouse;
+    if (s.includes("FETCHING_METADATA"))         return PHRASE.fetchingMetadata;
+    if (s.includes("FILTERING_CONTEXT"))         return PHRASE.filteringContext;
     if (s.includes("ASKING_AI"))                 return PHRASE.askingAi;
+    if (s.includes("GENERATING_SQL"))            return PHRASE.generatingSql;
+    if (s.includes("EVALUATING_SQL"))            return PHRASE.evaluatingSql;
     if (s.includes("EXECUTING"))                 return PHRASE.executing;
     if (s.includes("RUNNING"))                   return PHRASE.executing;
+    if (s.includes("RETRYING"))                  return PHRASE.retrying;
+    if (s.includes("CANCELLED") || s.includes("CANCELED")) return PHRASE.cancelled;
     if (s.includes("COMPLETED") || s === "DONE") return PHRASE.completed;
-    if (s.includes("FAILED") || s.includes("ERROR") || s.includes("CANCELLED")) return PHRASE.failed;
+    if (s.includes("FAILED") || s.includes("ERROR")) return PHRASE.failed;
     if (s.includes("PENDING"))                   return PHRASE.waiting;
+    if (s.includes("CONNECT"))                   return PHRASE.connecting;
+    if (s.includes("SYNTH") || s.includes("FUSE")) return PHRASE.synthesising;
     return PHRASE.working;
 }
 
@@ -126,6 +142,32 @@ export function describeSupervisorStage(
         case "done":       return { label: "Done",                            icon: "done"     };
         case "failed":     return { label: "Synthesis failed",                icon: "failed"   };
     }
+}
+
+/**
+ * Pick an icon for a friendly progress label that's already been rendered
+ * to user-facing text (e.g. "Analysing your data…" stored on a chat
+ * message's currentStatus). Looks for verb / noun cues; falls back to the
+ * generic "thinking" wand. Used by chat surfaces where the raw Genie
+ * status enum is no longer accessible at render time.
+ */
+export function inferIconFromLabel(label: string | null | undefined): StepIcon {
+    const t = String(label || "").trim().toLowerCase();
+    if (!t) return "thinking";
+    // Order matters: more specific phrases first so generic verbs
+    // ("pull", "analys") don't pre-empt synthesis / writing / failure
+    // labels that happen to share those substrings.
+    if (/(fail|error|cancel|wrong|didn'?t work)/.test(t))                  return "failed";
+    if (/(done|complet|finished)/.test(t))                                  return "done";
+    if (/(synth|fuse|together)/.test(t))                                    return "fusing";
+    if (/(write|recommend|summar|draft)/.test(t))                           return "writing";
+    if (/(work out|prepar|check|understand|think|generat|evaluat|retry)/.test(t)) return "thinking";
+    if (/(filter|apply)/.test(t))                                           return "querying";
+    if (/(pull|execut|analys|analyz|run.*query|fetch.*data)/.test(t))       return "querying";
+    if (/(read|scan)/.test(t))                                              return "reading";
+    if (/(warm|wak|spinning up)/.test(t))                                   return "warming";
+    if (/(connect|call|reach)/.test(t))                                     return "calling";
+    return "thinking";
 }
 
 /**

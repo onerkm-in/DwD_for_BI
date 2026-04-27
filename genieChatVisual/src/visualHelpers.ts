@@ -13,6 +13,7 @@ import {
 } from "./genie";
 import { GenieVisualSettings } from "./settings";
 import { getKBSystemPrompt, getKBChatHint, parseOrgRules } from "./knowledgeBase";
+import { describeGenieStatus } from "./progressVocab";
 
 import DataView = powerbi.DataView;
 import PrimitiveValue = powerbi.PrimitiveValue;
@@ -94,18 +95,9 @@ const ROLE_SUBTITLES: Record<string, string> = {
 export const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}(?:T[\d:.]+Z?)?$/;
 const SHORT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-const GENIE_STATUS_LABELS: Record<string, string> = {
-    "ASKING_AI":          "Understanding your question…",
-    "EXECUTING_QUERY":    "Analysing your data…",
-    "FILTERING_CONTEXT":  "Applying your filters…",
-    "FETCHING_METADATA":  "Reading your data…",
-    "GENERATING_SQL":     "Preparing the analysis…",
-    "EVALUATING_SQL":     "Checking the analysis…",
-    "COMPLETED":          "Done",
-    "FAILED":             "Something went wrong — please try again",
-    "CANCELLED":          "Cancelled",
-    "RETRYING":           "Retrying…",
-};
+// Genie poll status → friendly text mapping moved to `progressVocab.ts`
+// (single source of truth shared by AI Insights, Chat, and Supervisor).
+// `formatGenieStatus` below now delegates there. See IDEA-020.
 
 const SQL_KEYWORDS = /\b(SELECT|FROM|WHERE|JOIN|INNER|LEFT|RIGHT|FULL|OUTER|CROSS|GROUP\s+BY|ORDER\s+BY|HAVING|LIMIT|OFFSET|AS|ON|AND|OR|IN|NOT|NULL|IS|DISTINCT|UNION|ALL|EXISTS|BETWEEN|LIKE|INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|INTO|VALUES|SET|CASE|WHEN|THEN|ELSE|END|WITH|OVER|PARTITION\s+BY|ROWS|RANGE|INTERVAL|DESC|ASC)\b/gi;
 const SQL_FUNCTIONS = /\b(COUNT|SUM|AVG|MIN|MAX|COALESCE|CAST|CONVERT|DATE_TRUNC|DATE_FORMAT|YEAR|MONTH|DAY|NOW|CURRENT_DATE|CURRENT_TIMESTAMP|IFNULL|NVL|ROUND|ABS|LENGTH|TRIM|UPPER|LOWER|CONCAT|SUBSTRING|LAG|LEAD|ROW_NUMBER|RANK|DENSE_RANK|FIRST_VALUE|LAST_VALUE)\b/gi;
@@ -1250,8 +1242,10 @@ export function titleCase(value: string): string {
     return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
+// Thin wrapper around describeGenieStatus from progressVocab.ts so callers
+// that only need the label (and not the icon) keep their existing API.
 export function formatGenieStatus(status: string): string {
-    return GENIE_STATUS_LABELS[status] ?? titleCase(status.toLowerCase().replace(/_/g, " "));
+    return describeGenieStatus(status).label;
 }
 
 export function normalizeText(value: string): string {

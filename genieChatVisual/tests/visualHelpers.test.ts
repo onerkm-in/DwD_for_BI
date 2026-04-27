@@ -618,12 +618,19 @@ describe('text utilities', () => {
         expect(titleCase('hello')).toBe('Hello');
     });
 
-    it('formatGenieStatus maps known statuses', () => {
-        expect(formatGenieStatus('EXECUTING_QUERY')).toBe('Analysing your data…');
+    it('formatGenieStatus maps known statuses through the unified vocab', () => {
+        // IDEA-020 Phase 3 unified the chat / insights vocabulary in
+        // progressVocab.ts; formatGenieStatus is now a thin wrapper.
+        expect(formatGenieStatus('EXECUTING_QUERY')).toBe('Pulling the data…');
+        expect(formatGenieStatus('PENDING_WAREHOUSE')).toBe('Warming up the warehouse…');
+        expect(formatGenieStatus('FETCHING_METADATA')).toBe('Reading your data…');
     });
 
-    it('formatGenieStatus handles unknown status', () => {
-        expect(formatGenieStatus('CUSTOM_STATUS')).toBe('Custom status');
+    it('formatGenieStatus falls back to a generic phrase for unknown statuses', () => {
+        // Unknown enums collapse to the generic "Working on it…" rather than
+        // exposing the raw token to the user (BUG-013 invariant).
+        expect(formatGenieStatus('CUSTOM_STATUS')).toBe('Working on it…');
+        expect(formatGenieStatus('SOME_FUTURE_STATE')).toBe('Working on it…');
     });
 });
 

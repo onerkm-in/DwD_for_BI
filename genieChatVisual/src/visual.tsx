@@ -42,7 +42,7 @@ import {
     TRANSPORTS
 } from "./connectionMatrix";
 import { ProgressIndicator } from "./progressIndicator";
-import { describeGenieStatus, describeInsightsStage, ProgressStep, StepState } from "./progressVocab";
+import { describeGenieStatus, describeInsightsStage, inferIconFromLabel, ProgressStep, StepState } from "./progressVocab";
 import {
     ALL_FILTER_VALUE,
     AREA_PROMPTS,
@@ -187,6 +187,9 @@ interface ChatMessageViewModel extends GenieMessage {
     sourceQuestion?: string;
     statusSteps?: string[];
     currentStatus?: string;
+    /** Wall-clock when this message entered RUNNING state. Used by the
+     * unified ProgressIndicator to show elapsed time. */
+    startedAt?: number;
 }
 
 interface AppProps {
@@ -437,13 +440,24 @@ function App(props: AppProps) {
     // (stageStatusesMap above). Titles are global because the stage structure
     // follows the active prompt set and is refreshed on each run.
     const [pendingStageTitles, setPendingStageTitles] = useState<string[]>([]);
-    // Tick every 15s so the "N seconds ago" label in the insights header stays fresh
-    // without burning CPU.
+    // Tick every 15s so the "N seconds ago" label in the insights header
+    // stays fresh without burning CPU. A faster 1s tick is layered on top
+    // (see the busy-tick effect below) only while a chat / fusion run is
+    // in flight, so the unified ProgressIndicator's `m:ss` timer updates
+    // smoothly without paying that cost when the visual is idle.
     const [nowTick, setNowTick] = useState(Date.now());
     useEffect(() => {
         const id = window.setInterval(() => setNowTick(Date.now()), 15000);
         return () => window.clearInterval(id);
     }, []);
+    // Faster 1s tick — only mounted while something is in flight so the
+    // ProgressIndicator timer updates smoothly during chat / fusion runs.
+    const fastTickActive = busy || (fusionResult?.status === "RUNNING");
+    useEffect(() => {
+        if (!fastTickActive) return;
+        const id = window.setInterval(() => setNowTick(Date.now()), 1000);
+        return () => window.clearInterval(id);
+    }, [fastTickActive]);
     const [insightsElapsedMap, setInsightsElapsedMap] = useState<Record<string, number>>({});
     const insightsElapsed = insightsElapsedMap[activeSpaceKey] ?? 0;
     const insightsStartTimeRef = useRef<Record<string, number>>({});
@@ -701,7 +715,8 @@ function App(props: AppProps) {
             viewMode: "narrative",
             sourceQuestion: trimmed,
             currentStatus: "Getting started…",
-            statusSteps: ["Getting started…"]
+            statusSteps: ["Getting started…"],
+            startedAt: Date.now()
         }]);
 
         try {
@@ -849,7 +864,7 @@ function App(props: AppProps) {
 
             setSpaceMessages(spaceKey, prev => [...prev,
                 { id: createLocalId("user"), role: "user", status: "COMPLETED", content: trimmed },
-                { id: pendingId, role: "assistant", status: "RUNNING", content: `[${space.label}] Thinking…`, viewMode: "narrative", sourceQuestion: trimmed, currentStatus: "Connecting…", statusSteps: ["Connecting…"] }
+                { id: pendingId, role: "assistant", status: "RUNNING", content: `[${space.label}] Thinking…`, viewMode: "narrative", sourceQuestion: trimmed, currentStatus: "Connecting…", statusSteps: ["Connecting…"], startedAt: Date.now() }
             ]);
 
             try {
@@ -918,7 +933,7 @@ function App(props: AppProps) {
 
         setFusionPending(true);
         const fusionId = createLocalId("fusion");
-        setFusionResult({ id: fusionId, role: "assistant", status: "RUNNING", content: "", viewMode: "narrative", currentStatus: "Synthesising…", statusSteps: ["Synthesising…"] });
+        setFusionResult({ id: fusionId, role: "assistant", status: "RUNNING", content: "", viewMode: "narrative", currentStatus: "Synthesising…", statusSteps: ["Synthesising…"], startedAt: Date.now() });
 
         const synthPrompt = [
             getSupervisorSystemPrompt(props.settings.supervisorSynthesisPrompt),
@@ -1918,6 +1933,7 @@ function App(props: AppProps) {
                                                             onFeedback={handleFeedback}
                                                             setMessages={(next) => setSpaceMessages(space.key, next)}
                                                             submit={(input, intent) => void runAssistant(input, intent)}
+                                                            nowTick={nowTick}
                                                         />
                                                     ))
                                                 }
@@ -1949,6 +1965,7 @@ function App(props: AppProps) {
                                     onFeedback={handleFeedback}
                                     setMessages={setActiveMessages}
                                     submit={(input, intent) => void runAssistant(input, intent)}
+                                    nowTick={nowTick}
                                 />
                             ))
                         )}
@@ -2051,7 +2068,32 @@ function App(props: AppProps) {
                                 <button className="gn-pill gn-pill--compact" onClick={() => setFusionResult(null)}>✕</button>
                             </div>
                             {fusionResult.status === "RUNNING"
-                                ? <div className="gn-fusion-loading"><span className="gn-spinner" /> {fusionResult.currentStatus}</div>
+                                ? (() => {
+                                    // Unified ProgressIndicator for the supervisor fusion run
+                                    // (IDEA-020 Phase 3). Same widget shape as the rest of
+                                    // the visual; helper-chip slot will be wired in Phase 5.
+                                    const fusionSteps = (fusionResult.statusSteps ?? []).map((label, i, arr) => ({
+                                        id: `fusion-${i}`,
+                                        label,
+                                        icon: inferIconFromLabel(label),
+                                        state: (i === arr.length - 1 ? "active" : "done") as StepState
+                                    }));
+                                    const elapsed = fusionResult.startedAt ? Math.max(0, nowTick - fusionResult.startedAt) : 0;
+                                    return (
+                                        <ProgressIndicator
+                                            className="gn-fusion-progress"
+                                            steps={fusionSteps.length ? fusionSteps : [{
+                                                id: "fusion-0",
+                                                label: fusionResult.currentStatus ?? "Synthesising…",
+                                                icon: "fusing",
+                                                state: "active"
+                                            }]}
+                                            elapsedMs={elapsed}
+                                            isComplete={false}
+                                            activeOverride={fusionResult.currentStatus}
+                                        />
+                                    );
+                                })()
                                 : <div className="gn-fusion-body">{fusionResult.content}</div>
                             }
                         </div>
@@ -2726,6 +2768,9 @@ function MessageCard(props: {
     onFeedback: (message: ChatMessageViewModel, rating: "up" | "down", comment?: string) => void;
     setMessages: React.Dispatch<React.SetStateAction<ChatMessageViewModel[]>>;
     submit: (input: string, intent: AssistantIntent) => void;
+    /** Wall-clock tick from App so the embedded ProgressIndicator timer
+     * can update without each MessageCard owning its own interval. */
+    nowTick: number;
 }) {
     const availableViews = getAvailableMessageViews(props.message, props.canShowSql, props.canShowTrace);
     const activeView = props.message.viewMode && availableViews.includes(props.message.viewMode)
@@ -2765,7 +2810,8 @@ function MessageCard(props: {
                 {renderMessageBody(props.message, activeView, availableViews, props.settings, viewId =>
                     props.setMessages(previous => previous.map(message =>
                         message.id === props.message.id ? { ...message, viewMode: viewId } : message
-                    ))
+                    )),
+                    props.nowTick
                 )}
 
                 {props.message.suggestedActions?.length ? (
@@ -2867,27 +2913,35 @@ function renderMessageBody(
     view: OutputMode,
     availableViews: OutputMode[],
     settings: GenieVisualSettings,
-    onViewChange: (view: OutputMode) => void
+    onViewChange: (view: OutputMode) => void,
+    nowTick: number
 ) {
     if (message.status === "RUNNING") {
+        // Unified ProgressIndicator (IDEA-020 Phase 3). The chat poll path
+        // already runs every status through formatGenieStatus → friendly
+        // text, so we infer an icon for each entry from the label rather
+        // than carrying the raw enum through. The active step is the last
+        // one; everything before it is rendered as ✓ done.
         const steps = message.statusSteps ?? [];
-        const current = message.currentStatus ?? "Starting...";
+        const current = message.currentStatus ?? "Starting…";
+        const indicatorSteps: ProgressStep[] = steps.length > 0
+            ? steps.map((label, i) => ({
+                id: `chat-step-${i}`,
+                label,
+                icon: inferIconFromLabel(label),
+                state: i === steps.length - 1 ? "active" : "done"
+            }))
+            : [{ id: "chat-step-0", label: current, icon: inferIconFromLabel(current), state: "active" }];
+        const elapsedMs = message.startedAt ? Math.max(0, nowTick - message.startedAt) : 0;
         return (
-            <div className="gn-msg-body gn-msg-loading">
-                <div className="gn-loading-header">
-                    <span className="gn-spinner" />
-                    <span className="gn-loading-status">{current}</span>
-                </div>
-                {steps.length > 0 && (
-                    <ul className="gn-loading-steps">
-                        {steps.map((step, i) => (
-                            <li key={i} className={i === steps.length - 1 ? "gn-step-active" : "gn-step-done"}>
-                                <span className="gn-step-icon">{i === steps.length - 1 ? "●" : "✓"}</span>
-                                {step}
-                            </li>
-                        ))}
-                    </ul>
-                )}
+            <div className="gn-msg-body">
+                <ProgressIndicator
+                    className="gn-chat-progress"
+                    steps={indicatorSteps}
+                    elapsedMs={elapsedMs}
+                    isComplete={false}
+                    activeOverride={current}
+                />
             </div>
         );
     }

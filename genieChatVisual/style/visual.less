@@ -1332,74 +1332,14 @@
     }
 }
 
-.gn-msg-loading {
-    color: @gn-text-muted;
-    font-style: normal;
-}
+// Legacy chat / fusion loaders (.gn-spinner, .gn-msg-loading, .gn-loading-*,
+// .gn-step-*, .gn-fusion-loading) removed in IDEA-020 Phase 3 — replaced by
+// the unified <ProgressIndicator>. The chat surface now uses
+// .gn-chat-progress and the supervisor fusion uses .gn-fusion-progress to
+// scope spacing tweaks against the shared widget styles further below.
 
-.gn-loading-header {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-bottom: 8px;
-}
-
-.gn-spinner {
-    display: inline-block;
-    width: 18px;
-    height: 18px;
-    border: 2.5px solid @gn-border;
-    border-top-color: @gn-accent;
-    border-radius: 50%;
-    animation: gn-spin 0.8s linear infinite;
-    flex-shrink: 0;
-}
-
-@keyframes gn-spin {
-    to { transform: rotate(360deg); }
-}
-
-.gn-loading-status {
-    font-size: 14px;
-    font-weight: 600;
-    color: @gn-text;
-}
-
-.gn-loading-steps {
-    list-style: none;
-    margin: 0;
-    padding: 0 0 0 4px;
-}
-
-.gn-loading-steps li {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 12px;
-    line-height: 1.8;
-    color: @gn-text-muted;
-}
-
-.gn-step-icon {
-    font-size: 10px;
-    width: 14px;
-    text-align: center;
-    flex-shrink: 0;
-}
-
-.gn-step-done .gn-step-icon {
-    color: @gn-success;
-}
-
-.gn-step-active .gn-step-icon {
-    color: @gn-accent;
-    animation: gn-pulse 1s ease-in-out infinite;
-}
-
-@keyframes gn-pulse {
-    0%, 100% { opacity: 1; }
-    50% { opacity: 0.3; }
-}
+.gn-chat-progress { margin: 0; }
+.gn-fusion-progress { margin: 0; }
 
 /* ── Chart container ── */
 
@@ -1615,14 +1555,8 @@
 .gn-fusion-badge  { font-size: 12px; font-weight: 600; color: @gn-accent; }
 .gn-fusion-spaces { font-size: 11px; color: @gn-text-muted; flex: 1; }
 
-.gn-fusion-loading {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 10px 14px;
-    font-size: 13px;
-    color: @gn-text-muted;
-}
+// .gn-fusion-loading removed in IDEA-020 Phase 3 — fusion run now renders
+// through the unified ProgressIndicator (.gn-fusion-progress).
 
 .gn-fusion-body {
     padding: 10px 14px;
