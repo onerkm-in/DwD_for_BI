@@ -461,42 +461,18 @@ function App(props: AppProps) {
     // SetupPanel would unmount on every tab change and lose any in-progress
     // edits the user hadn't yet applied.
     const [setupIsEditing, setSetupIsEditing] = useState(false);
-    const [setupDraft, setSetupDraft] = useState(() => ({
-        connectionMode: props.settings.connectionMode,
-        apiBaseUrl: props.settings.apiBaseUrl,
-        assistantProfile: props.settings.assistantProfile,
-        host: props.settings.host,
-        spaceId: props.settings.spaceId,
-        warehouseId: props.settings.warehouseId,
-        token: props.settings.token,
-        proxyKey: props.settings.proxyKey
-    }));
+    const [setupDraft, setSetupDraft] = useState<SetupDraft>(() => setupDraftFromSettings(props.settings));
     // When NOT editing, keep draft in sync with the persisted settings so the
     // summary view always shows the latest applied values after PBI's
-    // persistProperties round-trip propagates back through props.
+    // persistProperties round-trip propagates back through props. Watching the
+    // entire settings object would re-run on every unrelated theme/header
+    // tweak, so we explicitly depend on the snapshot signature instead.
+    const settingsSignature = JSON.stringify(props.settings);
     useEffect(() => {
         if (setupIsEditing) return;
-        setSetupDraft({
-            connectionMode: props.settings.connectionMode,
-            apiBaseUrl: props.settings.apiBaseUrl,
-            assistantProfile: props.settings.assistantProfile,
-            host: props.settings.host,
-            spaceId: props.settings.spaceId,
-            warehouseId: props.settings.warehouseId,
-            token: props.settings.token,
-            proxyKey: props.settings.proxyKey
-        });
-    }, [
-        setupIsEditing,
-        props.settings.connectionMode,
-        props.settings.apiBaseUrl,
-        props.settings.assistantProfile,
-        props.settings.host,
-        props.settings.spaceId,
-        props.settings.warehouseId,
-        props.settings.token,
-        props.settings.proxyKey
-    ]);
+        setSetupDraft(setupDraftFromSettings(props.settings));
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [setupIsEditing, settingsSignature]);
 
     // Confidence scoring — async, fires after answer renders
     const [confidenceLog, setConfidenceLog] = useState<ConfidenceResult[]>([]);
@@ -2541,6 +2517,7 @@ function App(props: AppProps) {
 }
 
 type SetupDraft = {
+    // Step 1-3 — Connection
     connectionMode: GenieVisualSettings["connectionMode"];
     apiBaseUrl: string;
     assistantProfile: string;
@@ -2549,7 +2526,110 @@ type SetupDraft = {
     warehouseId: string;
     token: string;
     proxyKey: string;
+    // Step 5A — AI Behaviour
+    genieFields: string;
+    domainGuidance: string;
+    sendContextToGenie: boolean;
+    insightsPrompt: string;
+    insightsCacheTtlMinutes: number;
+    refreshInsights: boolean;
+    // Step 5B — Knowledge Base
+    kbEnabled: boolean;
+    kbChartRules: boolean;
+    kbStatRules: boolean;
+    kbReportingRules: boolean;
+    // Step 5C — Security & access
+    authMode: GenieVisualSettings["authMode"];
+    ucRowFiltersEnforced: boolean;
+    ucColumnMasksEnforced: boolean;
+    // Step 5D — Multi-space
+    multiSpaceEnabled: boolean;
+    multiSpaceCount: number;
+    space2Label: string; space2AssistantProfile: string; space2SpaceId: string; space2Host: string; space2Token: string;
+    space3Label: string; space3AssistantProfile: string; space3SpaceId: string; space3Host: string; space3Token: string;
+    space4Label: string; space4AssistantProfile: string; space4SpaceId: string; space4Host: string; space4Token: string;
+    space5Label: string; space5AssistantProfile: string; space5SpaceId: string; space5Host: string; space5Token: string;
+    space6Label: string; space6AssistantProfile: string; space6SpaceId: string; space6Host: string; space6Token: string;
+    space7Label: string; space7AssistantProfile: string; space7SpaceId: string; space7Host: string; space7Token: string;
+    space8Label: string; space8AssistantProfile: string; space8SpaceId: string; space8Host: string; space8Token: string;
+    space9Label: string; space9AssistantProfile: string; space9SpaceId: string; space9Host: string; space9Token: string;
+    space10Label: string; space10AssistantProfile: string; space10SpaceId: string; space10Host: string; space10Token: string;
+    // Step 5E — Supervisor
+    supervisorEndpoint: string;
+    supervisorAgentName: string;
+    supervisorSynthesisProfile: string;
+    supervisorAutoFusion: boolean;
+    supervisorSynthesisPrompt: string;
+    // Step 5F — Header & Display
+    headerTitle: string;
+    headerSubtitle: string;
+    uiScale: GenieVisualSettings["uiScale"];
+    compactMode: GenieVisualSettings["compactMode"];
+    showSetupAccess: boolean;
+    // Step 5G — Developer surface
+    devMode: boolean;
+    showSql: boolean;
+    showTrace: boolean;
+    showGuidedFilters: boolean;
+    allowReportActions: boolean;
 };
+
+// Build a fully-populated SetupDraft from the persisted settings. Keeps
+// the App-level init and the useEffect re-sync in lockstep — if a new
+// field is added to SetupDraft, it must also be added here, otherwise
+// the field will silently default to undefined and Power BI will store
+// it as a blank.
+function setupDraftFromSettings(s: GenieVisualSettings): SetupDraft {
+    return {
+        connectionMode: s.connectionMode,
+        apiBaseUrl: s.apiBaseUrl,
+        assistantProfile: s.assistantProfile,
+        host: s.host,
+        spaceId: s.spaceId,
+        warehouseId: s.warehouseId,
+        token: s.token,
+        proxyKey: s.proxyKey,
+        genieFields: s.genieFields,
+        domainGuidance: s.domainGuidance,
+        sendContextToGenie: s.sendContextToGenie,
+        insightsPrompt: s.insightsPrompt,
+        insightsCacheTtlMinutes: s.insightsCacheTtlMinutes,
+        refreshInsights: s.refreshInsights,
+        kbEnabled: s.kbEnabled,
+        kbChartRules: s.kbChartRules,
+        kbStatRules: s.kbStatRules,
+        kbReportingRules: s.kbReportingRules,
+        authMode: s.authMode,
+        ucRowFiltersEnforced: s.ucRowFiltersEnforced,
+        ucColumnMasksEnforced: s.ucColumnMasksEnforced,
+        multiSpaceEnabled: s.multiSpaceEnabled,
+        multiSpaceCount: s.multiSpaceCount,
+        space2Label: s.space2Label, space2AssistantProfile: s.space2AssistantProfile, space2SpaceId: s.space2SpaceId, space2Host: s.space2Host, space2Token: s.space2Token,
+        space3Label: s.space3Label, space3AssistantProfile: s.space3AssistantProfile, space3SpaceId: s.space3SpaceId, space3Host: s.space3Host, space3Token: s.space3Token,
+        space4Label: s.space4Label, space4AssistantProfile: s.space4AssistantProfile, space4SpaceId: s.space4SpaceId, space4Host: s.space4Host, space4Token: s.space4Token,
+        space5Label: s.space5Label, space5AssistantProfile: s.space5AssistantProfile, space5SpaceId: s.space5SpaceId, space5Host: s.space5Host, space5Token: s.space5Token,
+        space6Label: s.space6Label, space6AssistantProfile: s.space6AssistantProfile, space6SpaceId: s.space6SpaceId, space6Host: s.space6Host, space6Token: s.space6Token,
+        space7Label: s.space7Label, space7AssistantProfile: s.space7AssistantProfile, space7SpaceId: s.space7SpaceId, space7Host: s.space7Host, space7Token: s.space7Token,
+        space8Label: s.space8Label, space8AssistantProfile: s.space8AssistantProfile, space8SpaceId: s.space8SpaceId, space8Host: s.space8Host, space8Token: s.space8Token,
+        space9Label: s.space9Label, space9AssistantProfile: s.space9AssistantProfile, space9SpaceId: s.space9SpaceId, space9Host: s.space9Host, space9Token: s.space9Token,
+        space10Label: s.space10Label, space10AssistantProfile: s.space10AssistantProfile, space10SpaceId: s.space10SpaceId, space10Host: s.space10Host, space10Token: s.space10Token,
+        supervisorEndpoint: s.supervisorEndpoint,
+        supervisorAgentName: s.supervisorAgentName,
+        supervisorSynthesisProfile: s.supervisorSynthesisProfile,
+        supervisorAutoFusion: s.supervisorAutoFusion,
+        supervisorSynthesisPrompt: s.supervisorSynthesisPrompt,
+        headerTitle: s.headerTitle,
+        headerSubtitle: s.headerSubtitle,
+        uiScale: s.uiScale,
+        compactMode: s.compactMode,
+        showSetupAccess: s.showSetupAccess,
+        devMode: s.devMode,
+        showSql: s.showSql,
+        showTrace: s.showTrace,
+        showGuidedFilters: s.showGuidedFilters,
+        allowReportActions: s.allowReportActions,
+    };
+}
 
 function SetupPanel(props: {
     settings: GenieVisualSettings;
@@ -3147,6 +3227,69 @@ function SetupEditFlow(props: {
                         <strong>Test question:</strong> {props.testQuestion.label}
                     </div>
                 )}
+            </section>
+
+            {/* Step 5 — Advanced (operational fields previously only set via PBIP visual.json).
+                Each sub-section is a collapsible <details> so the form stays scrollable in
+                Power BI's height-constrained Setup pane. Sub-sections fill in across commits
+                47.2 → 47.6; this commit lands the scaffolding only. */}
+            <section className="gn-setup-step gn-setup-step--advanced">
+                <header className="gn-setup-step-header">
+                    <span className="gn-setup-step-number">5</span>
+                    <div>
+                        <h4>Advanced configuration</h4>
+                        <p>Operational settings the visual uses at runtime — AI behaviour, knowledge base, security, multi-space, supervisor, header, and developer toggles. Optional in basic deployments; required when the bundled PBIP demo's defaults aren't right for your data.</p>
+                    </div>
+                </header>
+
+                <details className="gn-setup-advanced-section">
+                    <summary>A · AI behaviour <span className="gn-setup-advanced-summary-hint">domain guidance · AI Insights prompt · column hints · cache TTL</span></summary>
+                    <div className="gn-setup-advanced-body">
+                        <span className="gn-setup-field-hint">Coming next commit (47.2). Fields: <code>genieFields</code>, <code>domainGuidance</code>, <code>sendContextToGenie</code>, <code>insightsPrompt</code>, <code>insightsCacheTtlMinutes</code>, <code>refreshInsights</code>.</span>
+                    </div>
+                </details>
+
+                <details className="gn-setup-advanced-section">
+                    <summary>B · Knowledge base <span className="gn-setup-advanced-summary-hint">org rules · chart rules · stat rules · reporting rules</span></summary>
+                    <div className="gn-setup-advanced-body">
+                        <span className="gn-setup-field-hint">Coming next commit (47.3). Fields: <code>kbEnabled</code>, <code>kbChartRules</code>, <code>kbStatRules</code>, <code>kbReportingRules</code>.</span>
+                    </div>
+                </details>
+
+                <details className="gn-setup-advanced-section">
+                    <summary>C · Security &amp; access <span className="gn-setup-advanced-summary-hint">auth mode · UC row filters · UC column masks</span></summary>
+                    <div className="gn-setup-advanced-body">
+                        <span className="gn-setup-field-hint">Coming next commit (47.3). Fields: <code>authMode</code>, <code>ucRowFiltersEnforced</code>, <code>ucColumnMasksEnforced</code>.</span>
+                    </div>
+                </details>
+
+                <details className="gn-setup-advanced-section">
+                    <summary>D · Multi-space <span className="gn-setup-advanced-summary-hint">enable + helper slots (1–9 additional)</span></summary>
+                    <div className="gn-setup-advanced-body">
+                        <span className="gn-setup-field-hint">Coming next commit (47.4). Dynamic slot rendering driven by <code>multiSpaceCount</code>.</span>
+                    </div>
+                </details>
+
+                <details className="gn-setup-advanced-section">
+                    <summary>E · Supervisor <span className="gn-setup-advanced-summary-hint">agent name · synthesis profile · auto-fusion · synthesis prompt</span></summary>
+                    <div className="gn-setup-advanced-body">
+                        <span className="gn-setup-field-hint">Coming next commit (47.5). Fields: <code>supervisorEndpoint</code>, <code>supervisorAgentName</code>, <code>supervisorSynthesisProfile</code>, <code>supervisorAutoFusion</code>, <code>supervisorSynthesisPrompt</code>.</span>
+                    </div>
+                </details>
+
+                <details className="gn-setup-advanced-section">
+                    <summary>F · Header &amp; display <span className="gn-setup-advanced-summary-hint">title · subtitle · UI scale · compact mode · setup access</span></summary>
+                    <div className="gn-setup-advanced-body">
+                        <span className="gn-setup-field-hint">Coming next commit (47.6). Fields: <code>headerTitle</code>, <code>headerSubtitle</code>, <code>uiScale</code>, <code>compactMode</code>, <code>showSetupAccess</code>.</span>
+                    </div>
+                </details>
+
+                <details className="gn-setup-advanced-section">
+                    <summary>G · Developer surface <span className="gn-setup-advanced-summary-hint">SQL · trace · guided filters · report actions · dev mode</span></summary>
+                    <div className="gn-setup-advanced-body">
+                        <span className="gn-setup-field-hint">Coming next commit (47.6). Fields: <code>devMode</code>, <code>showSql</code>, <code>showTrace</code>, <code>showGuidedFilters</code>, <code>allowReportActions</code>.</span>
+                    </div>
+                </details>
             </section>
 
             <div className="gn-setup-actions">

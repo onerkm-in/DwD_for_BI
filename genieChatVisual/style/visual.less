@@ -3038,6 +3038,75 @@
     border-top: 1px solid @gn-border-subtle;
 }
 
+// ── Step 5 — Advanced configuration sub-sections ──────────────────────────
+// Collapsible <details> accordion for the operational fields. Power BI's
+// Setup pane is height-constrained, so each sub-section starts collapsed
+// and the user opens only what they need to edit.
+.gn-setup-step--advanced {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.gn-setup-advanced-section {
+    border: 1px solid @gn-border-subtle;
+    border-radius: @gn-radius;
+    background: @gn-bg;
+    padding: 0;
+    margin: 0;
+
+    > summary {
+        cursor: pointer;
+        list-style: none;
+        padding: 10px 12px;
+        font-size: 13px;
+        font-weight: 600;
+        color: @gn-text;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        user-select: none;
+
+        &::-webkit-details-marker { display: none; }
+        &::before {
+            content: "▸";
+            display: inline-block;
+            margin-right: 6px;
+            transition: transform 120ms ease;
+            color: @gn-text-muted;
+            font-size: 11px;
+        }
+
+        &:hover { background: @gn-surface; }
+    }
+
+    &[open] > summary::before { transform: rotate(90deg); }
+}
+
+.gn-setup-advanced-summary-hint {
+    font-size: 11px;
+    font-weight: 400;
+    color: @gn-text-muted;
+    margin-left: auto;
+    text-align: right;
+}
+
+.gn-setup-advanced-body {
+    padding: 8px 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    border-top: 1px solid @gn-border-subtle;
+
+    .gn-setup-field-hint code {
+        background: @gn-surface;
+        padding: 1px 4px;
+        border-radius: 2px;
+        font-size: 10px;
+    }
+}
+
 // ── Process-driven Setup edit flow (IDEA-017) ─────────────────────────────
 // Step-numbered parent → child layout. Each step has a circular index, a
 // title + subtitle, and a body of cards or inputs. Steps stack vertically
