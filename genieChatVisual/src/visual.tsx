@@ -951,7 +951,7 @@ function App(props: AppProps) {
                     routeLabel: response.route?.routeLabel
                 }).then(() => {
                     if (showHistory) void loadHistory();
-                }).catch(() => logSession("WARN", "Chat history could not be saved. This usually means the 'dwd_ai_chat_history' table is missing or unreachable in your Databricks SQL workspace."));
+                }).catch((err: any) => logSession("WARN", `Chat history save failed: ${err?.message || "unknown error"}. Common causes: dwd_ai_chat_history table missing in workspace, viewer lacks INSERT permission, or no warehouseId on the active profile (BUG-009 fix routes supervisor saves to the default profile's warehouse — confirm one exists).`));
             }
 
             // Fire confidence evaluation async — answer already rendered, this never blocks
@@ -1262,7 +1262,7 @@ function App(props: AppProps) {
                     routeLabel: message.route?.routeLabel ?? activeSpace?.label
                 }).then(() => {
                     if (showHistory) void loadHistory();
-                }).catch(() => logSession("WARN", "Feedback history could not be saved."));
+                }).catch((err: any) => logSession("WARN", `Feedback history save failed: ${err?.message || "unknown error"}.`));
             }
             if (showHistory) void loadHistory();
         } catch {
@@ -1455,6 +1455,7 @@ function App(props: AppProps) {
                 logSession("INFO", `AI Insights generated (${prompts.length} stage${prompts.length > 1 ? "s" : ""}, 1-2-2 batch).`);
                 if (lastResponse && contentParts.every(p => p !== "")) {
                     try {
+                        const ttlMs = (props.settings.insightsCacheTtlMinutes ?? 30) * 60 * 1000;
                         writeInsightsCache(computeInsightsCacheKey(spaceKey), {
                             content: joinParts(),
                             status: "COMPLETED",
@@ -1465,7 +1466,7 @@ function App(props: AppProps) {
                             stageTitles: titles,
                             stageStatuses: contentParts.map(p => p ? "done" : "error"),
                             generatedAt
-                        });
+                        }, ttlMs);
                     } catch { /* cache write best-effort */ }
                 }
             } catch (error: any) {
@@ -1496,7 +1497,8 @@ function App(props: AppProps) {
         if (!activeClient) return;
 
         const cacheKey = computeInsightsCacheKey(activeSpaceKey);
-        const cached = readInsightsCache(cacheKey);
+        const ttlMs = (props.settings.insightsCacheTtlMinutes ?? 30) * 60 * 1000;
+        const cached = readInsightsCache(cacheKey, undefined, ttlMs);
         if (cached && cached.status === "COMPLETED") {
             setSpaceInsightsResult(activeSpaceKey, {
                 id: createLocalId("insights"),

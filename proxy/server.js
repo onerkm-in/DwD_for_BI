@@ -949,6 +949,27 @@ function historyTableFor(config, profile) {
     return profile?.chatHistoryTable || config.chatHistoryTable || DEFAULT_HISTORY_TABLE;
 }
 
+/**
+ * Pick the right profile to run a history SQL statement against (BUG-009).
+ *
+ * The active profile may be a supervisor (`type: "supervisor-local"`) that
+ * doesn't configure its own SQL warehouse — supervisor profiles route to
+ * Genie via shared host + token but don't query a warehouse directly.
+ * For history writes we need a warehouseId, so fall back to the default
+ * profile or the first profile that has one. If no profile has a warehouse
+ * configured, return null so the caller can surface a clear error.
+ */
+function pickHistoryProfile(activeProfile) {
+    if (activeProfile?.warehouseId) return activeProfile;
+    const c = cfg();
+    const fallback = c.profiles?.default;
+    if (fallback?.warehouseId) return fallback;
+    for (const p of profileRegistry.entries().map(([, v]) => v)) {
+        if (p?.warehouseId) return p;
+    }
+    return null;
+}
+
 function isHistoryAdmin(role) {
     return /^(author|admin|administrator|owner|superuser|super-user|developer)$/i.test(String(role || '').trim());
 }
@@ -979,15 +1000,33 @@ async function runSql(profile, statement) {
 
 app.post('/history', async (req, res) => {
     const resolved = resolveProfile(req.body, {}, req.headers);
-    if (!resolved) return res.status(400).json({ error: 'No matching profile configured' });
+    if (!resolved) {
+        console.warn('[history] POST: no matching profile resolved');
+        return res.status(400).json({ error: 'No matching profile configured' });
+    }
 
     const c = cfg();
     const table = historyTableFor(c, resolved.profile);
+    // BUG-009: supervisor profiles typically don't configure a warehouseId
+    // because they don't query Genie spaces directly. For history SQL writes
+    // we need one — fall back to the default profile's warehouse so saves
+    // succeed in supervisor mode without forcing every supervisor config to
+    // duplicate a warehouseId.
+    const sqlProfile = pickHistoryProfile(resolved.profile);
     const body = redactFeedbackPayload(req.body);
     const id = body.id || `hist-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const now = new Date().toISOString();
     const feedbackComment = body.rating === 'up' ? (body.feedbackComment || body.comment || '') : '';
     const feedbackReason = body.rating === 'down' ? (body.feedbackReason || body.comment || '') : '';
+
+    if (!sqlProfile) {
+        // Detailed error so the visual's WARN log surfaces the actual reason
+        // instead of a generic "Chat history could not be saved" (BUG-009).
+        const msg = `No warehouseId configured for history SQL storage (active profile: ${resolved.name}, type: ${resolved.profile?.type || 'genie'}). Add a warehouseId to the default profile or the active profile.`;
+        console.warn('[history] POST:', msg);
+        return res.status(400).json({ ok: false, error: msg });
+    }
+    console.log(`[history] POST id=${id} profile=${resolved.name} type=${resolved.profile?.type || 'genie'} sqlProfileWarehouse=${sqlProfile.warehouseId} table=${table}`);
 
     const statement = `
 INSERT INTO ${table}
@@ -1012,11 +1051,14 @@ SELECT
 `;
 
     try {
-        await runSql(resolved.profile, statement);
+        await runSql(sqlProfile, statement);
+        console.log(`[history] POST id=${id} OK`);
         res.json({ ok: true, id, storage: table });
     } catch (err) {
-        console.warn('[history] table write failed:', err.message);
-        res.status(500).json({ ok: false, error: err.message });
+        // BUG-009: surface the actual cause to the visual so authors can act
+        // (table missing, permission denied, warehouse not running, etc.).
+        console.warn(`[history] POST id=${id} table=${table} FAILED: ${err.message}`);
+        res.status(500).json({ ok: false, error: err.message, table });
     }
 });
 
@@ -1048,8 +1090,14 @@ ORDER BY event_ts DESC
 LIMIT ${limit}
 `;
 
+    // BUG-009: same fallback as POST — supervisor profiles need the
+    // default profile's warehouse for history reads too.
+    const sqlProfile = pickHistoryProfile(resolved.profile);
+    if (!sqlProfile) {
+        return res.status(400).json({ error: `No warehouseId configured for history SQL access (profile: ${resolved.name}).` });
+    }
     try {
-        const result = await runSql(resolved.profile, statement);
+        const result = await runSql(sqlProfile, statement);
         const columns = result.manifest?.schema?.columns?.map(col => col.name) || [];
         const rows = result.result?.data_array || [];
         const items = rows.map(row => {

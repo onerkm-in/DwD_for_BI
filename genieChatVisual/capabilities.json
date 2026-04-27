@@ -115,6 +115,18 @@
                     "description": "Custom prompt for the AI Insights tab. Leave blank to auto-generate a descriptive analytics summary from bound fields.",
                     "type": { "text": true }
                 },
+                "insightsCacheTtlMinutes": {
+                    "displayName": "AI Insights cache TTL",
+                    "description": "Minutes the AI Insights run is cached so PBI page-switches don't re-trigger Genie. 0 disables caching.",
+                    "type": { "enumeration": [
+                        { "value": "0",   "displayName": "Disabled" },
+                        { "value": "5",   "displayName": "5 minutes" },
+                        { "value": "15",  "displayName": "15 minutes" },
+                        { "value": "30",  "displayName": "30 minutes (default)" },
+                        { "value": "60",  "displayName": "1 hour" },
+                        { "value": "120", "displayName": "2 hours" }
+                    ] }
+                },
                 "ucRowFiltersEnforced": {
                     "displayName": "UC Row Filters Enforced",
                     "description": "Declare that Unity Catalog row filter functions are applied to the tables Genie reads (typically keyed on current_user()). Updates the header security badge and adds a governance hint to every Genie prompt. Does not enforce anything on its own.",

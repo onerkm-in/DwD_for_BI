@@ -477,10 +477,18 @@ In narrow Power BI visual panes, the header wraps in a way that looks "not very 
 ### BUG-009 — Chat History Save Failure (Supervisor Mode)
 | Field | Detail |
 |---|---|
-| **Component** | `proxy/server.js` → `POST /history` |
+| **Component** | `proxy/server.js` → `POST /history` and `GET /history` · `pickHistoryProfile` helper · `genieChatVisual/src/visual.tsx` (WARN message) |
 | **Reported** | 2026-04-25 |
+| **Resolved** | 2026-04-27 (Session 43) |
 | **Severity** | Low (Data Loss / Logs) |
-| **Status** | 🔵 Pending Fix |
+| **Status** | ✅ FIXED |
+
+**Resolution (2026-04-27, Session 43)**
+- **Root cause confirmed**: supervisor profiles (`type: "supervisor-local"`) typically don't configure their own `warehouseId` because they don't query Genie spaces directly — they fan out to other profiles + run a synthesis LLM call. But `runSql` in the history handler requires a `warehouseId`, so every supervisor `saveHistory` call hit the "No warehouseId configured" path and bubbled up as a generic WARN.
+- **Fix**: new `pickHistoryProfile(activeProfile)` helper in `proxy/server.js`. If the active profile has a `warehouseId` it's used directly; otherwise the helper falls back to the `default` profile, then to the first profile in the registry that has one. Returns null only when no profile has a warehouse — surfaces a clear 400 in that case.
+- Both `POST /history` and `GET /history` now use `pickHistoryProfile`. POST also logs `[history] POST id=… profile=… type=… sqlProfileWarehouse=…` on entry and `OK` / `FAILED: <message>` on completion so an operator can audit history writes from `proxy.out.log`.
+- Visual `WARN` upgraded from a generic message to one that includes the actual proxy error (table missing, permission denied, no warehouse, SQL state) so authors can act without reading proxy logs.
+- 1 new proxy jest case asserts the 400 + descriptive error when no profile has a warehouse.
 
 **Description**  
 In the session logs, supervisor requests successfully return answers but are immediately followed by a `WARN: Chat history could not be saved.` in the visual log. This indicates the proxy is unable to commit the conversation record to the Databricks SQL history table.
@@ -1206,10 +1214,19 @@ Existing `connectionMode = "supervisor" | "azure-openai" | ...` PBIP files keep 
 ### IDEA-009 — Configurable AI Insights Cache TTL
 | Field | Detail |
 |---|---|
-| **Component** | `genieChatVisual/src/settings.ts` + `insightsCache.ts` |
+| **Component** | `genieChatVisual/src/settings.ts` (InsightsGroup `insightsCacheTtlMinutes`) + `insightsCache.ts` (TTL parameter on read/write/prune) + `capabilities.json` |
 | **Reported** | 2026-04-26 |
+| **Resolved** | 2026-04-27 (Session 43) |
 | **Type** | 🎨 Setting / Tuning |
-| **Status** | 🔵 Pending |
+| **Status** | ✅ Shipped |
+
+**Resolution (2026-04-27, Session 43)**
+- New `insightsCacheTtlMinutes` ItemDropdown in `InsightsGroup` (hidden, lives in the Setup-tab persistence layer): values `0` (disabled) / `5` / `15` / `30` (default) / `60` / `120`.
+- `readInsightsCache(key, now?, ttlMs?)`, `writeInsightsCache(key, entry, ttlMs?)`, `pruneInsightsCache(now?, ttlMs?)` all accept an optional TTL parameter. `0` short-circuits both read (returns null) and write (no-op) so disabling caching is honoured immediately on the next page-switch.
+- `_internals.CACHE_TTL_MS` renamed to `_internals.DEFAULT_CACHE_TTL_MS` so the constant name reflects its new role as a default.
+- Visual auto-fire effect + `runInsights` write path both pass `(props.settings.insightsCacheTtlMinutes ?? 30) * 60 * 1000` to the cache helpers.
+- `capabilities.json` mirrors the new field as an enumeration so PBI's persistence layer round-trips it correctly.
+- 5 new vitest cases under `configurable cache TTL (IDEA-009)`: per-call TTL on read (short = expired, long = alive), TTL=0 skips writes, TTL=0 skips reads, default TTL behaviour preserved when no override is passed.
 
 **Description**
 The AI Insights cache currently uses a hardcoded 30-min TTL. Some tenants will want shorter freshness (10 min) for fast-moving data; others may want longer (4 hours) for stable strategic dashboards.

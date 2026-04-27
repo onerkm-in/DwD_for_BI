@@ -106,7 +106,7 @@ describe('writeInsightsCache / readInsightsCache', () => {
 
     it('returns null when the entry has expired', () => {
         const key = buildInsightsCacheKey(baseKeyArgs);
-        const oldEntry = makeEntry({ generatedAt: Date.now() - (_internals.CACHE_TTL_MS + 1000) });
+        const oldEntry = makeEntry({ generatedAt: Date.now() - (_internals.DEFAULT_CACHE_TTL_MS + 1000) });
         writeInsightsCache(key, oldEntry);
         const out = readInsightsCache(key);
         expect(out).toBeNull();
@@ -119,6 +119,41 @@ describe('writeInsightsCache / readInsightsCache', () => {
         writeInsightsCache(k2, makeEntry({ content: 'second' }));
         expect(readInsightsCache(k1)!.content).toBe('first');
         expect(readInsightsCache(k2)!.content).toBe('second');
+    });
+});
+
+describe('configurable cache TTL (IDEA-009)', () => {
+    it('honours a per-call TTL override on read (short TTL → expired)', () => {
+        const key = buildInsightsCacheKey({ ...baseKeyArgs, spaceKey: 'ttlShort' });
+        writeInsightsCache(key, makeEntry({ generatedAt: Date.now() - 6 * 60 * 1000 }));
+        expect(readInsightsCache(key, undefined, 5 * 60 * 1000)).toBeNull();
+    });
+
+    it('honours a per-call TTL override on read (long TTL → still alive)', () => {
+        const key = buildInsightsCacheKey({ ...baseKeyArgs, spaceKey: 'ttlLong' });
+        writeInsightsCache(key, makeEntry({ generatedAt: Date.now() - 6 * 60 * 1000 }));
+        expect(readInsightsCache(key, undefined, 60 * 60 * 1000)).not.toBeNull();
+    });
+
+    it('skips writing when TTL is 0 (caching disabled)', () => {
+        const key = buildInsightsCacheKey({ ...baseKeyArgs, spaceKey: 'spaceTtlZero' });
+        writeInsightsCache(key, makeEntry({ content: 'should not persist' }), 0);
+        expect(readInsightsCache(key)).toBeNull();
+    });
+
+    it('skips reading when TTL is 0 (caching disabled)', () => {
+        const key = buildInsightsCacheKey({ ...baseKeyArgs, spaceKey: 'spaceReadZero' });
+        // Write with normal TTL so the entry exists.
+        writeInsightsCache(key, makeEntry({ content: 'in cache' }));
+        // Read with TTL=0 should bypass the cache and return null even
+        // though the entry is fresh.
+        expect(readInsightsCache(key, undefined, 0)).toBeNull();
+    });
+
+    it('default TTL behaviour is preserved when no TTL is passed', () => {
+        const key = buildInsightsCacheKey({ ...baseKeyArgs, spaceKey: 'spaceDefaultTtl' });
+        writeInsightsCache(key, makeEntry({ content: 'default' }));
+        expect(readInsightsCache(key)).not.toBeNull();
     });
 });
 

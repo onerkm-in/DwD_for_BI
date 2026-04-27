@@ -15,6 +15,35 @@
 
 ---
 
+### Session 43 — 2026-04-27 — IDEA-009 cache TTL setting + BUG-009 supervisor history fallback
+
+**Status**: Backlog cleared. Both items shipped end-to-end with tests; no live-test blocked.
+
+- `[NEW]` `genieChatVisual/src/settings.ts` — `insightsCacheTtlMinutes` ItemDropdown in the InsightsGroup (hidden; round-trips via persistProperties). Values `0` (disabled) / `5` / `15` / `30` (default) / `60` / `120`. Default `30` preserves backward compat with the previous hardcoded constant.
+- `[UPDATED]` `genieChatVisual/src/insightsCache.ts` — `readInsightsCache(key, now?, ttlMs?)`, `writeInsightsCache(key, entry, ttlMs?)`, `pruneInsightsCache(now?, ttlMs?)` now accept an optional TTL parameter. `0` short-circuits both read (returns null) and write (no-op). Constant `CACHE_TTL_MS` renamed to `DEFAULT_CACHE_TTL_MS` to reflect its new role.
+- `[UPDATED]` `genieChatVisual/src/visual.tsx` — auto-fire effect + `runInsights` write path both pass `(props.settings.insightsCacheTtlMinutes ?? 30) * 60 * 1000` to the cache helpers. Authors changing the setting see the new TTL on the next page-switch.
+- `[UPDATED]` `genieChatVisual/capabilities.json` — `insightsCacheTtlMinutes` enumeration mirror.
+- `[UPDATED]` `genieChatVisual/tests/insightsCache.test.ts` — `_internals.CACHE_TTL_MS` reference updated to `DEFAULT_CACHE_TTL_MS`. 5 new vitest cases under `configurable cache TTL (IDEA-009)`.
+
+**BUG-009 supervisor history fallback**
+- `[NEW]` `proxy/server.js` `pickHistoryProfile(activeProfile)` helper. If the active profile has a `warehouseId` it's used; otherwise falls back to the `default` profile, then to the first profile in the registry that has a `warehouseId`. Returns null only when no profile has one — surfaces a clear 400 with the active profile name + type so authors can act.
+- `[UPDATED]` `proxy/server.js` `POST /history` + `GET /history` use `pickHistoryProfile`. POST adds entry / OK / FAILED logs with profile + table + warehouse context so operators can audit writes from `proxy.out.log`.
+- `[UPDATED]` `genieChatVisual/src/visual.tsx` — visual's WARN message upgraded from generic "Chat history could not be saved" to one that includes the actual proxy error (table missing, permission denied, no warehouse, SQL state), so authors don't have to read proxy logs to know what's wrong.
+- `[UPDATED]` `proxy/tests/server.test.js` — 1 new jest case asserts the 400 + descriptive error when no profile has a warehouseId. Uses `mockReturnValue` + `afterEach` reset because /history POST calls `cfg()` multiple times per request (resolveProfile, historyTableFor, pickHistoryProfile) so `mockReturnValueOnce` would only cover the first call.
+
+- `[OPS]` Validation: visual vitest **474/474** (was 469; +5 IDEA-009) · proxy jest **78/78** (was 77; +1 BUG-009) · tsc + eslint clean · `.\build.ps1` PASS · `.pbiviz` 213.3 KB. Redeployed.
+
+**`[TRIPWIRE]` — Cache TTL of 0 disables both read and write**
+A TTL of 0 means `readInsightsCache` returns null even if there's a fresh entry, and `writeInsightsCache` no-ops. This is intentional — toggling the setting to "Disabled" must immediately stop using cached data. Don't refactor the helpers to "respect TTL on read but always write" or you'll surprise authors who expect the OFF state to be total.
+
+**`[TRIPWIRE]` — `pickHistoryProfile` falls back across the whole registry**
+If the active profile (e.g. `supervisor`) has no warehouseId, the helper looks at `default` first, then any other profile that has one. This means a history write made under the `supervisor` profile may be billed against the `default` profile's warehouse. That's the intended behaviour — warehouses store history, profiles route Genie traffic — but worth knowing if you're adding new profile types.
+
+**`[TRIPWIRE]` — `mockReturnValueOnce` is dangerous when `cfg()` fires multiple times per request**
+Several proxy endpoints call `cfg()` 2–3 times per request (resolve → table → fallback). If a test uses `mockReturnValueOnce` to inject a custom config, only the first call sees the override and the subsequent calls return the previous mock value. Use `mockReturnValue` + `afterEach(() => fs.readFileSync.mockReturnValue(JSON.stringify(MOCK_CONFIG_BASE)))` for tests that need a stable config across multiple `cfg()` reads.
+
+---
+
 ### Session 42 — 2026-04-27 — IDEA-008 + IDEA-006: clarifier follow-ups + curated suggestions
 
 **Status**: Both shipped. The dropped-clarifier UX described by the user — "show questions after rendering, push them to suggested questions in Chat / Ask follow-up" — now works end-to-end on both Insights and Chat surfaces. Curated starter questions per profile flow from `proxy/config.json` to the Welcome chip strip.

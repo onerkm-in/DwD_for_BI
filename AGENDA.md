@@ -34,7 +34,7 @@
 ---
 
 ## 🔵 Backlog — captured but not yet sequenced
-(Most of this section migrated to the per-issue tracker as items shipped. Remaining IDEA-009 / BUG-009 are the only open backlog items below; IDEA-006 + IDEA-008 closed in Session 42.)
+(Empty — all backlog items shipped. Closed in this branch: BUG-001 / BUG-002 / BUG-003 / BUG-006 / BUG-009 / BUG-013 / BUG-014 · IDEA-004 / IDEA-006 / IDEA-008 / IDEA-009 / IDEA-010 / IDEA-011 / IDEA-012 / IDEA-013 / IDEA-014 / IDEA-015 / IDEA-016 phases 1+2 / IDEA-017 / IDEA-018 / IDEA-020. Live-test in PBI Desktop is the only remaining work; Gateway MCP + IDEA-016 phase 3 + IDEA-019 are parked under Low priority.)
 
 - **BUG-013** — Supervisor fusion output leaks "Genie space" jargon and internal profile keys ("as reported by the sales Genie space", "ops and hse Genie spaces were unavailable…"). Generic-only fix: rewrite supervisor synthesis prompt + strip the phrase "Genie space" from all KB / proxy / rule strings, anonymise source-block headings. **No tenant-specific label tables.** Brainstorm citation policy (single voice vs neutral source attribution vs persona toggle) before any code. Detail in FEEDBACK_TRACKER.
 - **IDEA-015** — Guided Proxy Setup in visual Setup page. Separate Connection vs Proxy vs Backend Profile vs Advanced so report authors can configure UniBridge AI Proxy cleanly without editing JSON.
@@ -53,6 +53,7 @@
 
 | Session | Date | What |
 |---|---|---|
+| 43 | 2026-04-27 | **IDEA-009 + BUG-009 ✅ shipped** — configurable AI Insights cache TTL (0/5/15/30/60/120 min) threaded through readInsightsCache + writeInsightsCache + pruneInsightsCache. Supervisor history saves now fall back to the default profile's warehouseId via new `pickHistoryProfile` helper; proxy logs detailed entry / OK / FAILED audit lines. visual vitest 474/474 · proxy jest 78/78. |
 | 42 | 2026-04-27 | **IDEA-008 + IDEA-006 ✅ shipped** — clarifying questions stripped from Insights narrative are now routed to a "💬 Continue in Chat" chip strip + Chat answers extract trailing clarifiers as clickable suggested actions. `/assistant/home` surfaces per-profile `suggestedQuestions` from config.json. visual vitest 469/469. |
 | 41 | 2026-04-27 | **IDEA-016 phase 2** — generic env-var profile loader (`PROXY_PROFILE_<NAME>_<FIELD>` convention). Layers per-field with config.json profiles (env wins). 7 new jest cases. proxy jest 77/77. |
 | 40 | 2026-04-27 | **"Address everything" sweep — Waves 1-5** — IDEA-015 follow-ups (authMode in /health, draft-driven test buttons, "how to start proxy" help), IDEA-004 simplified landing (hero removed), IDEA-011 multi-space picker (1-9 additional, 10 total), IDEA-016 read-through `profileRegistry` scaffolding, Gateway MCP gap doc. Visual vitest 464/464 · proxy jest 70/70. |
@@ -90,9 +91,9 @@ See [auto-memory `roadmap_architecture.md`](C:\Users\rajes\.claude\projects\d--W
 
 ## 📋 Test counts (last green)
 
-- vitest: **469/469** (+5 IDEA-008 cases)
-- proxy jest: **77/77**
+- vitest: **474/474** (+5 IDEA-009 cases)
+- proxy jest: **78/78** (+1 BUG-009 case)
 - tsc / eslint: clean
-- `.\build.ps1`: PASS — `.pbiviz` 212.8 KB
+- `.\build.ps1`: PASS — `.pbiviz` 213.3 KB
 
-_Last updated: Session 42 — IDEA-008 + IDEA-006 (clarifier follow-ups + curated suggestions) (2026-04-27)_
+_Last updated: Session 43 — IDEA-009 cache TTL + BUG-009 supervisor history fallback (2026-04-27)_

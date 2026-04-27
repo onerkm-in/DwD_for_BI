@@ -62,6 +62,8 @@ export interface GenieVisualSettings {
     devMode: boolean;
     insightsPrompt: string;
     refreshInsights: boolean;
+    /** IDEA-009: AI Insights cache TTL in minutes. 0 = disabled. */
+    insightsCacheTtlMinutes: number;
     ucRowFiltersEnforced: boolean;
     ucColumnMasksEnforced: boolean;
     authMode: AuthMode;
@@ -394,7 +396,27 @@ class InsightsGroup extends FormattingSettingsGroup {
         value: false
     });
 
-    slices = [this.insightsPrompt, this.refreshInsights];
+    // IDEA-009: configurable cache TTL. The default 30-min cache survives
+    // PBI page-switches and theme-applies so users don't pay 5 stages of
+    // Genie latency for an unchanged scope. Authors with fast-moving data
+    // can shorten or disable it; authors with stable data can extend.
+    // Stored in minutes; 0 = disabled.
+    insightsCacheTtlMinutes = new formattingSettings.ItemDropdown({
+        name: "insightsCacheTtlMinutes",
+        displayName: "AI Insights cache TTL",
+        description: "How long a generated AI Insights run is cached in memory + browser localStorage so PBI page-switches don't re-trigger the 5-stage Genie pipeline. Default 30 minutes — set to 0 to disable caching for fast-moving data, or extend for stable scopes.",
+        items: [
+            { value: "0",   displayName: "Disabled (always re-run)" },
+            { value: "5",   displayName: "5 minutes" },
+            { value: "15",  displayName: "15 minutes" },
+            { value: "30",  displayName: "30 minutes (default)" },
+            { value: "60",  displayName: "1 hour" },
+            { value: "120", displayName: "2 hours" }
+        ],
+        value: { value: "30", displayName: "30 minutes (default)" }
+    });
+
+    slices = [this.insightsPrompt, this.refreshInsights, this.insightsCacheTtlMinutes];
 }
 
 // ─── Group 5 · Appearance & Theme ────────────────────────────────────────────
@@ -910,6 +932,7 @@ export function toGenieVisualSettings(model: VisualFormattingSettingsModel): Gen
         devMode:               g.developer.devMode.value,
         insightsPrompt:        g.aiInsights.insightsPrompt.value,
         refreshInsights:       g.aiInsights.refreshInsights.value,
+        insightsCacheTtlMinutes: Math.max(0, parseInt(String(g.aiInsights.insightsCacheTtlMinutes.value?.value ?? "30"), 10) || 30),
         ucRowFiltersEnforced:  g.securityPosture.ucRowFiltersEnforced.value,
         ucColumnMasksEnforced: g.securityPosture.ucColumnMasksEnforced.value,
         authMode:              authValue,

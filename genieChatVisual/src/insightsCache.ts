@@ -9,7 +9,8 @@
 // Theme is intentionally NOT part of the key — theme changes should not bust.
 
 const CACHE_PREFIX = "dwd-ai-insights:v1:";
-const CACHE_TTL_MS = 30 * 60 * 1000;
+/** Default TTL when the caller doesn't pass an override (IDEA-009). */
+const DEFAULT_CACHE_TTL_MS = 30 * 60 * 1000;
 
 export interface CachedInsightsEntry {
     content: string;
@@ -74,9 +75,20 @@ function ls(): Storage | null {
     }
 }
 
-export function readInsightsCache(key: string, now: number = Date.now()): CachedInsightsEntry | null {
+/**
+ * Read an insights cache entry. The TTL is configurable per-call (IDEA-009)
+ * so the visual can pass `settings.insightsCacheTtlMinutes` through and
+ * authors can shorten / extend / disable caching without rebuilding. A TTL
+ * of 0 disables caching entirely (always returns null).
+ */
+export function readInsightsCache(
+    key: string,
+    now: number = Date.now(),
+    ttlMs: number = DEFAULT_CACHE_TTL_MS
+): CachedInsightsEntry | null {
+    if (ttlMs <= 0) return null; // caching disabled
     const mem = memoryCache.get(key);
-    if (mem && now - mem.generatedAt < CACHE_TTL_MS) return mem;
+    if (mem && now - mem.generatedAt < ttlMs) return mem;
     if (mem) memoryCache.delete(key);
 
     const store = ls();
@@ -85,7 +97,7 @@ export function readInsightsCache(key: string, now: number = Date.now()): Cached
         const raw = store.getItem(key);
         if (!raw) return null;
         const parsed = JSON.parse(raw) as CachedInsightsEntry;
-        if (!parsed?.generatedAt || now - parsed.generatedAt >= CACHE_TTL_MS) {
+        if (!parsed?.generatedAt || now - parsed.generatedAt >= ttlMs) {
             try { store.removeItem(key); } catch { /* ignore */ }
             return null;
         }
@@ -96,7 +108,8 @@ export function readInsightsCache(key: string, now: number = Date.now()): Cached
     }
 }
 
-export function writeInsightsCache(key: string, entry: CachedInsightsEntry): void {
+export function writeInsightsCache(key: string, entry: CachedInsightsEntry, ttlMs: number = DEFAULT_CACHE_TTL_MS): void {
+    if (ttlMs <= 0) return; // caching disabled — silent skip
     memoryCache.set(key, entry);
     const store = ls();
     if (!store) return;
@@ -118,7 +131,7 @@ export function clearInsightsCache(key: string): void {
 // Test-only helper. Prunes stale entries from localStorage based on TTL.
 // Not wired into the runtime — call from a maintenance routine if cache
 // growth becomes a concern.
-export function pruneInsightsCache(now: number = Date.now()): number {
+export function pruneInsightsCache(now: number = Date.now(), ttlMs: number = DEFAULT_CACHE_TTL_MS): number {
     const store = ls();
     if (!store) return 0;
     let removed = 0;
@@ -133,7 +146,7 @@ export function pruneInsightsCache(now: number = Date.now()): number {
                 const raw = store.getItem(k);
                 if (!raw) continue;
                 const parsed = JSON.parse(raw);
-                if (!parsed?.generatedAt || now - parsed.generatedAt >= CACHE_TTL_MS) {
+                if (!parsed?.generatedAt || now - parsed.generatedAt >= ttlMs) {
                     store.removeItem(k);
                     memoryCache.delete(k);
                     removed++;
@@ -147,4 +160,4 @@ export function pruneInsightsCache(now: number = Date.now()): number {
     return removed;
 }
 
-export const _internals = { CACHE_TTL_MS, CACHE_PREFIX };
+export const _internals = { DEFAULT_CACHE_TTL_MS, CACHE_PREFIX };

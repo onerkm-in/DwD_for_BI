@@ -895,6 +895,39 @@ describe('GET /assistant/profiles — friendly metadata for the Setup screen (BU
     });
 });
 
+describe('POST /history — supervisor warehouse fallback (BUG-009)', () => {
+    // /history POST calls cfg() multiple times during one request (resolveProfile,
+    // historyTableFor, pickHistoryProfile). mockReturnValue keeps the override
+    // stable for the full request; restore in afterEach so we don't pollute
+    // the rest of the suite.
+    const NO_WAREHOUSE_CONFIG = JSON.stringify({
+        ...MOCK_CONFIG_BASE,
+        profiles: {
+            supervisor: {
+                type: 'supervisor-local',
+                host: 'https://x.azuredatabricks.net',
+                token: 'dapi-x',
+                spaceId: 'sp-supervisor'
+                // no warehouseId
+            },
+            default: { host: 'https://x.azuredatabricks.net', token: 'dapi-y', spaceId: 'sp-default' },
+            analytics: { host: 'https://x.azuredatabricks.net', token: 'dapi-z', spaceId: 'sp-analytics' }
+        }
+    });
+
+    beforeEach(() => fs.readFileSync.mockReturnValue(NO_WAREHOUSE_CONFIG));
+    afterEach(() => fs.readFileSync.mockReturnValue(JSON.stringify(MOCK_CONFIG_BASE)));
+
+    it('returns 400 with a descriptive error when no profile has a warehouseId', async () => {
+        const res = await request(app)
+            .post('/history')
+            .send({ assistantProfile: 'supervisor', viewerUserKey: 'u@example.com', question: 'q', answer: 'a' });
+        expect(res.status).toBe(400);
+        expect(res.body.error).toMatch(/No warehouseId configured/i);
+        expect(res.body.error).toMatch(/supervisor/);
+    });
+});
+
 describe('loadEnvProfiles — generic env-var profile loader (IDEA-016 phase 2)', () => {
     it('parses PROXY_PROFILE_<NAME>_<FIELD> entries into a profile map', () => {
         const profiles = loadEnvProfiles({
