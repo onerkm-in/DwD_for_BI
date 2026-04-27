@@ -53,6 +53,7 @@
 
 | Session | Date | What |
 |---|---|---|
+| 45 | 2026-04-27 | **Chat respects chart-type intent** — `detectViewIntent` parses the user's question for explicit chart/view cues ("bar chart of sales by region", "pie of profit", "show as table"). When the requested view is available the chat answer renders directly in that view + chart type, skipping the auto-default. 18 new vitest cases. visual vitest 492/492. |
 | 44 | 2026-04-27 | **Progress widget polish** — auto-collapse on completion (failed runs stay expanded), 22 px circular chevron toggle (rotates 180° on toggle), `ProgressStep.subLabel` for live Genie sub-status in muted parens after the polished verb. New `scripts/Check-Credentials.ps1` to scan tracked PBI files for PAT-shaped strings before push. |
 | 43 | 2026-04-27 | **IDEA-009 + BUG-009 ✅ shipped** — configurable AI Insights cache TTL (0/5/15/30/60/120 min) threaded through readInsightsCache + writeInsightsCache + pruneInsightsCache. Supervisor history saves now fall back to the default profile's warehouseId via new `pickHistoryProfile` helper; proxy logs detailed entry / OK / FAILED audit lines. visual vitest 474/474 · proxy jest 78/78. |
 | 42 | 2026-04-27 | **IDEA-008 + IDEA-006 ✅ shipped** — clarifying questions stripped from Insights narrative are now routed to a "💬 Continue in Chat" chip strip + Chat answers extract trailing clarifiers as clickable suggested actions. `/assistant/home` surfaces per-profile `suggestedQuestions` from config.json. visual vitest 469/469. |
@@ -92,9 +93,9 @@ See [auto-memory `roadmap_architecture.md`](C:\Users\rajes\.claude\projects\d--W
 
 ## 📋 Test counts (last green)
 
-- vitest: **474/474** (+5 IDEA-009 cases)
-- proxy jest: **78/78** (+1 BUG-009 case)
+- vitest: **492/492** (+18 detectViewIntent cases)
+- proxy jest: **78/78**
 - tsc / eslint: clean
-- `.\build.ps1`: PASS — `.pbiviz` 213.3 KB
+- `.\build.ps1`: PASS — `.pbiviz` 214 KB
 
-_Last updated: Session 44 — progress widget polish (auto-collapse · chevron · live sub-status) + credential scanner (2026-04-27)_
+_Last updated: Session 45 — chat respects chart-type intent in user questions (2026-04-27)_

@@ -15,6 +15,34 @@
 
 ---
 
+### Session 45 — 2026-04-27 — Chat respects explicit chart-type intent in user questions
+
+**Status**: Shipped. When a business user asks "show me a bar chart of sales by region" or "pie of profit by category", the chat answer now opens directly in the requested view + chart type instead of falling back to the auto-detected default.
+
+- `[NEW]` `genieChatVisual/src/visualHelpers.ts` — `detectViewIntent(question) → { viewMode?, chartType? }`. Order-sensitive matcher: more-specific phrases (`clustered bar`, `pie chart`, `donut`) match before generic ones (`bar`, `chart`). Recognises explicit table, SQL, donut/pie, clustered-bar, bar, line, area, and generic chart cues. New exported types `ForcedViewMode` and `ViewIntent`.
+- `[UPDATED]` `genieChatVisual/src/visual.tsx` — `ChatMessageViewModel.forcedChartType?: ChartKind`. At message finalisation in `runAssistant`, the user's question is run through `detectViewIntent`. If the requested view is in the response's `availableMessageViews`, it overrides the default; the `chartType` is stored on the message. Both Insights and Chat go through the same path so curated chip prompts work too.
+- `[UPDATED]` `genieChatVisual/src/visual.tsx` — `GenieChart` accepts an optional `preferredChart` prop. If passed, it becomes the initial chart type (and the controlled value resets when the prop changes via `useEffect`); the user can still manually flip the chart selector dropdown after that. Auto-recommendation kicks in when `preferredChart` is undefined.
+- `[UPDATED]` `genieChatVisual/src/visual.tsx` — chart render call site passes `message.forcedChartType` to `GenieChart`.
+- `[UPDATED]` `genieChatVisual/tests/visualHelpers.test.ts` — 18 new vitest cases under `detectViewIntent — chart-type intent in user questions`. Coverage: 14 explicit-cue questions (bar, donut, pie, line, trend, area, clustered/grouped/side-by-side, generic chart, visualise/visualize, table, SQL), plain analytical questions return `{}`, null/empty input handled, specific phrases beat generic ones (clustered bar > bar), table cue beats embedded chart keyword.
+
+**Validation:** visual vitest **492/492** (was 474; +18) · proxy jest 78/78 unchanged · tsc + lint clean · `.\build.ps1` PASS · `.pbiviz` 214 KB. Redeployed.
+
+**`[TRIPWIRE]` — `detectViewIntent` order matters**
+The matcher tests specific patterns before generic ones. Don't refactor to a regex-OR with the same precedence — "clustered bar" must match before "bar", "pie chart" must match before "chart". The test `matches more-specific phrases before more-generic ones` locks this in.
+
+**`[TRIPWIRE]` — Forced view only takes effect when actually available**
+A "show as SQL" intent is honoured only when `getAvailableMessageViews` includes `sql` (i.e. the response has SQL + the visual has `showSql` enabled). Otherwise the default view is used. This prevents a user request from breaking a response that doesn't carry the requested data.
+
+**Live-test plan**
+1. Open `PBI/DwD_PBI_Demo.pbip` → Proxy · Single Space.
+2. In the Chat tab, ask: "show me a bar chart of total sales by region" → answer should render directly in the Chart view with bar selected.
+3. Ask: "give me a pie of profit by category" → Chart view with donut selected.
+4. Ask: "what were total sales last year?" (no chart cue) → renders narrative as before.
+5. Ask: "show this as a table" → Table view (when query result available).
+6. The chart-type dropdown remains usable, so the user can still flip charts after the initial render.
+
+---
+
 ### Session 44 — 2026-04-27 — Progress polish: auto-collapse · chevron toggle · live sub-status
 
 **Status**: Three small UX refinements after live-test feedback. All shipped.

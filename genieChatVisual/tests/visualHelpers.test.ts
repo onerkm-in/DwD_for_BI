@@ -81,6 +81,7 @@ import {
     isCalendarYear,
     stripClarifyingQuestions,
     extractAndStripClarifiers,
+    detectViewIntent,
     type FormatRule,
     type ChartSeriesPoint,
     type ChartRange,
@@ -541,6 +542,50 @@ describe('extractAndStripClarifiers (IDEA-008)', () => {
         ].join('\n');
         const r = extractAndStripClarifiers(input);
         expect(r.clarifiers.length).toBe(3);
+    });
+});
+
+describe('detectViewIntent — chart-type intent in user questions', () => {
+    it.each([
+        ['show me a bar chart of sales by region',          { viewMode: 'chart', chartType: 'bar' }],
+        ['give me a pie of profit by category',             { viewMode: 'chart', chartType: 'donut' }],
+        ['donut chart of segments',                          { viewMode: 'chart', chartType: 'donut' }],
+        ['line chart of monthly revenue',                    { viewMode: 'chart', chartType: 'line' }],
+        ['plot the trend over time',                         { viewMode: 'chart', chartType: 'line' }],
+        ['area chart of cumulative sales',                   { viewMode: 'chart', chartType: 'area' }],
+        ['clustered bar of sales by category and region',    { viewMode: 'chart', chartType: 'clustered-bar' }],
+        ['grouped bar showing two measures',                 { viewMode: 'chart', chartType: 'clustered-bar' }],
+        ['side-by-side bar of sales vs profit',              { viewMode: 'chart', chartType: 'clustered-bar' }],
+        ['just show me a chart',                             { viewMode: 'chart' }],
+        ['visualise this',                                   { viewMode: 'chart' }],
+        ['visualize the breakdown',                          { viewMode: 'chart' }],
+        ['show this as a table',                             { viewMode: 'table' }],
+        ['can I see the underlying sql?',                    { viewMode: 'sql' }]
+    ] as const)('"%s" → %p', (q, expected) => {
+        const r = detectViewIntent(q);
+        expect(r).toEqual(expected);
+    });
+
+    it('returns an empty object for plain analytical questions', () => {
+        expect(detectViewIntent('what were total sales last year?')).toEqual({});
+        expect(detectViewIntent('which customer has the highest lifetime revenue')).toEqual({});
+        expect(detectViewIntent('summarise the headline KPIs')).toEqual({});
+    });
+
+    it('handles null / empty input', () => {
+        expect(detectViewIntent('')).toEqual({});
+        expect(detectViewIntent(null)).toEqual({});
+        expect(detectViewIntent(undefined)).toEqual({});
+    });
+
+    it('matches more-specific phrases before more-generic ones (clustered bar wins over bar)', () => {
+        expect(detectViewIntent('clustered bar chart of sales by region and category').chartType).toBe('clustered-bar');
+        expect(detectViewIntent('show me a grouped bar graph').chartType).toBe('clustered-bar');
+    });
+
+    it('table cue beats chart cue when both are present (explicit table wins)', () => {
+        // "show me a table of bar sales" — user asked for a table
+        expect(detectViewIntent('show me a table of bar sales')).toEqual({ viewMode: 'table' });
     });
 });
 

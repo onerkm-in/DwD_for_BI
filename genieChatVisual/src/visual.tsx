@@ -61,6 +61,7 @@ import {
     CHART_OPTIONS,
     ChartKind,
     ChartRange,
+    detectViewIntent,
     ChartSeriesPoint,
     ClusteredSeriesPoint,
     collectHighlights,
@@ -209,6 +210,10 @@ interface ChatMessageViewModel extends GenieMessage {
      * per Genie helper the supervisor fans out to; state transitions
      * pending → active → done/failed as NDJSON events arrive. */
     helperChips?: HelperChipView[];
+    /** Forced chart type derived from the user's question intent
+     * ("show me a bar chart of …"). When set, the chart renderer uses
+     * this instead of the auto-recommended chart kind. */
+    forcedChartType?: ChartKind;
 }
 
 interface AppProps {
@@ -933,11 +938,24 @@ function App(props: AppProps) {
                     seen.add(k);
                     return true;
                 });
+                // Detect chart-type / view intent from the user's question
+                // ("show me a bar chart of sales by region", "pie of profit
+                // by category"). When the user asked for a specific view
+                // and that view is actually available for the response,
+                // honour it instead of the auto-default. Otherwise fall
+                // back to the recommended view.
+                const intent = detectViewIntent(trimmed);
+                const available = getAvailableMessageViews(response, canShowSql, canShowTrace);
+                const intentView = intent.viewMode && available.includes(intent.viewMode)
+                    ? intent.viewMode
+                    : null;
+                const defaultView = getDefaultViewMode(response, canShowSql, canShowTrace);
                 return {
                     ...response,
                     id: response.id || pendingId,
                     role: "assistant" as MessageRole,
-                    viewMode: getDefaultViewMode(response, canShowSql, canShowTrace),
+                    viewMode: intentView ?? defaultView,
+                    forcedChartType: intent.chartType,
                     sourceQuestion: trimmed,
                     suggestedActions: enrichedActions.length ? enrichedActions : response.suggestedActions
                 };
@@ -3364,7 +3382,7 @@ function renderMessageBody(
             <div className="gn-chart-wrap">
                 {toggles}
                 {view === "chart"
-                    ? <GenieChart columns={message.queryResult.columns} rows={message.queryResult.rows} />
+                    ? <GenieChart columns={message.queryResult.columns} rows={message.queryResult.rows} preferredChart={message.forcedChartType} />
                     : <GenieTable columns={message.queryResult.columns} rows={message.queryResult.rows} />
                 }
                 <div className="gn-chart-meta">
@@ -3437,13 +3455,19 @@ function GenieTable(props: { columns: string[]; rows: any[][] }) {
     );
 }
 
-function GenieChart(props: { columns: string[]; rows: any[][] }) {
+function GenieChart(props: { columns: string[]; rows: any[][]; preferredChart?: ChartKind }) {
     const dataShape = useMemo(() => analyzeDataShape(props.columns, props.rows), [props.columns, props.rows]);
     const recommended = dataShape.recommended;
-    const [chartType, setChartType] = useState<ChartKind>(recommended);
+    // If the question carried an explicit chart-type cue ("show me a bar
+    // chart of …") the parent passes preferredChart, which beats the
+    // auto-recommendation. Otherwise we use the recommendation.
+    const initial: ChartKind = props.preferredChart ?? recommended;
+    const [chartType, setChartType] = useState<ChartKind>(initial);
 
-    // Reset chart type when recommendation changes (new query)
-    useEffect(() => { setChartType(recommended); }, [recommended]);
+    // Reset chart type when recommendation OR the preferred override
+    // changes (new query, or a different question with a different
+    // explicit chart ask).
+    useEffect(() => { setChartType(initial); }, [initial]);
 
     if (!dataShape.series.length && !dataShape.clustered.length) {
         return <div className="gn-msg-body">This result does not contain a chartable series. Switch to table or narrative view.</div>;

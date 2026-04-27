@@ -1093,6 +1093,77 @@ export function isRankOrIndexColumn(colName: string, values: number[]): boolean 
     return false;
 }
 
+/**
+ * Lightweight intent detector for business-user phrasing.
+ *
+ * Scans a question for explicit chart-type / view cues so the chat path
+ * can honour requests like "show me a bar chart of sales by region" or
+ * "give me a pie of profit by category" instead of falling through to
+ * the auto-detected recommendation. Returns an empty object when the
+ * question carries no explicit cue — caller then uses the default
+ * view + auto-recommended chart type.
+ *
+ * Recognised cues (case-insensitive):
+ *   • table            → "show as table", "in tabular form", "a table"
+ *   • sql              → "show me the sql", "underlying sql", "in sql"
+ *   • bar              → "bar chart", "bar graph", just "bar"
+ *   • clustered-bar    → "clustered bar", "grouped bar", "side-by-side"
+ *   • line             → "line chart", "line graph", "trend line"
+ *   • area             → "area chart", "area graph"
+ *   • donut            → "donut", "doughnut", "pie chart"
+ *   • generic chart    → "show as a chart", "visualise", "graph it"
+ *
+ * Order matters: more specific phrases (e.g. "clustered bar") match
+ * before the generic ones (e.g. "bar") so a clustered-bar request
+ * doesn't degrade to a plain bar chart.
+ */
+export type ForcedViewMode = "chart" | "table" | "narrative" | "sql";
+
+export interface ViewIntent {
+    /** Explicit view-mode override (when caller's available views allow it). */
+    viewMode?: ForcedViewMode;
+    /** Forced chart type — only meaningful when viewMode === "chart". */
+    chartType?: ChartKind;
+}
+
+export function detectViewIntent(question: string | null | undefined): ViewIntent {
+    const q = String(question || "").toLowerCase();
+    if (!q) return {};
+
+    // Table — match before chart so "show me a table of bar sales" is a table.
+    if (/\b(?:as|in)\s+(?:a\s+)?table\b|\bshow\s+(?:me\s+)?(?:a\s+)?table\b|\btabular\b/.test(q)) {
+        return { viewMode: "table" };
+    }
+    // SQL
+    if (/\bshow\s+(?:me\s+)?(?:the\s+)?sql\b|\b(?:as|in)\s+sql\b|\b(?:underlying|generated)\s+sql\b/.test(q)) {
+        return { viewMode: "sql" };
+    }
+
+    // Specific chart types — order: specific → generic.
+    if (/\b(?:donut|doughnut|pie)(?:\s*(?:chart|graph))?\b/.test(q)) {
+        return { viewMode: "chart", chartType: "donut" };
+    }
+    if (/\b(?:clustered|grouped|side[-\s]?by[-\s]?side)\s+bar\b/.test(q)) {
+        return { viewMode: "chart", chartType: "clustered-bar" };
+    }
+    if (/\bbar(?:\s*(?:chart|graph))?\b/.test(q)) {
+        return { viewMode: "chart", chartType: "bar" };
+    }
+    if (/\bline(?:\s*(?:chart|graph))?\b|\btrend(?:line)?\b/.test(q)) {
+        return { viewMode: "chart", chartType: "line" };
+    }
+    if (/\barea(?:\s*(?:chart|graph))?\b/.test(q)) {
+        return { viewMode: "chart", chartType: "area" };
+    }
+
+    // Generic chart ask without specific type — leave chart auto-pick.
+    if (/\bvisuali[sz]e\b|\b(?:show\s+(?:me\s+)?)?(?:as\s+a\s+|in\s+a\s+)?chart\b|\bgraph\s+it\b|\bplot\s+it\b/.test(q)) {
+        return { viewMode: "chart" };
+    }
+
+    return {};
+}
+
 export function analyzeDataShape(columns: string[], rows: any[][]): DataShape {
     if (!columns.length || !rows.length) {
         return { series: [], clustered: [], numericColCount: 0, rowCount: 0, recommended: "bar" };
