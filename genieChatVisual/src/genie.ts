@@ -632,6 +632,7 @@ export class GenieClient {
                 port: data?.port,
                 databricksApp: !!data?.databricksApp,
                 appName: data?.appName ?? undefined,
+                authMode: data?.authMode === "sharedKey" || data?.authMode === "anonymous" ? data.authMode : undefined,
                 raw: data
             };
         } catch (err: any) {
@@ -801,6 +802,8 @@ export interface ProxyHealthInfo {
     port?: number;
     databricksApp?: boolean;
     appName?: string;
+    /** Whether the proxy requires the X-Genie-Key header (BUG-002 + IDEA-015). */
+    authMode?: "sharedKey" | "anonymous";
     /** Raw /health body for advanced surfaces; do NOT show to end users. */
     raw?: any;
 }

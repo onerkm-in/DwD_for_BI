@@ -465,13 +465,20 @@ function auditLog(req, { profileName, spaceId, action, status, detail }) {
 // ── Health ────────────────────────────────────────────────────────────────────
 app.get('/health', (_req, res) => {
     const c = cfg();
+    // authMode is whether the proxy enforces an X-Genie-Key shared secret.
+    // We never reveal the secret itself — just whether it's configured.
+    const authMode = (process.env.PROXY_SHARED_KEY || c.sharedKey) ? 'sharedKey' : 'anonymous';
+    // Profile entries with a leading underscore are documentation, not real
+    // profiles — filter them out of the public listing (BUG-013 + IDEA-015).
+    const profileNames = Object.keys(c.profiles ?? {}).filter(n => !n.startsWith('_'));
     res.json({
         ok: true,
-        profiles: Object.keys(c.profiles ?? {}),
+        profiles: profileNames,
         port: c.port,
         configSource: c.configSource || 'config.json',
         databricksApp: Boolean(process.env.DATABRICKS_APP_NAME),
         appName: process.env.DATABRICKS_APP_NAME || null,
+        authMode,
     });
 });
 

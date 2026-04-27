@@ -2412,16 +2412,23 @@ function SetupPanel(props: {
         setIsEditing(false);
     };
 
+    // Connectivity + Test Question buttons run against the IN-PROGRESS draft
+    // when the user is editing, so they can validate a new connection
+    // BEFORE clicking Apply Changes (IDEA-015 follow-up). When not editing,
+    // they fall back to the persisted settings as before.
+    const targetConfig = (): GenieVisualSettings => isEditing
+        ? { ...props.settings, ...draft }
+        : props.settings;
     const runConnectivityCheck = async () => {
         setHealthCheck({ kind: "running", label: "Checking connection..." });
-        const client = new GenieClient(props.settings);
+        const client = new GenieClient(targetConfig());
         const res = await client.testConnection();
         setHealthCheck({ kind: res.ok ? "ok" : "error", label: res.detail });
     };
 
     const runTestQuestion = async () => {
         setTestQuestion({ kind: "running", label: "Running a lightweight validation question..." });
-        const client = new GenieClient(props.settings);
+        const client = new GenieClient(targetConfig());
         const res = await client.testQuestion();
         setTestQuestion({ kind: res.ok ? "ok" : "error", label: res.detail });
     };
@@ -2585,6 +2592,10 @@ function ProxyStatusBanner(props: {
                 <div className="gn-proxy-banner-text">
                     <strong>Proxy offline</strong>
                     <span>{props.health.error || "The UniBridge AI Proxy is not reachable at the configured URL."}</span>
+                    <span className="gn-proxy-banner-help">
+                        To start it locally, open a terminal at the project root and run
+                        <code> node proxy/server.js</code>, then click Retry.
+                    </span>
                 </div>
                 <button
                     type="button"
@@ -2600,6 +2611,11 @@ function ProxyStatusBanner(props: {
 
     const profileCount = props.health.profiles?.length ?? 0;
     const configSource = props.health.configSource || "unknown";
+    const authLabel = props.health.authMode === "sharedKey"
+        ? "shared-key auth"
+        : props.health.authMode === "anonymous"
+            ? "anonymous (local)"
+            : null;
     return (
         <div className="gn-proxy-banner gn-proxy-banner--ok" role="status">
             <span className="gn-proxy-banner-dot gn-proxy-banner-dot--ok" aria-hidden="true" />
@@ -2607,6 +2623,7 @@ function ProxyStatusBanner(props: {
                 <strong>Proxy connected</strong>
                 <span>
                     {profileCount} profile{profileCount === 1 ? "" : "s"} available · config source: <code>{configSource}</code>
+                    {authLabel ? ` · ${authLabel}` : ""}
                     {props.health.databricksApp ? " · Databricks Apps" : ""}
                     {props.health.port ? ` · port ${props.health.port}` : ""}
                 </span>
@@ -2949,11 +2966,13 @@ function WelcomeSection(props: {
 }) {
     return (
         <div className="gn-welcome">
-            <div className="gn-welcome-icon"><svg aria-hidden="true" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M3 3h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-4l-3 3v-3H3a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" fill="#fff"/><path d="M10 5l.9 2.1L13 8l-2.1.9L10 11l-.9-2.1L7 8l2.1-.9L10 5z" fill="currentColor"/></svg></div>
-            <h3>UniBridge AI for Power BI</h3>
-            <p>{getRoleSubtitle(props.roleMode)}</p>
-
-            {props.home.snapshot.length > 0 && (
+            {/* IDEA-004: hero logo + product name + role subtitle removed —
+                they duplicated the header content. The data-first snapshot
+                is now the primary landing element. The role subtitle moves
+                to a small caption only when no snapshot data is available
+                (so the cold-start state still has at least one line of
+                context). */}
+            {props.home.snapshot.length > 0 ? (
                 <div className="gn-welcome-snapshot">
                     {props.home.snapshot.slice(0, 4).map(card => (
                         <div key={`${card.label}-${card.value}`} className="gn-snapshot-pill">
@@ -2962,6 +2981,8 @@ function WelcomeSection(props: {
                         </div>
                     ))}
                 </div>
+            ) : (
+                <p className="gn-welcome-caption">{getRoleSubtitle(props.roleMode)}</p>
             )}
 
             <div className="gn-welcome-section">

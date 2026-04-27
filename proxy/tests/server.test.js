@@ -71,6 +71,28 @@ describe('GET /health', () => {
         expect(res.body.ok).toBe(true);
         expect(res.body.profiles).toEqual(expect.arrayContaining(['default', 'analytics']));
     });
+
+    it('reports authMode based on whether a sharedKey is configured (IDEA-015)', async () => {
+        const res = await request(app).get('/health');
+        // No PROXY_SHARED_KEY env var and no sharedKey in MOCK_CONFIG_BASE.
+        expect(res.body.authMode).toBe('anonymous');
+    });
+
+    it('filters _doc_* keys out of the public profile list (BUG-013 + IDEA-015)', async () => {
+        // mockReturnValueOnce to avoid leaking the mutated config into
+        // downstream tests in this file (the existing withConfig helper
+        // uses beforeEach/afterEach for the same reason).
+        fs.readFileSync.mockReturnValueOnce(JSON.stringify({
+            ...MOCK_CONFIG_BASE,
+            profiles: {
+                ...MOCK_CONFIG_BASE.profiles,
+                _doc_displayName: 'docs only',
+            },
+        }));
+        const res = await request(app).get('/health');
+        expect(res.body.profiles).not.toContain('_doc_displayName');
+        expect(res.body.profiles).toEqual(expect.arrayContaining(['default', 'analytics']));
+    });
 });
 
 // ── CORS headers ──────────────────────────────────────────────────────────────

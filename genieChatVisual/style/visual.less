@@ -1098,37 +1098,15 @@
     padding: 24px;
 }
 
-.gn-welcome-icon {
-    width: 52px;
-    height: 52px;
-    border-radius: 16px;
-    background: linear-gradient(135deg, var(--gn-accent, #1a6fd4) 0%, #1054a0 100%);
-    color: #fff;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 10px;
-    box-shadow: 0 4px 16px rgba(26, 111, 212, 0.32);
+// .gn-welcome-icon, .gn-welcome h3, .gn-welcome p removed in IDEA-004 —
+// the welcome surface is now data-first. A small caption is shown only
+// when the snapshot is empty (cold start) so the surface isn't blank.
 
-    svg {
-        width: 100%;
-        height: 100%;
-        color: #fff;
-    }
-}
-
-.gn-welcome h3 {
-    margin: 0;
-    font-size: 17px;
-    font-weight: 700;
-    letter-spacing: -0.02em;
-}
-
-.gn-welcome p {
+.gn-welcome-caption {
     margin: 0;
     max-width: 420px;
     color: @gn-text-muted;
-    font-size: 14px;
+    font-size: 13px;
 }
 
 .gn-welcome-snapshot {
@@ -4018,6 +3996,12 @@
     strong { font-size: 13px; color: @gn-text; }
     span   { color: @gn-text-muted; font-size: 11.5px; }
     code   { background: rgba(0,0,0,0.06); padding: 1px 4px; border-radius: 3px; font-size: 11px; }
+}
+
+.gn-proxy-banner-help {
+    margin-top: 4px;
+    font-size: 11px !important;
+    opacity: 0.85;
 }
 
 .gn-proxy-banner-dot {
