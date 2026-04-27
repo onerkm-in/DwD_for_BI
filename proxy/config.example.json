@@ -19,6 +19,7 @@
             "dataDomain": "sales data"
         },
         "_doc_displayName": "Optional. Friendly label shown in the visual's progress text and source attributions (e.g. 'Sales helper'). If omitted, falls back to a title-cased profile key.",
-        "_doc_dataDomain":  "Optional. Short noun phrase for what this helper covers (e.g. 'sales data', 'customer & returns data'). Used in step text like 'Sales helper is checking sales data'. If omitted, falls back to 'the data'."
+        "_doc_dataDomain":  "Optional. Short noun phrase for what this helper covers (e.g. 'sales data', 'customer & returns data'). Used in step text like 'Sales helper is checking sales data'. If omitted, falls back to 'the data'.",
+        "_doc_envProfiles": "IDEA-016 phase 2 — profiles can ALSO be layered via environment variables using the convention PROXY_PROFILE_<NAME>_<FIELD> (e.g. PROXY_PROFILE_SALES_HOST, PROXY_PROFILE_SALES_TOKEN, PROXY_PROFILE_SALES_SPACE_ID, PROXY_PROFILE_SALES_DISPLAY_NAME). Env vars MERGE per-field with config.json profiles of the same name (env wins) and append new profiles that don't exist in config.json. Useful for containerised / Databricks Apps deployments where committing config.json isn't possible. Field map: HOST, TOKEN, SPACE_ID, WAREHOUSE_ID, PROXY_KEY, DISPLAY_NAME, DATA_DOMAIN, AGENT_NAME, SYNTHESIS_ENDPOINT, SPACES (comma-separated), TYPE."
     }
 }

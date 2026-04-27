@@ -15,9 +15,15 @@
 
 ## 🟡 Next — Databricks-first closeout
 
-1. **Gateway MCP end-to-end** — drive the `tools/call` schema reconciliation through the `pg_genie_gateway` page on a dedicated branch. Plan + regression-risk gates locked in [`docs/GATEWAY_MCP_GAP.md`](docs/GATEWAY_MCP_GAP.md). 3 phases: isolated request path → envelope translation → live smoke. Hard rules: don't touch BUG-003 `extractAnswerText`, don't touch `progressVocab` core mappings, don't touch `connectionMatrix` validity.
-2. **IDEA-016 phase 2** — pluggable profile sources. The registry scaffolding shipped in Session 40 is the hook point; next steps are env-var loader, Databricks SQL profile table, secret-manager integration. Keep the registry sync; wrap any async I/O in a sync facade with a cache.
-3. **IDEA-015 final polish** — per-profile validate / test-question affordance (pick a profile + smoke without changing the live config). Today's banner already surfaces auth mode + offline help; this is incremental.
+(Empty — all queued items are now shipped or parked. See **Live-test pending** in the Now slot above and **Low priority parked** below.)
+
+---
+
+## 🟣 Low priority — parked
+
+- **Gateway MCP end-to-end** — explicitly parked per user direction. Plan + regression-risk gates locked in [`docs/GATEWAY_MCP_GAP.md`](docs/GATEWAY_MCP_GAP.md). High-risk, requires real Databricks AI Gateway + dedicated branch. Pick up when there's time and a workspace to test against; the demo page `pg_genie_gateway` already carries the experimental marker so users aren't surprised.
+- **IDEA-016 phase 3** — Databricks SQL profile table + secret manager loaders, layered behind the existing `profileRegistry`. Phase 2 (env-var loader) shipped in Session 41; phase 3 needs async I/O wrapped in a sync facade with a cache. Useful when an organisation already centralises secrets in Azure Key Vault / Databricks Secrets / AWS Secrets Manager.
+- **IDEA-019** — Azure OpenAI + AWS Bedrock demo pages (gated on real cloud-AI creds; IDEA-018 parent shipped).
 
 ---
 
@@ -28,6 +34,7 @@
 ---
 
 ## 🔵 Backlog — captured but not yet sequenced
+(Most of this section migrated to the per-issue tracker as items shipped. Remaining IDEA-006 / IDEA-008 / IDEA-009 / BUG-009 are the only open backlog items below.)
 
 - **BUG-013** — Supervisor fusion output leaks "Genie space" jargon and internal profile keys ("as reported by the sales Genie space", "ops and hse Genie spaces were unavailable…"). Generic-only fix: rewrite supervisor synthesis prompt + strip the phrase "Genie space" from all KB / proxy / rule strings, anonymise source-block headings. **No tenant-specific label tables.** Brainstorm citation policy (single voice vs neutral source attribution vs persona toggle) before any code. Detail in FEEDBACK_TRACKER.
 - **IDEA-015** — Guided Proxy Setup in visual Setup page. Separate Connection vs Proxy vs Backend Profile vs Advanced so report authors can configure UniBridge AI Proxy cleanly without editing JSON.
@@ -46,6 +53,7 @@
 
 | Session | Date | What |
 |---|---|---|
+| 41 | 2026-04-27 | **IDEA-016 phase 2** — generic env-var profile loader (`PROXY_PROFILE_<NAME>_<FIELD>` convention). Layers per-field with config.json profiles (env wins). 7 new jest cases. proxy jest 77/77. |
 | 40 | 2026-04-27 | **"Address everything" sweep — Waves 1-5** — IDEA-015 follow-ups (authMode in /health, draft-driven test buttons, "how to start proxy" help), IDEA-004 simplified landing (hero removed), IDEA-011 multi-space picker (1-9 additional, 10 total), IDEA-016 read-through `profileRegistry` scaffolding, Gateway MCP gap doc. Visual vitest 464/464 · proxy jest 70/70. |
 | 39 | 2026-04-27 | **BUG-002 ✅ FIXED + IDEA-015 partial** — `GenieClient.checkProxyHealth` + auto-running ProxyStatusBanner at the top of Setup (green/red/amber/neutral). Authors see "Proxy offline" the moment it happens. vitest 464/464. |
 | 38 | 2026-04-27 | **IDEA-018 shipped** — per-mode demo pages in `DwD_PBI_Demo` (Proxy · Single, Proxy · Multi-Space, Proxy · Supervisor, Direct, Gateway-WIP, Overview). Direct + Gateway commit blank credentials by design. |
@@ -82,8 +90,8 @@ See [auto-memory `roadmap_architecture.md`](C:\Users\rajes\.claude\projects\d--W
 ## 📋 Test counts (last green)
 
 - vitest: **464/464**
-- proxy jest: **70/70** (68 + 2 health authMode + _doc_*)
+- proxy jest: **77/77** (70 + 7 env-profile loader)
 - tsc / eslint: clean
 - `.\build.ps1`: PASS — `.pbiviz` 212.3 KB
 
-_Last updated: Session 40 — "address everything" sweep across Waves 1-5 (2026-04-27)_
+_Last updated: Session 41 — IDEA-016 phase 2 env-var profile loader; Gateway parked (2026-04-27)_

@@ -15,6 +15,30 @@
 
 ---
 
+### Session 41 — 2026-04-27 — IDEA-016 phase 2: generic env-var profile loader · Gateway parked
+
+**Status**: Pluggable profile sources phase 2 shipped — operations can now layer profiles via environment variables in addition to `config.json`. Gateway MCP explicitly parked as low priority per user direction.
+
+- `[NEW]` `proxy/server.js` — `loadEnvProfiles(env = process.env)` scans for `PROXY_PROFILE_<NAME>_<FIELD>` env vars and builds a profile map. Field map: `HOST` · `TOKEN` · `SPACE_ID` · `WAREHOUSE_ID` · `PROXY_KEY` · `DISPLAY_NAME` · `DATA_DOMAIN` · `AGENT_NAME` · `SYNTHESIS_ENDPOINT` · `SPACES` (comma-separated) · `TYPE`. Aliases for non-underscored variants (`SPACEID`, `DISPLAYNAME`, etc.). Longest-suffix match handles profile names that contain underscores (e.g. `PROXY_PROFILE_MY_SALES_HOST`).
+- `[UPDATED]` `proxy/server.js` — `mergeConfigWithEnvironment` now merges env profiles per-field with config.json (env wins on overlap; new env profiles append). Behaviour: a containerised deploy can override a single credential without rewriting `config.json`, and a fresh deploy with no `config.json` works entirely from env vars.
+- `[UPDATED]` `proxy/config.example.json` — new `_doc_envProfiles` documentation entry capturing the convention + field map. Reserved-key filtering already documented in `_doc_displayName` / `_doc_dataDomain`.
+- `[UPDATED]` `proxy/server.js` exports — `loadEnvProfiles` added to `module.exports` for tests.
+- `[UPDATED]` `proxy/tests/server.test.js` — 7 new jest cases under `loadEnvProfiles — generic env-var profile loader` + 1 layering integration test. Covers: parse single profile with all 6 standard fields; lower-cased name + multiple profiles; supervisor-local fields (`TYPE`, `AGENT_NAME`, `SYNTHESIS_ENDPOINT`, `SPACES`); skips empty values + reserved `_*` names + unknown fields; longest-suffix match for names with underscores; empty-input fallback; layering (env override of config.json `displayName`).
+- `[DOCS]` `AGENDA.md` — Gateway MCP moved to a new "Low priority — parked" section with reference to `docs/GATEWAY_MCP_GAP.md`. IDEA-019 (Azure OpenAI + AWS Bedrock demo pages) and IDEA-016 phase 3 (Databricks SQL / secret-manager loaders) also parked there. The Next-up queue is now empty — only live-test work remains for the user.
+
+**Validation:** visual vitest 464/464 unchanged · proxy jest **77/77** (was 70; +7 env-loader) · tsc + eslint clean · proxy syntax check exit 0. No visual changes this commit.
+
+**`[TRIPWIRE]` — env-var profile loader uses longest-suffix matching**
+A naïve match would split `PROXY_PROFILE_MY_SALES_SPACE_ID` into name=`MY_SALES_SPACE` + field=`ID`. The loader sorts known field suffixes by length descending and matches the longest one. If a future field name contains an underscore (e.g. `MULTI_REGION`), add it to `ENV_PROFILE_FIELDS` AND verify the longest-match still resolves correctly for any existing profile name.
+
+**`[TRIPWIRE]` — env profiles MERGE per-field, not replace whole**
+A `PROXY_PROFILE_DEFAULT_DISPLAY_NAME=foo` with no other env vars for `default` keeps every other field (host, token, spaceId, …) from `config.json` intact. This is what makes single-credential overrides safe in containerised deployments. Don't change to whole-profile replacement without auditing every operational deployment first.
+
+**`[TRIPWIRE]` — Gateway MCP is parked, not in flight**
+Per Session 41 user direction: do NOT start the Gateway end-to-end work mid-session. The full implementation plan + regression-risk gates live in `docs/GATEWAY_MCP_GAP.md`. Pick it up in a dedicated focused session against a real Databricks workspace with AI Gateway enabled.
+
+---
+
 ### Session 40 — 2026-04-27 — "Address everything" sweep · Waves 1-5
 
 **Status**: Five low-to-medium-risk closeout items shipped in disciplined waves. Gateway MCP (high risk) was deliberately deferred via a dedicated gap document so the next focused session can drive it without churn against the rest of the active work.

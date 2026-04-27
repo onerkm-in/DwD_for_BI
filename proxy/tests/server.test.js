@@ -46,7 +46,7 @@ jest.mock('fs', () => {
 jest.mock('@azure/identity', () => { throw new Error('not installed'); }, { virtual: true });
 
 const request = require('supertest');
-const { app, conversationMap, normalizeGenieResponse } = require('../server');
+const { app, conversationMap, normalizeGenieResponse, loadEnvProfiles } = require('../server');
 const fs = require('fs');
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
@@ -892,5 +892,102 @@ describe('GET /assistant/profiles — friendly metadata for the Setup screen (BU
         expect(names).not.toContain('_doc_displayName');
         expect(names).not.toContain('_doc_dataDomain');
         expect(names).toContain('default');
+    });
+});
+
+describe('loadEnvProfiles — generic env-var profile loader (IDEA-016 phase 2)', () => {
+    it('parses PROXY_PROFILE_<NAME>_<FIELD> entries into a profile map', () => {
+        const profiles = loadEnvProfiles({
+            PROXY_PROFILE_SALES_HOST: 'https://sales.azuredatabricks.net',
+            PROXY_PROFILE_SALES_TOKEN: 'dapi-sales',
+            PROXY_PROFILE_SALES_SPACE_ID: '01f1aaaaa',
+            PROXY_PROFILE_SALES_WAREHOUSE_ID: '6510111',
+            PROXY_PROFILE_SALES_DISPLAY_NAME: 'Sales helper',
+            PROXY_PROFILE_SALES_DATA_DOMAIN: 'sales data',
+            UNRELATED_VAR: 'ignore me'
+        });
+        expect(profiles).toEqual({
+            sales: {
+                host: 'https://sales.azuredatabricks.net',
+                token: 'dapi-sales',
+                spaceId: '01f1aaaaa',
+                warehouseId: '6510111',
+                displayName: 'Sales helper',
+                dataDomain: 'sales data'
+            }
+        });
+    });
+
+    it('lower-cases the profile name and supports multiple profiles', () => {
+        const profiles = loadEnvProfiles({
+            PROXY_PROFILE_CUSTOMER_HOST: 'https://x.azuredatabricks.net',
+            PROXY_PROFILE_CUSTOMER_SPACE_ID: '01f1bbbbb',
+            PROXY_PROFILE_OPS_HOST: 'https://y.azuredatabricks.net',
+            PROXY_PROFILE_OPS_SPACE_ID: '01f1ccccc'
+        });
+        expect(Object.keys(profiles).sort()).toEqual(['customer', 'ops']);
+        expect(profiles.customer.host).toBe('https://x.azuredatabricks.net');
+        expect(profiles.ops.host).toBe('https://y.azuredatabricks.net');
+    });
+
+    it('parses supervisor-local profile fields (TYPE, AGENT_NAME, SYNTHESIS_ENDPOINT, SPACES)', () => {
+        const profiles = loadEnvProfiles({
+            PROXY_PROFILE_SUPER_TYPE: 'supervisor-local',
+            PROXY_PROFILE_SUPER_AGENT_NAME: 'TestSupervisor',
+            PROXY_PROFILE_SUPER_SYNTHESIS_ENDPOINT: 'databricks-meta-llama-3-3-70b-instruct',
+            PROXY_PROFILE_SUPER_SPACES: 'sales, customer , ops,hse'
+        });
+        expect(profiles.super).toEqual({
+            type: 'supervisor-local',
+            agentName: 'TestSupervisor',
+            synthesisEndpoint: 'databricks-meta-llama-3-3-70b-instruct',
+            spaces: ['sales', 'customer', 'ops', 'hse']
+        });
+    });
+
+    it('skips empty values + reserved (_*) names + unknown fields', () => {
+        const profiles = loadEnvProfiles({
+            PROXY_PROFILE_SALES_HOST: '',
+            PROXY_PROFILE_SALES_TOKEN: 'dapi-x',
+            PROXY_PROFILE__DOC_DISPLAYNAME: 'reserved',
+            PROXY_PROFILE_SALES_UNKNOWN_FIELD: 'ignore'
+        });
+        expect(profiles.sales).toEqual({ token: 'dapi-x' });
+        expect(profiles).not.toHaveProperty('_doc');
+    });
+
+    it('handles profile names containing underscores (longest-suffix match)', () => {
+        const profiles = loadEnvProfiles({
+            PROXY_PROFILE_MY_SALES_HOST: 'https://x.azuredatabricks.net',
+            PROXY_PROFILE_MY_SALES_SPACE_ID: '01f1ddddd'
+        });
+        expect(profiles.my_sales).toEqual({
+            host: 'https://x.azuredatabricks.net',
+            spaceId: '01f1ddddd'
+        });
+    });
+
+    it('returns an empty object when no PROXY_PROFILE_* vars are set', () => {
+        expect(loadEnvProfiles({})).toEqual({});
+        expect(loadEnvProfiles({ DATABRICKS_HOST: 'https://x' })).toEqual({});
+    });
+});
+
+describe('env-var profile layering — overrides config.json fields per-profile', () => {
+    it('an env profile with the same name as a config.json profile overrides matching fields', async () => {
+        // Combine the doc filter pattern + env-var injection for this single
+        // request only (mockReturnValueOnce). The env var stays set for the
+        // duration of this test thanks to the layered merge in cfg().
+        const ORIG = process.env.PROXY_PROFILE_DEFAULT_DISPLAY_NAME;
+        process.env.PROXY_PROFILE_DEFAULT_DISPLAY_NAME = 'Default helper (env-overridden)';
+        try {
+            const res = await request(app).get('/assistant/profiles');
+            const def = res.body.find(p => p.name === 'default');
+            expect(def).toBeDefined();
+            expect(def.displayName).toBe('Default helper (env-overridden)');
+        } finally {
+            if (ORIG === undefined) delete process.env.PROXY_PROFILE_DEFAULT_DISPLAY_NAME;
+            else process.env.PROXY_PROFILE_DEFAULT_DISPLAY_NAME = ORIG;
+        }
     });
 });

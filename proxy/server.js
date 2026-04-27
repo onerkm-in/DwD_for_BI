@@ -66,8 +66,90 @@ function envConfig() {
     };
 }
 
+/**
+ * Generic env-var profile loader (IDEA-016 phase 2).
+ *
+ * Convention:  PROXY_PROFILE_<NAME>_<FIELD>=value
+ *   PROXY_PROFILE_SALES_HOST=https://...
+ *   PROXY_PROFILE_SALES_TOKEN=dapi...
+ *   PROXY_PROFILE_SALES_SPACE_ID=01f1...
+ *   PROXY_PROFILE_SALES_WAREHOUSE_ID=6510...
+ *   PROXY_PROFILE_SALES_DISPLAY_NAME=Sales helper
+ *   PROXY_PROFILE_SALES_DATA_DOMAIN=sales data
+ *   PROXY_PROFILE_SALES_PROXY_KEY=...
+ *   PROXY_PROFILE_SALES_TYPE=supervisor-local      (optional)
+ *
+ * Names are case-insensitive in the env var (NAME is uppercased) and
+ * lower-cased on output to match the config.json convention. Underscored
+ * field names map to camelCase: SPACE_ID -> spaceId, DATA_DOMAIN ->
+ * dataDomain, etc. Unknown fields are ignored.
+ *
+ * Layering rule: env profiles MERGE into config.json profiles by name.
+ * Per-field overrides are allowed (env wins). New profiles that don't
+ * exist in config.json are appended. This lets a containerised deploy
+ * override creds without rewriting config.json, and lets a fresh deploy
+ * with no config.json work entirely from env vars.
+ */
+const ENV_PROFILE_FIELDS = {
+    HOST: 'host',
+    TOKEN: 'token',
+    SPACE_ID: 'spaceId',
+    SPACEID: 'spaceId',
+    WAREHOUSE_ID: 'warehouseId',
+    WAREHOUSEID: 'warehouseId',
+    PROXY_KEY: 'proxyKey',
+    PROXYKEY: 'proxyKey',
+    DISPLAY_NAME: 'displayName',
+    DISPLAYNAME: 'displayName',
+    DATA_DOMAIN: 'dataDomain',
+    DATADOMAIN: 'dataDomain',
+    AGENT_NAME: 'agentName',
+    AGENTNAME: 'agentName',
+    SYNTHESIS_ENDPOINT: 'synthesisEndpoint',
+    SYNTHESISENDPOINT: 'synthesisEndpoint',
+    SPACES: 'spaces',
+    TYPE: 'type'
+};
+
+function loadEnvProfiles(env = process.env) {
+    const out = {};
+    for (const key of Object.keys(env)) {
+        if (!key.startsWith('PROXY_PROFILE_')) continue;
+        const rest = key.slice('PROXY_PROFILE_'.length);
+        // Match the longest known field suffix to disambiguate names that
+        // contain underscores (e.g. PROXY_PROFILE_MY_SALES_SPACE_ID).
+        const suffix = Object.keys(ENV_PROFILE_FIELDS)
+            .sort((a, b) => b.length - a.length)
+            .find(s => rest.endsWith(`_${s}`));
+        if (!suffix) continue;
+        const namePart = rest.slice(0, rest.length - suffix.length - 1);
+        if (!namePart) continue;
+        const profileName = namePart.toLowerCase();
+        if (profileName.startsWith('_')) continue; // reserved for docs
+        const fieldName = ENV_PROFILE_FIELDS[suffix];
+        const value = env[key];
+        if (value == null || value === '') continue;
+        if (!out[profileName]) out[profileName] = {};
+        if (fieldName === 'spaces') {
+            out[profileName].spaces = String(value).split(',').map(s => s.trim()).filter(Boolean);
+        } else {
+            out[profileName][fieldName] = String(value);
+        }
+    }
+    return out;
+}
+
 function mergeConfigWithEnvironment(config) {
     const profiles = { ...(config.profiles || {}) };
+
+    // Generic env-var profile layer (IDEA-016 phase 2). Per-field merge:
+    // env wins for any field it sets; config.json values for unset fields
+    // pass through unchanged. New profiles that don't exist in config.json
+    // are appended whole.
+    const envProfiles = loadEnvProfiles();
+    for (const [name, envProfile] of Object.entries(envProfiles)) {
+        profiles[name] = { ...(profiles[name] || {}), ...envProfile };
+    }
 
     if (process.env.SUPERVISOR_ENABLED === 'true' && !profiles.supervisor) {
         const fallbackProfile = profiles.default || Object.values(profiles)[0] || {};
@@ -86,6 +168,9 @@ function mergeConfigWithEnvironment(config) {
 
     return { ...config, profiles };
 }
+
+// loadEnvProfiles is added to the public exports object at the bottom of
+// the file (test-only — not part of any wire API).
 
 // Re-read config on every request so profile changes take effect without restart.
 // A short in-memory TTL avoids re-parsing the JSON file 50+ times per Genie
@@ -1965,4 +2050,4 @@ if (require.main === module) {
     }
 }
 
-module.exports = { app, conversationMap, normalizeGenieResponse };
+module.exports = { app, conversationMap, normalizeGenieResponse, loadEnvProfiles };
