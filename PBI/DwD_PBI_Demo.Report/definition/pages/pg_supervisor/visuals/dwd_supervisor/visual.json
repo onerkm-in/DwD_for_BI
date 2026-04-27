@@ -397,14 +397,14 @@
             "headerTitle": {
               "expr": {
                 "Literal": {
-                  "Value": "''"
+                  "Value": "'UniBridge AI Supervisor'"
                 }
               }
             },
             "headerSubtitle": {
               "expr": {
                 "Literal": {
-                  "Value": "''"
+                  "Value": "'Multi-helper fan-out across Sales · Customer · Ops · HSE'"
                 }
               }
             },

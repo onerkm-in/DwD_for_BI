@@ -15,6 +15,63 @@
 
 ---
 
+### Session 46 — 2026-04-27 — Generic-supervisor proxy · visual hardening · cost-route auth gap closed
+
+**Status**: Shipped. Three coherent themes landed in one branch — (1) the proxy stops baking the SuperStore demo's profile names / schemas / history table into the code, (2) the visual gains a render-error boundary + several runtime safety nets, (3) every cost-bearing proxy route (LLM / warehouse / supervisor / confidence / cloud-AI) is now behind the rate limiter and shared-key middleware that previously only covered `/assistant`, `/warehouse`, `/feedback`, `/history`.
+
+**Theme 1 — Proxy generic-ification (multi-tenant ready)**
+- `[NEW]` `proxy/server.js` — `defaultSupervisorSpaces(profiles)` returns every configured non-supervisor profile. Used as the fallback for `supervisor.spaces` when the deployer hasn't set `SUPERVISOR_SPACES` or a `spaces[]` entry in `config.json`. Lets a customer with arbitrary profile names (`finance`, `risk`, `treasury`) get a working supervisor without maintaining a parallel list. Both `envConfig()` and `mergeConfigWithEnvironment()` use it.
+- `[REMOVED]` Hardcoded `addSpaceProfile('sales' / 'customer' / 'ops' / 'hse', …)` block in `envConfig()`. Replaced with the existing generic `loadEnvProfiles()` (IDEA-016 phase 2) layered per-field over `config.json` profiles.
+- `[REFACTORED]` `SPACE_SCHEMAS` → `LEGACY_DEMO_SCHEMAS` + new `getSchemaForProfile(profileName)` resolver. Prefers `profile.schemaContext = { domain, grain, salesColumn, profitColumn, keyColumns[] }` from config; falls back to the bundled demo's hardcoded schemas only when the profile name is `sales` / `customer` / `ops` / `hse` and no override is set. `domainHint()`, `buildSchemaContext()`, and `structuralConfidence()` all route through the resolver.
+- `[NEW]` `proxy/server.js` — `resolveSyntheticIndicators(profileName)` replaces a hardcoded `syntheticFields` list inside `structuralConfidence()`. Customers configure `profile.syntheticIndicators = { columns: string[], message?: string }` in config; the legacy demo names still get their bundled list as a fallback. `LEGACY_DEMO_SYNTHETIC_FIELDS` keeps the SuperStore behaviour unchanged.
+- `[NEW]` `proxy/server.js` — `supervisorProfile.crossDomainNotes` (string or array) injected into the synthesis prompt as `⚠ <note>` lines. Replaces the baked-in ops-vs-orders hardcoded note. The legacy note still fires only when profiles named `ops` AND any other profile are present and no `crossDomainNotes` is set.
+- `[REMOVED]` `DEFAULT_HISTORY_TABLE = 'workspace.databrickspractice.dwd_ai_chat_history'`. `historyTableFor()` now returns `null` when no `chatHistoryTable` is configured. `POST /history` returns `400 { ok:false, error:"Chat history is disabled — no chatHistoryTable is configured for profile '<name>'…" }`. `GET /history` returns `[]` (graceful no-op) so the visual just shows empty history rather than a 500.
+- `[NEW]` `proxy/server.js` — `scrubInternalJargon(text)` post-processor over the LLM synthesis output. Belt-and-braces on top of the system-prompt's anti-jargon rules: rewrites `Genie space[s]` → `data source`, `space_id` → `source id`, `agent endpoint[s]` → `data source`, `profile key[s]` → `source label`. Closes the BUG-013 regression risk where the model occasionally still emitted internal terminology despite explicit prompt rules.
+- `[UPDATED]` `proxy/server.js` — `runLocalSupervisor` stagger bumped 350ms → 800ms. Iterative-load smoke (multiple supervisor calls in succession) showed 4-helper × 5/min Genie cap cascade-failed at 350ms; 800ms keeps the rolling per-minute count well under the limit. Override per profile via `supervisor.staggerMs`.
+- `[UPDATED]` `proxy/config.example.json` — documents `schemaContext`, `syntheticIndicators`, `supervisor.spaces`, `supervisor.crossDomainNotes` with `_doc_*` fields.
+
+**Theme 2 — Visual hardening**
+- `[NEW]` `genieChatVisual/src/visual.tsx` — `<VisualErrorBoundary>` wrapping `<App />` at the root. Catches render-time exceptions so a malformed Genie response or unexpected state shape doesn't unmount the whole visual into a blank pane. Renders a friendly error card with a "Try again" button and a collapsible technical-detail `<details>`. `componentDidCatch` logs to console for diagnostics.
+- `[UPDATED]` `genieChatVisual/src/visual.tsx` — `App` clears `conversationMap` whenever the connection-context key (`connectionMode|host|apiBaseUrl`) changes. Conversation IDs are scoped to (host, space) — reusing a proxy-mode ID against a direct-mode host produces a 404. Message history stays intact; only the routing key resets so the next message starts a fresh conversation in the new context.
+- `[UPDATED]` `genieChatVisual/src/visual.tsx` — `pruneInsightsCache()` runs once on mount. Without this the localStorage cache grows monotonically (every new key adds an entry, expiry only fires at read time for the SAME key); the 5MB localStorage quota silently fills up after heavy use.
+- `[UPDATED]` `genieChatVisual/src/genie.ts` — `pollDirect()` and `poll()` both enforce a 5-minute hard ceiling (`POLL_DEADLINE_MS = 300_000`) with a friendly timeout message ("We're still waiting on a response after 5 minutes — the data source may be slow or busy. Please try again, or simplify the question."). Set ~10s longer than the proxy's stream deadline so the proxy's friendly error event lands first when both are racing.
+- `[NEW]` `genieChatVisual/style/visual.less` + `genieChatVisual/src/visual.tsx` — partial-answer banner over the Sources Consulted breadcrumbs. When any helper failed (Genie 5 req/min cap, timeout, transient 429), `MessageCard` renders `⚠ This answer is based on N of M sources — <names> were unavailable. Retry for a full cross-source answer.` so users don't unknowingly act on incomplete supervisor synthesis. CSS class `.gn-breadcrumbs-partial` (warning-tinted left-border).
+
+**Theme 3 — Proxy robustness**
+- `[UPDATED]` `proxy/server.js` — `cfg()` parse failures now fall back to the last-good cached config (or env-only if no cache yet) instead of throwing. Mid-edit saves, partial writes, or a stray keystroke in `config.json` no longer take the proxy down for in-flight requests. Errors logged to console; cache timestamp not updated on failure so the next read retries the file.
+- `[UPDATED]` `proxy/server.js` — `conversationMap` entries now carry `storedAt`; `pruneConversationMap()` runs hourly via `setInterval(..).unref()` and deletes entries older than 24h. Fixes unbounded Map growth across long-running proxy uptime. Test guard: skips the interval under `NODE_ENV === 'test'` so dangling timers don't keep jest alive.
+- `[UPDATED]` `proxy/server.js` — rate limiter (`rateLimitMiddleware`) extended from `/assistant` + `/warehouse` to also cover `/supervisor`, `/confidence`, `/openai`, `/bedrock` (every cost-bearing route).
+- `[FIX]` `proxy/server.js` — shared-key auth (`sharedKeyMiddleware`) extended from `/assistant` + `/warehouse` + `/feedback` + `/history` to also cover `/supervisor`, `/confidence`, `/openai`, `/bedrock`. **Previously: a deployment with `sharedKey` set was still open on those four cost-bearing paths.** See BUG-015 for the security finding.
+- `[NEW]` `proxy/server.js` — `POST /supervisor/conversations/start-stream` enforces a 290s wall-clock fail-safe via `setTimeout` that emits a friendly `error` NDJSON event and closes the stream. ~10s shorter than the visual's 300s ceiling so the proxy's friendly message lands before the visual races it. Override per profile via `streamDeadlineMs`.
+- `[UPDATED]` `proxy/tests/server.test.js` — one test fixture in the BUG-009 suite now sets `chatHistoryTable: 'workspace.test.dwd_ai_chat_history'` so the warehouse-fallback branch is exercised after the demo-coupled `DEFAULT_HISTORY_TABLE` was removed.
+
+**Demo PBIP changes**
+- `[UPDATED]` `pg_genie_direct/.../visual.json` + `pg_genie_gateway/.../visual.json` carry temporary demo PAT / host / spaceId / warehouseId for live regression testing. **Per user direction, this is acceptable for the demo branch — the PAT is short-lived.** [scripts/Check-Credentials.ps1](scripts/Check-Credentials.ps1) flags both files; ignore for this branch.
+- `[UPDATED]` `pg_genie_multi/`, `pg_genie_single/`, `pg_supervisor/` visual.json — friendlier `headerTitle` + `headerSubtitle` strings (cosmetic).
+- `[UPDATED]` `pg_genie_gateway/.../visual.json` — added `DimCustomer.segment` grouping field and `Profit Margin` measure to the data role bindings.
+
+**Validation:** `.\build.ps1` PASS · `.pbiviz` 214.8 KB · vitest **492/492** unchanged · proxy jest **78/78** unchanged · tsc + lint clean · proxy started locally and `/health` returns 200 with all 6 profiles loaded from config.json.
+
+**`[TRIPWIRE]` — `cfg()` cache fallback masks parse errors**
+A bad edit to `config.json` no longer takes the proxy down; it logs and serves the last-good cached config. This is a deliberate availability/correctness trade — but it means an operator who edits `config.json` and sees the proxy "still working" may not realise their edit didn't actually take effect. Always check `proxy.err.log` for `[config] Failed to read/parse config.json` after editing, and bounce the proxy after intentional changes to be sure.
+
+**`[TRIPWIRE]` — supervisor stagger is 800ms now, not 350ms**
+A 4-helper fan-out spans ~3.2s before the first response arrives. This is intentional — the Genie 5/min/workspace cap means iterative supervisor calls cascade-fail at 350ms. If you reduce stagger for a specific deployment, set it via `supervisor.staggerMs` per profile rather than touching the default; the iterative-load smoke is what locked the new baseline in.
+
+**`[TRIPWIRE]` — `chatHistoryTable` is now strictly required for history**
+`POST /history` returns 400 instead of writing to `workspace.databrickspractice.dwd_ai_chat_history`. New deployments without this set will see "history disabled" warnings on every save. The visual handles `GET /history` returning `[]` gracefully, so the user sees an empty history rather than an error.
+
+**`[TRIPWIRE]` — `LEGACY_DEMO_SCHEMAS` and `LEGACY_DEMO_SYNTHETIC_FIELDS` only fire for the demo profile names**
+A deployer using non-default profile names (e.g. `finance`, `treasury`) gets no schema-mismatch detection or synthetic-field caveats unless they configure `schemaContext` and `syntheticIndicators` per profile. This is correct — the demo's hardcoded knowledge isn't relevant to other domains. Document this in the deployment guide before any customer rollout.
+
+**`[TRIPWIRE]` — `scrubInternalJargon()` is post-hoc, not the primary defence**
+The system prompt still has the explicit anti-jargon rules. The scrubber catches the rare slip where the model emits forbidden terminology anyway. If the model starts emitting *new* jargon variants ("knowledge space", "AI endpoint"), update both the prompt and the regex set, not just one.
+
+**`[TRIPWIRE]` — `<VisualErrorBoundary>` is the only safety net for render throws**
+Don't move it down the tree; it has to wrap `<App />` at the root in `Visual.update()` so it catches *every* render path. If you split `App` into multiple roots, each one needs its own boundary.
+
+---
+
 ### Session 45 — 2026-04-27 — Chat respects explicit chart-type intent in user questions
 
 **Status**: Shipped. When a business user asks "show me a bar chart of sales by region" or "pie of profit by category", the chat answer now opens directly in the requested view + chart type instead of falling back to the auto-detected default.

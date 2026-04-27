@@ -519,9 +519,19 @@ export class GenieClient {
             }
         }
 
+        // 5-minute hard ceiling (matches the proxy's supervisor-stream deadline,
+        // with the proxy set ~10s shorter so its friendly error event lands
+        // first instead of the visual racing it to throw).
+        const POLL_DEADLINE_MS = 300_000;
+        const startedAt = Date.now();
+        const timeoutMessage = "We're still waiting on a response after 5 minutes — the data source may be slow or busy. Please try again, or simplify the question.";
+
         if (this.isDirectMode()) {
             const spaceId = this.config.spaceId || "";
             const pollDirect = async (): Promise<GenieMessage> => {
+                if (Date.now() - startedAt > POLL_DEADLINE_MS) {
+                    throw new Error(timeoutMessage);
+                }
                 const res: any = await this.directRequest<any>(
                     "GET",
                     `/api/2.0/genie/spaces/${spaceId}/conversations/${conversationId}/messages/${messageId}`
@@ -543,6 +553,9 @@ export class GenieClient {
         }
 
         const poll = async (): Promise<GenieMessage> => {
+            if (Date.now() - startedAt > POLL_DEADLINE_MS) {
+                throw new Error(timeoutMessage);
+            }
             const res = await this.request<GenieMessage>("GET", `/conversations/${conversationId}/messages/${messageId}?assistantProfile=${this.config.assistantProfile || ""}&spaceId=${this.config.spaceId || ""}`);
             if (onProgress) onProgress(res.status);
 

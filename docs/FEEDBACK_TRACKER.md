@@ -7,6 +7,41 @@
 
 ## 🐛 Bugs
 
+### BUG-015 — Cost-bearing proxy routes open even when sharedKey was configured
+| Field | Detail |
+|---|---|
+| **Component** | `proxy/server.js` → middleware mounting block |
+| **Reported** | 2026-04-27 |
+| **Resolved** | 2026-04-27 (Session 46) |
+| **Severity** | High (auth bypass on cost-incurring endpoints) |
+| **Status** | ✅ Resolved |
+
+**Description**
+A deployment that set `sharedKey` in `proxy/config.json` (or `PROXY_SHARED_KEY` env) intended every cost-bearing route to require the matching `X-Genie-Key` header. In practice only `/assistant`, `/warehouse`, `/feedback`, `/history` were behind `sharedKeyMiddleware`. `/supervisor`, `/confidence`, `/openai`, `/bedrock` were unauthenticated, meaning anyone reachable on the proxy port could trigger LLM synthesis calls, supervisor fan-outs, Azure OpenAI relays, or Bedrock relays — all of which burn DBUs / token cost. Same gap on the rate limiter, which is meant to throttle LLM-bound traffic.
+
+**Root Cause**
+The middleware was mounted route-by-route in chronological order as new endpoints landed across earlier sessions, and the `/supervisor` + `/confidence` + cloud-AI routes shipped after the auth wiring without a corresponding `app.use('/<path>', sharedKeyMiddleware)` line. No coverage test asserted the invariant "every cost-bearing route is gated".
+
+**Resolution** — Session 46
+`proxy/server.js` middleware mount block now covers all cost-bearing paths:
+
+```js
+app.use('/assistant',  rateLimitMiddleware);  app.use('/assistant',  sharedKeyMiddleware);
+app.use('/warehouse',  rateLimitMiddleware);  app.use('/warehouse',  sharedKeyMiddleware);
+app.use('/supervisor', rateLimitMiddleware);  app.use('/supervisor', sharedKeyMiddleware);
+app.use('/confidence', rateLimitMiddleware);  app.use('/confidence', sharedKeyMiddleware);
+app.use('/openai',     rateLimitMiddleware);  app.use('/openai',     sharedKeyMiddleware);
+app.use('/bedrock',    rateLimitMiddleware);  app.use('/bedrock',    sharedKeyMiddleware);
+app.use('/feedback',                          sharedKeyMiddleware);
+app.use('/history',                           sharedKeyMiddleware);
+```
+
+`/health`, `/assistant/profiles`, and `/assistant/home` remain open (cheap reads, used by visual to bootstrap before auth handshake completes).
+
+**Follow-up** — add a jest test that fails if any new cost-bearing route mount appears without a matching `sharedKeyMiddleware` registration. Without it the same regression can recur the next time a backend is added (BUG-015 follow-up).
+
+---
+
 ### BUG-014 — Setup configuration disappears when switching Dev-Tools tabs
 | Field | Detail |
 |---|---|

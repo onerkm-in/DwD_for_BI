@@ -364,14 +364,14 @@
             "headerTitle": {
               "expr": {
                 "Literal": {
-                  "Value": "''"
+                  "Value": "'Sales Performance Copilot'"
                 }
               }
             },
             "headerSubtitle": {
               "expr": {
                 "Literal": {
-                  "Value": "''"
+                  "Value": "'Single Genie space (Sales) via UniBridge AI Proxy'"
                 }
               }
             },

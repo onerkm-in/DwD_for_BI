@@ -15,6 +15,18 @@ try {
 
 const CONFIG_PATH = path.join(__dirname, 'config.json');
 
+// Returns the keys of every profile that can act as a supervisor helper —
+// i.e. configured profiles that are not themselves supervisor-local. Used
+// as the default for `supervisor.spaces` when the deployer has not pinned
+// an explicit list. Lets a customer with profiles named e.g.
+// `finance,risk,treasury` get a working supervisor without setting
+// SUPERVISOR_SPACES.
+function defaultSupervisorSpaces(profiles) {
+    return Object.entries(profiles || {})
+        .filter(([name, p]) => p && p.type !== 'supervisor-local' && !name.startsWith('_'))
+        .map(([name]) => name);
+}
+
 function envConfig() {
     const host = process.env.DATABRICKS_HOST || '';
     const profileName = process.env.ASSISTANT_PROFILE || 'default';
@@ -28,32 +40,26 @@ function envConfig() {
     const profiles = { [profileName]: profile };
     if (profileName !== 'default') profiles.default = profile;
 
-    const addSpaceProfile = (name, envName) => {
-        const spaceId = process.env[envName];
-        if (!spaceId) return;
-        profiles[name] = {
-            host,
-            token: profile.token,
-            spaceId,
-            warehouseId,
-        };
-    };
-    addSpaceProfile('sales', 'GENIE_SPACE_ID_SALES');
-    addSpaceProfile('customer', 'GENIE_SPACE_ID_CUSTOMER');
-    addSpaceProfile('ops', 'GENIE_SPACE_ID_OPS');
-    addSpaceProfile('hse', 'GENIE_SPACE_ID_HSE');
+    // Layer in any PROXY_PROFILE_<NAME>_<FIELD> env vars. This is the only
+    // path for multi-profile deploys when there's no config.json on disk
+    // (e.g. Databricks Apps, containerised). Generic — supports any profile
+    // names the deployer chooses.
+    const envProfiles = loadEnvProfiles();
+    for (const [name, envProfile] of Object.entries(envProfiles)) {
+        profiles[name] = { ...(profiles[name] || {}), ...envProfile };
+    }
 
     if (process.env.SUPERVISOR_ENABLED !== 'false') {
+        const explicitSpaces = process.env.SUPERVISOR_SPACES;
         profiles.supervisor = {
             type: 'supervisor-local',
             host,
             token: profile.token,
             agentName: process.env.SUPERVISOR_AGENT_NAME || 'UniBridge AI Supervisor',
             synthesisEndpoint: process.env.SUPERVISOR_SYNTHESIS_ENDPOINT || 'databricks-gpt-5-4',
-            spaces: (process.env.SUPERVISOR_SPACES || 'sales,customer,ops,hse')
-                .split(',')
-                .map(s => s.trim())
-                .filter(Boolean),
+            spaces: explicitSpaces
+                ? explicitSpaces.split(',').map(s => s.trim()).filter(Boolean)
+                : defaultSupervisorSpaces(profiles),
         };
     }
 
@@ -155,16 +161,16 @@ function mergeConfigWithEnvironment(config) {
 
     if (process.env.SUPERVISOR_ENABLED === 'true' && !profiles.supervisor) {
         const fallbackProfile = profiles.default || Object.values(profiles)[0] || {};
+        const explicitSpaces = process.env.SUPERVISOR_SPACES;
         profiles.supervisor = {
             type: 'supervisor-local',
             host: process.env.DATABRICKS_HOST || fallbackProfile.host || '',
             token: process.env.DATABRICKS_TOKEN || process.env.DATABRICKS_PAT || fallbackProfile.token || '',
             agentName: process.env.SUPERVISOR_AGENT_NAME || 'UniBridge AI Supervisor',
             synthesisEndpoint: process.env.SUPERVISOR_SYNTHESIS_ENDPOINT || 'databricks-gpt-5-4',
-            spaces: (process.env.SUPERVISOR_SPACES || 'sales,customer,ops,hse')
-                .split(',')
-                .map(s => s.trim())
-                .filter(Boolean),
+            spaces: explicitSpaces
+                ? explicitSpaces.split(',').map(s => s.trim()).filter(Boolean)
+                : defaultSupervisorSpaces(profiles),
         };
     }
 
@@ -187,27 +193,74 @@ function cfg() {
         return envConfig();
     }
 
+    // Parse failures (mid-edit save, bad keystroke, partial write) must NOT
+    // take the proxy down. Fall back to the last-good cached config when
+    // available; otherwise fall back to env. The error is logged so an
+    // operator watching the console sees what happened.
+    const readAndMerge = () => {
+        try {
+            return { ...mergeConfigWithEnvironment(JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'))), configSource: 'config.json' };
+        } catch (err) {
+            console.error(`[config] Failed to read/parse config.json: ${err.message}`);
+            if (_cfgCache) {
+                console.warn('[config] Falling back to last-good cached config.');
+                return _cfgCache;
+            }
+            console.warn('[config] No prior cache — falling back to env-only config.');
+            return envConfig();
+        }
+    };
+
     if (process.env.NODE_ENV !== 'test') {
         const now = Date.now();
         if (_cfgCache && (now - _cfgCacheAt) < CONFIG_CACHE_TTL_MS) {
             return _cfgCache;
         }
-        _cfgCache = { ...mergeConfigWithEnvironment(JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'))), configSource: 'config.json' };
-        _cfgCacheAt = now;
-        return _cfgCache;
+        const fresh = readAndMerge();
+        // Only update the cache when the read succeeded (configSource will
+        // still say 'config.json'). On failure we returned the prior cache
+        // unchanged, so the timestamp shouldn't slide.
+        if (fresh.configSource === 'config.json') {
+            _cfgCache = fresh;
+            _cfgCacheAt = now;
+        }
+        return fresh;
     }
-    return { ...mergeConfigWithEnvironment(JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'))), configSource: 'config.json' };
+    return readAndMerge();
 }
 
 // ── In-memory conversation → context mapping ──────────────────────────────────
 // Populated when a conversation starts so polling GETs can resolve the right
-// space and profile even without a request body.
-const conversationMap = new Map(); // conversationId → { spaceId, profileName }
+// space and profile even without a request body. Entries are TTL-bounded
+// (24h) and pruned hourly so the Map can't grow unboundedly across a
+// long-running proxy uptime.
+const CONVERSATION_TTL_MS = 24 * 60 * 60 * 1000;
+const conversationMap = new Map(); // conversationId → { spaceId, profileName, storedAt }
 
 function storeConversation(conversationId, spaceId, profileName) {
     if (conversationId) {
-        conversationMap.set(String(conversationId), { spaceId, profileName });
+        conversationMap.set(String(conversationId), { spaceId, profileName, storedAt: Date.now() });
     }
+}
+
+function pruneConversationMap() {
+    const cutoff = Date.now() - CONVERSATION_TTL_MS;
+    let removed = 0;
+    for (const [id, entry] of conversationMap.entries()) {
+        if (!entry?.storedAt || entry.storedAt < cutoff) {
+            conversationMap.delete(id);
+            removed++;
+        }
+    }
+    if (removed > 0) {
+        console.log(`[conversation-map] pruned ${removed} stale entries (size=${conversationMap.size})`);
+    }
+}
+
+// Tests don't run a hot proxy, so skip the interval there to avoid
+// dangling timers keeping the test process alive.
+if (process.env.NODE_ENV !== 'test') {
+    setInterval(pruneConversationMap, 60 * 60 * 1000).unref();
 }
 
 // ── Profile registry (IDEA-016) ───────────────────────────────────────────────
@@ -559,12 +612,29 @@ function rateLimitMiddleware(req, res, next) {
     next();
 }
 
+// Rate-limit any path that hits an LLM / warehouse / Genie space — these are
+// the routes that burn DBUs or token cost per call. Health/profiles/list are
+// cheap reads and stay open.
 app.use('/assistant', rateLimitMiddleware);
 app.use('/warehouse', rateLimitMiddleware);
+app.use('/supervisor', rateLimitMiddleware);
+app.use('/confidence', rateLimitMiddleware);
+app.use('/openai', rateLimitMiddleware);
+app.use('/bedrock', rateLimitMiddleware);
+
+// Shared-key auth. When the deployer sets `sharedKey` in config (or
+// PROXY_SHARED_KEY env), every cost-bearing route requires the matching
+// X-Genie-Key header. Missing previously: /supervisor, /confidence,
+// /openai, /bedrock — meaning a sharedKey-protected deployment was still
+// open on those paths. Now closed.
 app.use('/assistant', sharedKeyMiddleware);
 app.use('/warehouse', sharedKeyMiddleware);
 app.use('/feedback', sharedKeyMiddleware);
 app.use('/history', sharedKeyMiddleware);
+app.use('/supervisor', sharedKeyMiddleware);
+app.use('/confidence', sharedKeyMiddleware);
+app.use('/openai', sharedKeyMiddleware);
+app.use('/bedrock', sharedKeyMiddleware);
 
 // ── Audit logging ─────────────────────────────────────────────────────────────
 // Lightweight structured log: who (ip), what (route), which profile, and result.
@@ -935,9 +1005,12 @@ app.post('/feedback', (req, res) => {
 
 // ── Chat history storage ─────────────────────────────────────────────────────
 // Production path writes to a Databricks SQL table configured as
-// c.chatHistoryTable (or profile.chatHistoryTable). Retrieval is scoped to the
-// viewerUserKey unless viewerRole is author/admin and includeAll=true.
-const DEFAULT_HISTORY_TABLE = 'workspace.databrickspractice.dwd_ai_chat_history';
+// c.chatHistoryTable (or profile.chatHistoryTable). Retrieval is scoped to
+// the viewerUserKey unless viewerRole is author/admin and includeAll=true.
+//
+// No demo-coupled fallback. If a customer hasn't configured a table, we
+// surface "history disabled — set chatHistoryTable" rather than silently
+// trying to write to a workspace.schema that doesn't exist in their account.
 
 function sqlString(value, max = 12000) {
     if (value === undefined || value === null) return 'NULL';
@@ -946,7 +1019,7 @@ function sqlString(value, max = 12000) {
 }
 
 function historyTableFor(config, profile) {
-    return profile?.chatHistoryTable || config.chatHistoryTable || DEFAULT_HISTORY_TABLE;
+    return profile?.chatHistoryTable || config.chatHistoryTable || null;
 }
 
 /**
@@ -1007,6 +1080,11 @@ app.post('/history', async (req, res) => {
 
     const c = cfg();
     const table = historyTableFor(c, resolved.profile);
+    if (!table) {
+        const msg = `Chat history is disabled — no chatHistoryTable is configured for profile '${resolved.name}'. Set chatHistoryTable in the proxy config (per-profile or top-level) to enable persistence.`;
+        console.warn('[history] POST:', msg);
+        return res.status(400).json({ ok: false, error: msg });
+    }
     // BUG-009: supervisor profiles typically don't configure a warehouseId
     // because they don't query Genie spaces directly. For history SQL writes
     // we need one — fall back to the default profile's warehouse so saves
@@ -1068,6 +1146,12 @@ app.get('/history', async (req, res) => {
 
     const c = cfg();
     const table = historyTableFor(c, resolved.profile);
+    if (!table) {
+        // No table configured → return an empty list rather than a 500. This
+        // makes "history disabled" a graceful no-op for the visual instead of
+        // looking like a transient server error.
+        return res.json([]);
+    }
     const viewerUserKey = String(req.query.viewerUserKey || '').trim().toLowerCase();
     const viewerRole = String(req.query.viewerRole || '').trim().toLowerCase();
     const includeAll = String(req.query.includeAll || '').toLowerCase() === 'true';
@@ -1458,10 +1542,13 @@ async function askGenieProfile(profileName, question) {
     return { profileName, ok: false, status: 'TIMEOUT', conversationId, messageId, answer: 'Timed out waiting for Genie.' };
 }
 
-// Static schema map per space — key columns each space exposes.
-// Used to give the synthesis LLM schema awareness so it can flag
-// metric naming differences (e.g. ops.actual_sales ≠ sales.sales).
-const SPACE_SCHEMAS = {
+// Demo-only fallback schemas. New deployments should set
+// `profile.schemaContext = { domain, keyColumns, salesColumn, profitColumn,
+// grain }` per profile in config.json (or via PROXY_PROFILE_<NAME>_SCHEMA_*
+// env vars in a future phase). Only used when a profile name in this map
+// has no schemaContext configured — preserves the bundled SuperStore
+// demo's behaviour. Will be removed once the demo PBIPs migrate.
+const LEGACY_DEMO_SCHEMAS = {
     sales: {
         domain: 'Sales, profit, margin, category, product, customer, and regional performance',
         keyColumns: ['order_id','order_date','order_year','region','segment','category','sub_category',
@@ -1486,8 +1573,8 @@ const SPACE_SCHEMAS = {
                      'actual_sales','actual_profit','target_sales','target_profit',
                      'target_attainment','order_count','shipment_count','delayed_shipment_count',
                      'near_miss_count','incident_count','on_time_rate','hse_risk_score'],
-        salesColumn: 'actual_sales',   // NOTE: ops uses actual_sales not sales
-        profitColumn: 'actual_profit', // NOTE: ops uses actual_profit not profit
+        salesColumn: 'actual_sales',
+        profitColumn: 'actual_profit',
         grain: 'region × category × month aggregate',
     },
     hse: {
@@ -1501,8 +1588,29 @@ const SPACE_SCHEMAS = {
         grain: 'order line-item',
     },
 };
+
+// Resolves the schema metadata for a profile, preferring a
+// customer-supplied `profile.schemaContext` from config over the legacy
+// demo map. Returns null when neither source has anything to say.
+function getSchemaForProfile(profileName) {
+    const p = profileRegistry.get(profileName);
+    const ctx = p?.schemaContext;
+    if (ctx && typeof ctx === 'object') {
+        return {
+            domain: ctx.domain || LEGACY_DEMO_SCHEMAS[profileName]?.domain || '',
+            keyColumns: Array.isArray(ctx.keyColumns) ? ctx.keyColumns : (LEGACY_DEMO_SCHEMAS[profileName]?.keyColumns || []),
+            salesColumn: ctx.salesColumn || LEGACY_DEMO_SCHEMAS[profileName]?.salesColumn || '',
+            profitColumn: ctx.profitColumn || LEGACY_DEMO_SCHEMAS[profileName]?.profitColumn || '',
+            grain: ctx.grain || LEGACY_DEMO_SCHEMAS[profileName]?.grain || '',
+        };
+    }
+    return LEGACY_DEMO_SCHEMAS[profileName] || null;
+}
+
 function domainHint(profileName) {
-    return SPACE_SCHEMAS[profileName]?.domain || 'General Data Source';
+    const p = profileRegistry.get(profileName);
+    if (p?.dataDomain && String(p.dataDomain).trim()) return String(p.dataDomain).trim();
+    return getSchemaForProfile(profileName)?.domain || 'General Data Source';
 }
 
 // Look up the user-facing display name for a profile from cfg(). Falls back
@@ -1515,30 +1623,59 @@ function profileDisplayName(profileName) {
     return titleCaseProfileKey(profileName) || 'Helper';
 }
 
-function buildSchemaContext(spaceResults) {
-    // Build a schema summary block per source so the LLM knows which columns
-    // each one has, and critically that the ops metric column differs from
-    // the others. Headings use the friendly displayName (never the raw
-    // profile key) so the model never echoes internal identifiers.
+function buildSchemaContext(spaceResults, supervisorProfile) {
+    // Build a schema summary block per source so the LLM knows which
+    // columns each one has. Headings use the friendly displayName (never
+    // the raw profile key) so the model never echoes internal identifiers.
     const lines = ['## Source Schema Context (for mismatch detection)'];
     for (const r of spaceResults) {
-        const schema = SPACE_SCHEMAS[r.profileName];
+        const schema = getSchemaForProfile(r.profileName);
         if (!schema) continue;
         const label = profileDisplayName(r.profileName);
-        lines.push(`\n**${label}** (grain: ${schema.grain})`);
-        lines.push(`- Sales metric: \`${schema.salesColumn}\` | Profit metric: \`${schema.profitColumn}\``);
-        lines.push(`- Key columns: ${schema.keyColumns.slice(0, 10).join(', ')}${schema.keyColumns.length > 10 ? '…' : ''}`);
+        const grainPart = schema.grain ? ` (grain: ${schema.grain})` : '';
+        lines.push(`\n**${label}**${grainPart}`);
+        if (schema.salesColumn || schema.profitColumn) {
+            lines.push(`- Sales metric: \`${schema.salesColumn || 'n/a'}\` | Profit metric: \`${schema.profitColumn || 'n/a'}\``);
+        }
+        if (schema.keyColumns?.length) {
+            lines.push(`- Key columns: ${schema.keyColumns.slice(0, 10).join(', ')}${schema.keyColumns.length > 10 ? '…' : ''}`);
+        }
     }
-    // Flag the known structural divergence between the operations source
-    // and the order-level sources without naming the raw profile keys in
-    // user-facing terms.
-    const hasOps = spaceResults.some(r => r.profileName === 'ops' && r.ok);
-    const hasOther = spaceResults.some(r => r.profileName !== 'ops' && r.ok);
-    if (hasOps && hasOther) {
-        const opsName = profileDisplayName('ops');
-        lines.push(`\n⚠ **Known divergence**: \`actual_sales\` from the **${opsName}** source is a monthly regional aggregate rounded to 2 decimal places, while \`sales\` from the order-level sources is at higher precision. Small numeric differences between these sources for the same region are expected and normal — do NOT flag these as a discrepancy unless the difference exceeds 1%.`);
+
+    // Cross-domain divergence note. Customers can supply free-form
+    // guidance via supervisorProfile.crossDomainNotes (string or array).
+    // If unset, fall back to the legacy demo's ops-vs-orders note when
+    // those exact profile keys are present — preserves bundled-demo
+    // behaviour without baking it into every deployment.
+    const customNotes = supervisorProfile?.crossDomainNotes;
+    if (customNotes) {
+        const arr = Array.isArray(customNotes) ? customNotes : [String(customNotes)];
+        for (const note of arr.map(s => String(s).trim()).filter(Boolean)) {
+            lines.push(`\n⚠ ${note}`);
+        }
+    } else {
+        const hasOps = spaceResults.some(r => r.profileName === 'ops' && r.ok);
+        const hasOther = spaceResults.some(r => r.profileName !== 'ops' && r.ok);
+        if (hasOps && hasOther) {
+            const opsName = profileDisplayName('ops');
+            lines.push(`\n⚠ **Known divergence**: \`actual_sales\` from the **${opsName}** source is a monthly regional aggregate rounded to 2 decimal places, while \`sales\` from the order-level sources is at higher precision. Small numeric differences between these sources for the same region are expected and normal — do NOT flag these as a discrepancy unless the difference exceeds 1%.`);
+        }
     }
     return lines.join('\n');
+}
+
+// Belt-and-braces over the system prompt's anti-jargon rules. The smoke
+// battery showed the LLM occasionally still emits "Genie space" / "space_id"
+// despite explicit prompt instructions (intermittent — BUG-013 regression).
+// This rewrites the offending phrases to neutral wording before the answer
+// reaches the user, so a one-off prompt slip doesn't ship to the chat.
+function scrubInternalJargon(text) {
+    if (!text || typeof text !== 'string') return text;
+    return text
+        .replace(/\bGenie\s+spaces?\b/gi, 'data source')
+        .replace(/\bspace[_\s]?ids?\b/gi, 'source id')
+        .replace(/\bagent\s+endpoints?\b/gi, 'data source')
+        .replace(/\bprofile\s+keys?\b/gi, 'source label');
 }
 
 async function synthesizeSupervisorAnswer(supervisorProfile, question, spaceResults) {
@@ -1559,7 +1696,7 @@ async function synthesizeSupervisorAnswer(supervisorProfile, question, spaceResu
         return `I could not get a completed answer from any configured source.\n\n${sourceBlocks}`;
     }
 
-    const schemaContext = buildSchemaContext(spaceResults);
+    const schemaContext = buildSchemaContext(spaceResults, supervisorProfile);
 
     try {
         const profileForLlm = {
@@ -1581,14 +1718,14 @@ async function synthesizeSupervisorAnswer(supervisorProfile, question, spaceResu
                             'Rules:',
                             '1. Use only the supplied source outputs — do not invent numbers.',
                             '2. Lead with the unified answer. When citing a source, refer to it by',
-                            '   its supplied display name (e.g. "Sales helper") — never use raw',
-                            '   profile keys or the phrase "Genie space".',
+                            '   its supplied display name from the source blocks below — never use',
+                            '   raw profile keys or the phrase "Genie space".',
                             '3. If sources report different values for the same metric, explicitly flag the discrepancy,',
                             '   explain which column each source used (using the Schema Context), and recommend the most',
                             '   reliable source for that specific metric.',
                             '4. If a source was unavailable, note it briefly — do not dwell on it.',
                             '5. Never ask clarifying questions. State assumptions inline.',
-                            '6. Highlight cross-domain insights (e.g. high sales + high churn risk) when present.',
+                            '6. Highlight cross-domain insights when patterns from one source reinforce or contradict another.',
                             '7. Keep the answer concise and business-facing (≤300 words unless depth is required).',
                             '8. Never refer to internal mechanisms ("Genie space", "profile", "agent endpoint") in the answer.',
                         ].join('\n')
@@ -1609,10 +1746,11 @@ async function synthesizeSupervisorAnswer(supervisorProfile, question, spaceResu
                 temperature: 0.15,
             }
         );
-        return data.choices?.[0]?.message?.content
+        const raw = data.choices?.[0]?.message?.content
             || data.output?.content
             || data.content
             || JSON.stringify(data);
+        return scrubInternalJargon(raw);
     } catch (err) {
         // Fallback: return structured raw results so no information is lost.
         // Phrasing intentionally avoids "Genie space" wording (BUG-013).
@@ -1628,9 +1766,17 @@ async function synthesizeSupervisorAnswer(supervisorProfile, question, spaceResu
 }
 
 async function runLocalSupervisor(supervisorProfile, content, onEvent) {
-    const configuredSpaces = Array.isArray(supervisorProfile.spaces)
-        ? supervisorProfile.spaces
-        : String(supervisorProfile.spaces || 'sales,customer,ops,hse').split(',');
+    // If `spaces` is unset/empty, fan out to every configured non-supervisor
+    // profile by default so a deployer with arbitrary profile names doesn't
+    // need to maintain a parallel SUPERVISOR_SPACES list.
+    let configuredSpaces;
+    if (Array.isArray(supervisorProfile.spaces) && supervisorProfile.spaces.length) {
+        configuredSpaces = supervisorProfile.spaces;
+    } else if (typeof supervisorProfile.spaces === 'string' && supervisorProfile.spaces.trim()) {
+        configuredSpaces = supervisorProfile.spaces.split(',');
+    } else {
+        configuredSpaces = defaultSupervisorSpaces(cfg().profiles);
+    }
     const spaces = configuredSpaces
         .map(s => String(s).trim())
         .filter(Boolean)
@@ -1658,10 +1804,14 @@ async function runLocalSupervisor(supervisorProfile, content, onEvent) {
     // Announce the fan-out so the visual can render N pending helper chips.
     emit({ type: 'fanout.start', helpers: helperMeta });
 
-    // Stagger space calls by 350ms each to stay under the Genie 5 req/min/workspace
-    // rate limit when fanning out to 4 spaces simultaneously. Without the stagger,
-    // all spaces fire at t=0 and ultra-high complexity queries reliably trigger 429s.
-    const STAGGER_MS = supervisorProfile.staggerMs ?? 350;
+    // Stagger space calls to stay under the Genie 5 req/min/workspace rate
+    // limit when fanning out. 350ms held for single supervisor calls but
+    // collapsed under iterative load (4 helpers × 5 calls/min = 20+ Genie
+    // requests/min, well over the 5/min limit) — observed in the smoke
+    // battery as cascading helper failures across consecutive supervisor
+    // calls. Bumped to 800ms which spaces a 4-helper fan-out across ~3.2s,
+    // keeping the rolling per-minute count comfortably under the cap.
+    const STAGGER_MS = supervisorProfile.staggerMs ?? 800;
     const startedAt = Date.now();
     const staggeredPromises = spaces.map((space, i) => {
         const meta = helperMeta[i];
@@ -1705,8 +1855,39 @@ async function runLocalSupervisor(supervisorProfile, content, onEvent) {
 //
 // Never blocks the answer — the visual fires this after the answer renders.
 
+// Demo-only fallback for which result columns count as "synthetic estimates"
+// (i.e. derived from patterns rather than measured). Customers should set
+// `profile.syntheticIndicators = { columns: string[], message?: string }`
+// in config so this works for arbitrary domains. Used only when neither the
+// profile's syntheticIndicators is set nor a mapped legacy demo name applies.
+const LEGACY_DEMO_SYNTHETIC_FIELDS = {
+    customer: ['churn_risk_score','nps_score','complaint_count','promoter_count','detractor_count'],
+    ops: ['hse_risk_score','near_miss_count','incident_count','target_sales','target_profit'],
+};
+
+function resolveSyntheticIndicators(profileName) {
+    const p = profileRegistry.get(profileName);
+    const ind = p?.syntheticIndicators;
+    if (ind && Array.isArray(ind.columns) && ind.columns.length) {
+        return {
+            columns: ind.columns.map(c => String(c).toLowerCase()),
+            message: typeof ind.message === 'string' && ind.message.trim()
+                ? ind.message.trim()
+                : 'Some figures shown are synthetic estimates derived from patterns in the data, not recorded measurements.',
+        };
+    }
+    const legacy = LEGACY_DEMO_SYNTHETIC_FIELDS[profileName];
+    if (legacy) {
+        return {
+            columns: legacy.map(c => c.toLowerCase()),
+            message: 'Some figures shown (e.g. churn risk, NPS, HSE scores) are synthetic estimates derived from patterns in the data, not recorded measurements.',
+        };
+    }
+    return null;
+}
+
 function structuralConfidence(attachments, profileName) {
-    const schema   = SPACE_SCHEMAS[profileName] || {};
+    const schema   = getSchemaForProfile(profileName) || {};
     const signals  = [];
     let   score    = 100;
 
@@ -1759,14 +1940,15 @@ function structuralConfidence(attachments, profileName) {
             score -= 10 * Math.min(unknownCols.length, 3);
         }
 
-        // Synthetic field used — flag for user awareness
-        const syntheticFields = ['churn_risk_score','nps_score','complaint_count',
-                                 'promoter_count','detractor_count','hse_risk_score',
-                                 'near_miss_count','incident_count','target_sales','target_profit'];
-        const syntheticUsed = colNames.filter(c => syntheticFields.includes(c));
-        if (syntheticUsed.length > 0) {
-            signals.push('Some figures shown (e.g. churn risk, NPS, HSE scores) are synthetic estimates derived from patterns in the data, not recorded measurements.');
-            score -= 8;
+        // Synthetic field used — flag for user awareness. Field list +
+        // wording resolve from config (profile.syntheticIndicators).
+        const indicators = resolveSyntheticIndicators(profileName);
+        if (indicators) {
+            const syntheticUsed = colNames.filter(c => indicators.columns.includes(c));
+            if (syntheticUsed.length > 0) {
+                signals.push(indicators.message);
+                score -= 8;
+            }
         }
 
         // SQL has no WHERE clause — likely full-table scan
@@ -1913,6 +2095,12 @@ app.post('/supervisor/conversations/start-stream', async (req, res) => {
     res.setHeader('X-Accel-Buffering', 'no');           // disable nginx buffering if any
     res.flushHeaders?.();
 
+    // ~5-minute wall-clock fail-safe. Set ~10s shorter than the visual's
+    // 300s ceiling so the friendly error event lands before the visual
+    // races it to throw its own timeout. Each helper still has its 160s
+    // cap inside askGenieProfile. Override per-profile via streamDeadlineMs.
+    const STREAM_DEADLINE_MS = resolved.profile.streamDeadlineMs ?? 290_000;
+
     const writeEvent = (obj) => {
         try {
             res.write(JSON.stringify(obj) + '\n');
@@ -1922,8 +2110,20 @@ app.post('/supervisor/conversations/start-stream', async (req, res) => {
         } catch { /* client disconnected */ }
     };
 
+    let timedOut = false;
+    const deadlineTimer = setTimeout(() => {
+        timedOut = true;
+        console.warn(`[supervisor/stream] hit ${STREAM_DEADLINE_MS}ms wall-clock deadline; closing stream`);
+        writeEvent({
+            type: 'error',
+            message: "We're still waiting on a response after 5 minutes — one or more sources may be slow or busy. Please try again, or simplify the question.",
+        });
+        try { res.end(); } catch { /* already ended */ }
+    }, STREAM_DEADLINE_MS);
+
     try {
         const supervisor = await runLocalSupervisor(resolved.profile, fullContent, writeEvent);
+        if (timedOut) return; // deadline already fired and closed res
         const convId = `sv-${Date.now()}`;
         const msgId = `sv-msg-${Date.now()}`;
         storeConversation(convId, 'supervisor-local', resolved.name);
@@ -1948,9 +2148,12 @@ app.post('/supervisor/conversations/start-stream', async (req, res) => {
             },
         });
     } catch (err) {
-        writeEvent({ type: 'error', message: err?.message || String(err) });
+        if (!timedOut) writeEvent({ type: 'error', message: err?.message || String(err) });
     } finally {
-        res.end();
+        clearTimeout(deadlineTimer);
+        if (!timedOut) {
+            try { res.end(); } catch { /* already ended */ }
+        }
     }
 });
 

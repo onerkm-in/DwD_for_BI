@@ -116,15 +116,18 @@
         {
           "properties": {
             "connectionMode":       { "expr": { "Literal": { "Value": "'direct'" } } },
-            "host":                 { "expr": { "Literal": { "Value": "''" } } },
+            "host":                 { "expr": { "Literal": { "Value": "'https://dbc-f88d29ce-4aa2.cloud.databricks.com'" } } },
             "apiBaseUrl":           { "expr": { "Literal": { "Value": "''" } } },
             "assistantProfile":     { "expr": { "Literal": { "Value": "''" } } },
-            "token":                { "expr": { "Literal": { "Value": "''" } } },
-            "spaceId":              { "expr": { "Literal": { "Value": "''" } } },
-            "warehouseId":          { "expr": { "Literal": { "Value": "''" } } },
+            "token":                { "expr": { "Literal": { "Value": "'dapiab25bc3ecd8f789192136ebddb9318b7'" } } },
+            "spaceId":              { "expr": { "Literal": { "Value": "'01f13fe275b515608abb4182d0a37373'" } } },
+            "warehouseId":          { "expr": { "Literal": { "Value": "'6510da50329f1e85'" } } },
             "proxyKey":             { "expr": { "Literal": { "Value": "''" } } },
             "authMode":             { "expr": { "Literal": { "Value": "'sharedPat'" } } },
             "sendContextToGenie":   { "expr": { "Literal": { "Value": "true" } } },
+            "genieFields":          { "expr": { "Literal": { "Value": "'order_id, order_date, customer_id, customer_name, segment, product_id, product_name, category, sub_category, region, state, city, ship_mode, sales, quantity, discount, profit, profit_margin, is_returned'" } } },
+            "domainGuidance":       { "expr": { "Literal": { "Value": "'You are running in DIRECT mode against a single Genie space without a proxy. The browser holds the PAT — never expose it in answers, logs, or example SQL. Always answer in the context of selected report filters (region, category, segment, year). Cite figures with USD currency and 2 decimal places. When a question is ambiguous, ask for the missing dimension before generating SQL. Surface top opportunities (highest growth) and risks (negative-margin sub-categories). Never invent columns that are not in genieFields.'" } } },
+            "insightsPrompt":       { "expr": { "Literal": { "Value": "'Generate a board-ready insights summary of the current scope. Cover: (1) headline KPIs (Total Sales, Total Profit, Profit Margin), (2) top 3 regions by revenue and the worst-performing region by margin, (3) category mix and any sub-category that turned profit-negative, (4) one growth opportunity and one risk to flag. Keep to 6 bullets.'" } } },
             "showSql":              { "expr": { "Literal": { "Value": "true" } } },
             "showTrace":            { "expr": { "Literal": { "Value": "true" } } },
             "showGuidedFilters":    { "expr": { "Literal": { "Value": "true" } } },
@@ -142,8 +145,8 @@
             "showSetupAccess":      { "expr": { "Literal": { "Value": "true" } } },
             "uiScale":              { "expr": { "Literal": { "Value": "'normal'" } } },
             "compactMode":          { "expr": { "Literal": { "Value": "'auto'" } } },
-            "headerTitle":          { "expr": { "Literal": { "Value": "'Direct (dev/demo)'" } } },
-            "headerSubtitle":       { "expr": { "Literal": { "Value": "'Fill in PAT, Space ID, Warehouse via Setup'" } } },
+            "headerTitle":          { "expr": { "Literal": { "Value": "'Genie Direct (PAT)'" } } },
+            "headerSubtitle":       { "expr": { "Literal": { "Value": "'Browser → Genie REST. Fill PAT, Space ID, Warehouse via Setup tab.'" } } },
             "multiSpaceEnabled":    { "expr": { "Literal": { "Value": "false" } } }
           }
         }

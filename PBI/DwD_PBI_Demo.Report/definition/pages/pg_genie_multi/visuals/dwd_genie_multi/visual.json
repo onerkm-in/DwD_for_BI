@@ -426,14 +426,14 @@
             "headerTitle": {
               "expr": {
                 "Literal": {
-                  "Value": "''"
+                  "Value": "'Multi-Space Genie Copilot'"
                 }
               }
             },
             "headerSubtitle": {
               "expr": {
                 "Literal": {
-                  "Value": "''"
+                  "Value": "'Sales · Customer · Operations · HSE — switch spaces with the tab strip'"
                 }
               }
             },

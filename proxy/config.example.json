@@ -21,11 +21,35 @@
                 "What were the top 3 categories by profit margin last quarter?",
                 "Which region declined most in revenue year-over-year?",
                 "Show me top 5 customers by total revenue."
+            ],
+            "schemaContext": {
+                "domain": "Sales, profit, margin, category, product, customer, and regional performance",
+                "grain": "order line-item",
+                "salesColumn": "sales",
+                "profitColumn": "profit",
+                "keyColumns": ["order_id","order_date","region","segment","category","sales","profit","quantity","discount"]
+            },
+            "syntheticIndicators": {
+                "columns": [],
+                "message": "Some figures shown are synthetic estimates derived from patterns in the data, not recorded measurements."
+            }
+        },
+        "supervisor": {
+            "type": "supervisor-local",
+            "agentName": "UniBridge AI Supervisor",
+            "synthesisEndpoint": "databricks-meta-llama-3-3-70b-instruct",
+            "spaces": [],
+            "crossDomainNotes": [
+                "Optional free-form notes the supervisor passes to its synthesis prompt to help it reconcile data from multiple sources. Example: 'Numbers from the operations source are monthly aggregates rounded to 2 decimals, while the order source is line-level — small variances under 1% are normal.'"
             ]
         },
         "_doc_displayName": "Optional. Friendly label shown in the visual's progress text and source attributions (e.g. 'Sales helper'). If omitted, falls back to a title-cased profile key.",
         "_doc_dataDomain":  "Optional. Short noun phrase for what this helper covers (e.g. 'sales data', 'customer & returns data'). Used in step text like 'Sales helper is checking sales data'. If omitted, falls back to 'the data'.",
         "_doc_suggestedQuestions": "Optional. Per-profile starter questions surfaced as clickable chips on the visual's Welcome / Try-Asking strip (IDEA-006). Up to 8 strings. When present, replaces the generic static suggestions for this profile. Via env var: PROXY_PROFILE_<NAME>_SUGGESTED_QUESTIONS=comma,separated,list.",
+        "_doc_schemaContext": "Optional. Per-profile schema metadata fed to the supervisor's synthesis LLM so it knows each source's columns, grain, and metric naming. Without this, the supervisor still works but won't be able to flag cross-source metric mismatches. Fields: { domain (string), grain (string), salesColumn (string), profitColumn (string), keyColumns (string[]) }.",
+        "_doc_syntheticIndicators": "Optional. Per-profile list of column names whose values are derived/estimated rather than measured (e.g. churn-risk scores, predicted ratings). When the AI returns a result containing any of these columns, the confidence chip surfaces a 'synthetic data' caveat using the supplied message. Fields: { columns (string[]), message (string, optional) }.",
+        "_doc_supervisor_spaces": "Optional. List of profile names the supervisor fans out to. Leave empty/omit to default to every configured non-supervisor profile — supports any naming.",
+        "_doc_supervisor_crossDomainNotes": "Optional. Free-form notes (string or array) appended to the synthesis prompt to help the LLM reconcile cross-source numbers. Replaces any baked-in defaults — leave unset to use the bundled demo's ops-vs-orders note (only fires when profiles named 'ops' and any other are both present).",
         "_doc_envProfiles": "IDEA-016 phase 2 — profiles can ALSO be layered via environment variables using the convention PROXY_PROFILE_<NAME>_<FIELD> (e.g. PROXY_PROFILE_SALES_HOST, PROXY_PROFILE_SALES_TOKEN, PROXY_PROFILE_SALES_SPACE_ID, PROXY_PROFILE_SALES_DISPLAY_NAME). Env vars MERGE per-field with config.json profiles of the same name (env wins) and append new profiles that don't exist in config.json. Useful for containerised / Databricks Apps deployments where committing config.json isn't possible. Field map: HOST, TOKEN, SPACE_ID, WAREHOUSE_ID, PROXY_KEY, DISPLAY_NAME, DATA_DOMAIN, AGENT_NAME, SYNTHESIS_ENDPOINT, SPACES (comma-separated), TYPE."
     }
 }

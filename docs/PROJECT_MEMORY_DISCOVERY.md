@@ -2,7 +2,7 @@
 
 This document serves as the persistent "memory" of the audit, discovery, and active fix phase. It consolidates all findings, root causes, user feedback, and **what has been resolved so far**.
 
-> **Last touched:** 2026-04-26 — Session 27 captured the agreed setup-screen direction (IDEA-012) and implemented the first opt-in shell: keep the Power BI format pane for Appearance + Header & Layout, expose setup access through the Connected/status capsule when enabled, and move operational Genie configuration into a polished in-visual Setup tab. Session 26 closed BUG-001 / BUG-006. Session 24 closed BUG-012 and IDEA-010. Session 23 closed BUG-003 / BUG-010 / BUG-011.
+> **Last touched:** 2026-04-27 — Session 46 generic-supervisor proxy refactor + visual hardening + **BUG-015** (rate limiter + sharedKey middleware extended to `/supervisor` `/confidence` `/openai` `/bedrock`, previously open on cost-bearing paths even with sharedKey set). Sessions 27→45 also captured: setup-screen direction (IDEA-012), BUG-001 / BUG-002 / BUG-003 / BUG-005 / BUG-006 / BUG-009 / BUG-010 / BUG-011 / BUG-012 / BUG-013 / BUG-014 closed; IDEA-004 / IDEA-006 / IDEA-008 / IDEA-009 / IDEA-010 / IDEA-011 / IDEA-012 / IDEA-013 / IDEA-014 / IDEA-015 / IDEA-016 phases 1+2 / IDEA-017 / IDEA-018 / IDEA-020 shipped.
 
 ## 1. Technical Audit Summary
 

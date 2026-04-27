@@ -31,6 +31,15 @@
                 }
               },
               "queryRef": "DimProduct.category"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": { "SourceRef": { "Entity": "DimCustomer" } },
+                  "Property": "segment"
+                }
+              },
+              "queryRef": "DimCustomer.segment"
             }
           ]
         },
@@ -53,6 +62,15 @@
                 }
               },
               "queryRef": "_Measures.Total Profit"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": { "SourceRef": { "Entity": "_Measures" } },
+                  "Property": "Profit Margin"
+                }
+              },
+              "queryRef": "_Measures.Profit Margin"
             }
           ]
         },
@@ -89,15 +107,18 @@
         {
           "properties": {
             "connectionMode":       { "expr": { "Literal": { "Value": "'gateway'" } } },
-            "host":                 { "expr": { "Literal": { "Value": "''" } } },
+            "host":                 { "expr": { "Literal": { "Value": "'https://dbc-f88d29ce-4aa2.cloud.databricks.com'" } } },
             "apiBaseUrl":           { "expr": { "Literal": { "Value": "''" } } },
             "assistantProfile":     { "expr": { "Literal": { "Value": "''" } } },
-            "token":                { "expr": { "Literal": { "Value": "''" } } },
-            "spaceId":              { "expr": { "Literal": { "Value": "''" } } },
-            "warehouseId":          { "expr": { "Literal": { "Value": "''" } } },
+            "token":                { "expr": { "Literal": { "Value": "'dapiab25bc3ecd8f789192136ebddb9318b7'" } } },
+            "spaceId":              { "expr": { "Literal": { "Value": "'01f13fe275b515608abb4182d0a37373'" } } },
+            "warehouseId":          { "expr": { "Literal": { "Value": "'6510da50329f1e85'" } } },
             "proxyKey":             { "expr": { "Literal": { "Value": "''" } } },
             "authMode":             { "expr": { "Literal": { "Value": "'sharedPat'" } } },
             "sendContextToGenie":   { "expr": { "Literal": { "Value": "true" } } },
+            "genieFields":          { "expr": { "Literal": { "Value": "'order_id, order_date, customer_id, segment, product_id, category, sub_category, region, state, ship_mode, sales, quantity, discount, profit, profit_margin, is_returned'" } } },
+            "domainGuidance":       { "expr": { "Literal": { "Value": "'You are running through the Databricks AI Gateway / Managed MCP. Treat the gateway as the routing layer — do not bypass it or surface internal endpoint URLs in answers. Always answer in the context of selected report filters (region, category, segment, year). Cite figures with USD currency and 2 decimal places. Surface top opportunities (highest growth) and risks (negative-margin sub-categories). Never invent columns that are not in genieFields. Note: this connection mode is experimental — flag any unexpected behaviour back to the Setup tab.'" } } },
+            "insightsPrompt":       { "expr": { "Literal": { "Value": "'Generate a board-ready insights summary of the current scope routed through the Gateway. Cover: (1) headline KPIs (Total Sales, Total Profit, Profit Margin), (2) top 3 regions by revenue and the worst-performing region by margin, (3) category mix and any sub-category that turned profit-negative, (4) one growth opportunity and one risk to flag. Keep to 6 bullets.'" } } },
             "showSql":              { "expr": { "Literal": { "Value": "true" } } },
             "showTrace":            { "expr": { "Literal": { "Value": "true" } } },
             "showGuidedFilters":    { "expr": { "Literal": { "Value": "true" } } },
@@ -115,8 +136,8 @@
             "showSetupAccess":      { "expr": { "Literal": { "Value": "true" } } },
             "uiScale":              { "expr": { "Literal": { "Value": "'normal'" } } },
             "compactMode":          { "expr": { "Literal": { "Value": "'auto'" } } },
-            "headerTitle":          { "expr": { "Literal": { "Value": "'Gateway (experimental)'" } } },
-            "headerSubtitle":       { "expr": { "Literal": { "Value": "'Databricks AI Gateway / Managed MCP — single space'" } } },
+            "headerTitle":          { "expr": { "Literal": { "Value": "'Genie via Gateway (MCP — experimental)'" } } },
+            "headerSubtitle":       { "expr": { "Literal": { "Value": "'Databricks AI Gateway / Managed MCP. Fill endpoint + auth via Setup tab.'" } } },
             "multiSpaceEnabled":    { "expr": { "Literal": { "Value": "false" } } }
           }
         }

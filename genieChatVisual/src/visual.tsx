@@ -29,7 +29,7 @@ import {
     VisualFormattingSettingsModel
 } from "./settings";
 import { getKBSystemPrompt, getKBChatHint, parseOrgRules, getSupervisorSystemPrompt } from "./knowledgeBase";
-import { buildInsightsCacheKey, readInsightsCache, writeInsightsCache, clearInsightsCache } from "./insightsCache";
+import { buildInsightsCacheKey, readInsightsCache, writeInsightsCache, clearInsightsCache, pruneInsightsCache } from "./insightsCache";
 import {
     Backend,
     BACKEND_LABELS,
@@ -285,7 +285,7 @@ export class Visual implements IVisual {
             hostPalette: palette
         };
 
-        this.root.render(<App {...props} />);
+        this.root.render(<VisualErrorBoundary><App {...props} /></VisualErrorBoundary>);
     }
 
     public getFormattingModel() {
@@ -294,6 +294,49 @@ export class Visual implements IVisual {
 
     public destroy(): void {
         this.root.unmount();
+    }
+}
+
+// Catches render-time exceptions anywhere in the tree so a single bad
+// state shape (e.g. a malformed Genie response that triggers an unexpected
+// null) doesn't blank the whole visual in Power BI. Without this, any
+// render throw unmounts <App /> and the host shows an empty pane with no
+// error path back.
+class VisualErrorBoundary extends React.Component<
+    { children: React.ReactNode },
+    { error: Error | null }
+> {
+    constructor(props: { children: React.ReactNode }) {
+        super(props);
+        this.state = { error: null };
+    }
+    static getDerivedStateFromError(error: Error) {
+        return { error };
+    }
+    componentDidCatch(error: Error, info: React.ErrorInfo) {
+        // eslint-disable-next-line no-console
+        console.error("[gn-visual] render error:", error, info?.componentStack);
+    }
+    render() {
+        if (this.state.error) {
+            return (
+                <div style={{ padding: 24, fontFamily: "Segoe UI, sans-serif", color: "#444" }}>
+                    <h3 style={{ marginTop: 0, color: "#a00" }}>UniBridge AI hit an unexpected error</h3>
+                    <p>The visual stopped rendering because of a runtime issue. Reload the report or refresh the page to try again.</p>
+                    <details style={{ marginTop: 12 }}>
+                        <summary style={{ cursor: "pointer" }}>Technical detail</summary>
+                        <pre style={{ whiteSpace: "pre-wrap", fontSize: 11, marginTop: 8 }}>{this.state.error.message}</pre>
+                    </details>
+                    <button
+                        style={{ marginTop: 12, padding: "6px 12px", cursor: "pointer" }}
+                        onClick={() => this.setState({ error: null })}
+                    >
+                        Try again
+                    </button>
+                </div>
+            );
+        }
+        return this.props.children;
     }
 }
 
@@ -361,6 +404,17 @@ function App(props: AppProps) {
     const [conversationMap, setConversationMap] = useState<Record<string, string>>({});
     const [messageMap,      setMessageMap]      = useState<Record<string, ChatMessageViewModel[]>>({});
     const messages             = messageMap[activeSpaceKey] ?? [];
+
+    // Reset the conversation map when the user switches connection mode or
+    // changes the upstream host. Conversation IDs are scoped to a specific
+    // (host, space) pair — reusing one issued under proxy mode against a
+    // different direct-mode host produces a 404. The message history stays
+    // (the user can still scroll back); only the routing key resets so the
+    // next message starts a fresh conversation in the new context.
+    const connectionContextKey = `${props.settings.connectionMode}|${props.settings.host}|${props.settings.apiBaseUrl}`;
+    useEffect(() => {
+        setConversationMap({});
+    }, [connectionContextKey]);
 
     // ── Per-space insights state ──────────────────────────────────────────────
     const [insightsResultMap,    setInsightsResultMap]    = useState<Record<string, ChatMessageViewModel | null>>({});
@@ -483,6 +537,19 @@ function App(props: AppProps) {
     useEffect(() => {
         const id = window.setInterval(() => setNowTick(Date.now()), 15000);
         return () => window.clearInterval(id);
+    }, []);
+
+    // Prune stale localStorage Insights cache entries on mount. Without this
+    // the cache grows monotonically (every new key adds an entry, expiry
+    // only happens at read time for the SAME key). After heavy use the
+    // 5MB localStorage quota fills up and writes silently fail — so we
+    // sweep once per visual lifetime to keep it bounded.
+    useEffect(() => {
+        try {
+            pruneInsightsCache();
+        } catch {
+            /* best-effort housekeeping; never fail the mount */
+        }
     }, []);
     // Faster 1s tick — only mounted while something is in flight so the
     // ProgressIndicator timer updates smoothly during chat / fusion runs.
@@ -3287,6 +3354,20 @@ function MessageCard(props: {
                 {/* Supervisor breadcrumbs — show which spaces were consulted */}
                 {props.message.route?.spaceResults && props.message.route.spaceResults.length > 0 && (
                     <div className="gn-breadcrumbs">
+                        {/* Partial-answer banner. Iterative-load smoke showed
+                            helpers occasionally drop out (Genie 5 req/min cap)
+                            and the synthesis happily produces an answer from
+                            N-1 sources without the user noticing. Surface it. */}
+                        {(() => {
+                            const sr = props.message.route?.spaceResults ?? [];
+                            const failed = sr.filter(s => !s.ok);
+                            if (failed.length === 0) return null;
+                            return (
+                                <div className="gn-breadcrumbs-partial" role="status">
+                                    ⚠ This answer is based on {sr.length - failed.length} of {sr.length} sources — {failed.map(f => f.profileName).join(", ")} {failed.length === 1 ? "was" : "were"} unavailable. Retry for a full cross-source answer.
+                                </div>
+                            );
+                        })()}
                         <span className="gn-breadcrumbs-label">Sources consulted:</span>
                         <div className="gn-breadcrumbs-chips">
                             {props.message.route.spaceResults.map(sr => (
