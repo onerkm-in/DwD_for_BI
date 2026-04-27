@@ -15,6 +15,57 @@
 
 ---
 
+### Session 40 — 2026-04-27 — "Address everything" sweep · Waves 1-5
+
+**Status**: Five low-to-medium-risk closeout items shipped in disciplined waves. Gateway MCP (high risk) was deliberately deferred via a dedicated gap document so the next focused session can drive it without churn against the rest of the active work.
+
+**Wave 1 — IDEA-015 follow-ups + IDEA-004 simplified landing** (commit `45c5e6c`)
+- proxy `/health` now exposes `authMode` (`sharedKey` | `anonymous`) and filters `_doc_*` profile keys.
+- `ProxyHealthInfo` carries the new `authMode` field; connected banner reads "Proxy connected · 6 profiles · config source: config.json · shared-key auth · port 8787".
+- Offline banner gains a friendly "How to start the proxy locally" help line.
+- SetupPanel's Connectivity Check + Test Question buttons now run against the IN-PROGRESS draft when editing — authors can validate a new connection BEFORE clicking Apply Changes.
+- IDEA-004: WelcomeSection no longer renders the gradient hero icon, the duplicate product name, or the long role subtitle. Data-first KPI snapshot is the primary landing element. New `.gn-welcome-caption` class for cold-start surface.
+
+**Wave 3 — IDEA-011 multi-space picker** (commit `8a78090`)
+- `multiSpaceCount` ItemDropdown (1-9, default 3) added to the multi-space group.
+- 5 new slot definitions (Space 5..10) — same shape as Space 2-4. 25 new fields total. `SpaceKey` extended to `space1..space10`.
+- `buildActiveSpaces` honours `multiSpaceCount` by slicing the 9-slot extras array before label filtering. Slots beyond the count are dormant — toggling the count down doesn't lose configured slot data.
+- `capabilities.json` mirrors all new fields (26 new property declarations).
+- Apply/Refresh effect deps include all new fields so cache invalidation fires correctly.
+
+**Wave 4 — IDEA-016 dynamic profile registry (read-through wrapper, sync API)** (this commit)
+- New `profileRegistry` object in `proxy/server.js` with `get(name)`, `entries()`, `list()`, `findByHost()` methods. All profile lookups in the server now route through it — `profileByName`, `profileByHost`, `profileDisplayName`, `runLocalSupervisor`'s helperMeta, `/health`, and `/assistant/profiles`.
+- `_doc_*` filtering is now centralised in the registry instead of being duplicated at every call site.
+- API stays fully synchronous — future pluggable sources (env, Databricks SQL table, secret manager) plug in behind the same shape. **Hard rule**: do NOT make the registry async without moving every caller in the same PR.
+- Zero behaviour change in this commit; the refactor is structural. Proxy jest stays at 70/70.
+
+**Wave 5 — Gateway MCP gap document** (this commit)
+- New `docs/GATEWAY_MCP_GAP.md` capturing the full implementation plan, current state, regression-risk gates, and a placeholder for verified MCP envelopes.
+- Gateway is currently NOT wired end-to-end: `genie.ts` has no `isGatewayMode()` branch in any request method, so requests silently route to the proxy `/assistant/...` path which can't translate Genie REST → MCP `tools/call`.
+- Recommended approach: 3 phases (isolated Gateway request path → MCP envelope translation → end-to-end smoke), all on a dedicated branch.
+- The `pg_genie_gateway` demo page already carries the experimental marker so a partial implementation can land without breaking other work.
+
+**Validation:** visual vitest 464/464 unchanged · proxy jest **70/70** (was 68; +2 health authMode + _doc_* filter) · tsc + eslint clean · `.\build.ps1` PASS · `.pbiviz` 212.3 KB. Redeployed.
+
+**`[TRIPWIRE]` — `profileRegistry` is sync; do not make it async without moving every caller**
+The proxy resolves profiles in many synchronous code paths (capabilities, conversations, supervisor, /health, /profiles). Async would ripple through every one. If a future pluggable source needs async I/O, wrap it in a sync facade with a cache or fail closed; never `await` inside `profileRegistry.get`.
+
+**`[TRIPWIRE]` — `_*` profile keys are reserved across all surfaces**
+The `_doc_*` filter now lives in `profileRegistry.entries()` / `.list()` / `.get()`, so any new caller automatically inherits it. Don't add a new `cfg().profiles` direct read; route through the registry.
+
+**`[TRIPWIRE]` — Gateway implementation must NOT touch BUG-003 / progressVocab core**
+Per `docs/GATEWAY_MCP_GAP.md`: don't change `extractAnswerText`, don't modify `describeGenieStatus` core mappings, don't touch `connectionMatrix` validity. Add Gateway-specific helpers in their own namespace.
+
+**Live-test plan**
+1. Restart local proxy.
+2. Open `PBI/DwD_PBI_Demo.pbip`.
+3. Confirm green ProxyStatusBanner with auth-mode label.
+4. Open Setup → edit a connection field → confirm "Test Question" tests the in-progress draft, not the persisted settings.
+5. Stop the proxy → confirm banner flips to red with the friendly "node proxy/server.js" help line.
+6. Multi-space: enable Multi-Space, set count=5, fill Space 2-6 labels, confirm 6 tabs render.
+
+---
+
 ### Session 39 — 2026-04-27 — IDEA-015 + BUG-002: proactive proxy health probe + status banner
 
 **Status**: Shipped end-to-end. The visual now probes `/health` on mount and surfaces a coloured Proxy Status banner at the top of the Setup screen, in both summary and edit views. BUG-002 ("Status 0 -> clearer Proxy offline") closed; IDEA-015 partially closed (auto-running health card with config source, profile count, port).

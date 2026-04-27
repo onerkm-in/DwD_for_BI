@@ -13,13 +13,11 @@
 
 ---
 
-## 🟡 Next — Databricks-first closeout (in order)
+## 🟡 Next — Databricks-first closeout
 
-1. **IDEA-015 follow-ups** — per-profile validate + test-question (without mutating the live config), surface proxy auth mode in the status banner, inline "how to start the proxy" CTA when offline.
-2. **IDEA-016** — Dynamic profile registry. Keep UniBridge AI Proxy lean: load profiles from pluggable config sources (`config.json`, env, Databricks SQL table / secret manager later) so new projects/backends onboard without code changes.
-3. **IDEA-011** — Multi-space count picker. Primary Genie space stays fixed; when Multi-space is enabled, authors choose 1-9 additional spaces (max 10 total) with a dropdown/stepper, then Setup reveals only the needed slots.
-4. **BUG-004 + BUG-008 + BUG-007** — Header cleanup reconciliation. Final audit of visual alignment and redundant titles after recent UI shifts.
-5. **Gateway end-to-end** — drive the missing MCP `tools/call` schema reconciliation through the new `pg_genie_gateway` page so the experimental marker can be retired.
+1. **Gateway MCP end-to-end** — drive the `tools/call` schema reconciliation through the `pg_genie_gateway` page on a dedicated branch. Plan + regression-risk gates locked in [`docs/GATEWAY_MCP_GAP.md`](docs/GATEWAY_MCP_GAP.md). 3 phases: isolated request path → envelope translation → live smoke. Hard rules: don't touch BUG-003 `extractAnswerText`, don't touch `progressVocab` core mappings, don't touch `connectionMatrix` validity.
+2. **IDEA-016 phase 2** — pluggable profile sources. The registry scaffolding shipped in Session 40 is the hook point; next steps are env-var loader, Databricks SQL profile table, secret-manager integration. Keep the registry sync; wrap any async I/O in a sync facade with a cache.
+3. **IDEA-015 final polish** — per-profile validate / test-question affordance (pick a profile + smoke without changing the live config). Today's banner already surfaces auth mode + offline help; this is incremental.
 
 ---
 
@@ -48,6 +46,7 @@
 
 | Session | Date | What |
 |---|---|---|
+| 40 | 2026-04-27 | **"Address everything" sweep — Waves 1-5** — IDEA-015 follow-ups (authMode in /health, draft-driven test buttons, "how to start proxy" help), IDEA-004 simplified landing (hero removed), IDEA-011 multi-space picker (1-9 additional, 10 total), IDEA-016 read-through `profileRegistry` scaffolding, Gateway MCP gap doc. Visual vitest 464/464 · proxy jest 70/70. |
 | 39 | 2026-04-27 | **BUG-002 ✅ FIXED + IDEA-015 partial** — `GenieClient.checkProxyHealth` + auto-running ProxyStatusBanner at the top of Setup (green/red/amber/neutral). Authors see "Proxy offline" the moment it happens. vitest 464/464. |
 | 38 | 2026-04-27 | **IDEA-018 shipped** — per-mode demo pages in `DwD_PBI_Demo` (Proxy · Single, Proxy · Multi-Space, Proxy · Supervisor, Direct, Gateway-WIP, Overview). Direct + Gateway commit blank credentials by design. |
 | 37 | 2026-04-27 | **BUG-013 + IDEA-020 ✅ CLOSED** — proxy restarted; live NDJSON smoke against real Databricks fan-out (4 helpers) PASSED with no "Genie space" wording in the synthesised answer. End-to-end invariants verified. |
@@ -82,9 +81,9 @@ See [auto-memory `roadmap_architecture.md`](C:\Users\rajes\.claude\projects\d--W
 
 ## 📋 Test counts (last green)
 
-- vitest: **464/464** (459 + 5 checkProxyHealth)
-- proxy jest: **68/68**
+- vitest: **464/464**
+- proxy jest: **70/70** (68 + 2 health authMode + _doc_*)
 - tsc / eslint: clean
-- `.\build.ps1`: PASS — `.pbiviz` 210.7 KB
+- `.\build.ps1`: PASS — `.pbiviz` 212.3 KB
 
-_Last updated: Session 39 BUG-002 fix + IDEA-015 partial (proxy status banner) — 2026-04-27_
+_Last updated: Session 40 — "address everything" sweep across Waves 1-5 (2026-04-27)_

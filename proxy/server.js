@@ -123,22 +123,55 @@ function storeConversation(conversationId, spaceId, profileName) {
     }
 }
 
-// ── Profile resolution ────────────────────────────────────────────────────────
+// ── Profile registry (IDEA-016) ───────────────────────────────────────────────
+// All profile lookups in this server route through `profileRegistry` so we
+// have a single hook point for future pluggable sources (env vars, Databricks
+// SQL table, secret manager). Today the registry reads from cfg().profiles
+// only — the API stays sync to avoid rippling async into every caller. When
+// adding a new source later, wrap it in a sync facade or fail closed; never
+// turn this into a Promise unless every caller in this file also moves.
+//
+// `_doc_*` keys are reserved for inline documentation in config.json and
+// never returned by the registry — keeps doc entries from leaking into
+// /assistant/profiles or being misinterpreted as a real profile.
+const profileRegistry = {
+    /** Resolve a single profile by its key. Returns null if missing. */
+    get(name) {
+        if (!name) return null;
+        if (String(name).startsWith('_')) return null;
+        const c = cfg();
+        return c.profiles?.[name] ?? null;
+    },
+    /** All real profile entries (excludes _doc_* doc keys). */
+    entries() {
+        const c = cfg();
+        return Object.entries(c.profiles ?? {}).filter(([k]) => !k.startsWith('_'));
+    },
+    /** Profile keys only — the public listing surface. */
+    list() {
+        return this.entries().map(([k]) => k);
+    },
+    /** Find by exact host match (used by /assistant/capabilities header routing). */
+    findByHost(targetHost) {
+        if (!targetHost) return null;
+        const needle = String(targetHost).replace(/\/$/, '').toLowerCase();
+        for (const [name, p] of this.entries()) {
+            if (String(p.host || '').replace(/\/$/, '').toLowerCase() === needle) {
+                return { profile: p, name };
+            }
+        }
+        return null;
+    }
+};
+
 function profileByName(name) {
-    if (!name) return null;
-    const c = cfg();
-    const p = c.profiles?.[name] ?? null;
+    const p = profileRegistry.get(name);
     return p ? { profile: p, name } : null;
 }
 
 function profileByHost(targetHost) {
-    if (!targetHost) return null;
-    const c = cfg();
-    const needle = targetHost.replace(/\/$/, '').toLowerCase();
-    const match = Object.values(c.profiles ?? {}).find(
-        p => p.host.replace(/\/$/, '').toLowerCase() === needle
-    );
-    return match ? { profile: match, name: 'host-matched' } : null;
+    const match = profileRegistry.findByHost(targetHost);
+    return match ? { profile: match.profile, name: 'host-matched' } : null;
 }
 
 // Returns { profile, name } or null.
@@ -468,9 +501,8 @@ app.get('/health', (_req, res) => {
     // authMode is whether the proxy enforces an X-Genie-Key shared secret.
     // We never reveal the secret itself — just whether it's configured.
     const authMode = (process.env.PROXY_SHARED_KEY || c.sharedKey) ? 'sharedKey' : 'anonymous';
-    // Profile entries with a leading underscore are documentation, not real
-    // profiles — filter them out of the public listing (BUG-013 + IDEA-015).
-    const profileNames = Object.keys(c.profiles ?? {}).filter(n => !n.startsWith('_'));
+    // Route through the registry so doc keys never leak (IDEA-016).
+    const profileNames = profileRegistry.list();
     res.json({
         ok: true,
         profiles: profileNames,
@@ -498,27 +530,24 @@ app.get('/assistant/capabilities', (req, res) => {
 // Keys starting with "_doc_" are treated as in-file documentation and
 // skipped — see config.example.json for the convention.
 app.get('/assistant/profiles', (_req, res) => {
-    const c = cfg();
-    const profiles = Object.entries(c.profiles ?? {})
-        .filter(([name]) => !name.startsWith('_'))
-        .map(([name, profile]) => {
-            const host = String(profile.host || '').replace(/^https?:\/\//, '').replace(/\/$/, '');
-            const spaceId = String(profile.spaceId || '');
-            const displayName = (profile.displayName && String(profile.displayName).trim())
-                || titleCaseProfileKey(name);
-            const dataDomain = (profile.dataDomain && String(profile.dataDomain).trim()) || undefined;
-            return {
-                name,
-                displayName,
-                dataDomain,
-                description: profile.type === 'supervisor-local'
-                    ? 'Genie Supervisor Agent'
-                    : host || undefined,
-                spaceId: spaceId
-                    ? `${spaceId.slice(0, 6)}...${spaceId.slice(-6)}`
-                    : undefined,
-            };
-        });
+    const profiles = profileRegistry.entries().map(([name, profile]) => {
+        const host = String(profile.host || '').replace(/^https?:\/\//, '').replace(/\/$/, '');
+        const spaceId = String(profile.spaceId || '');
+        const displayName = (profile.displayName && String(profile.displayName).trim())
+            || titleCaseProfileKey(name);
+        const dataDomain = (profile.dataDomain && String(profile.dataDomain).trim()) || undefined;
+        return {
+            name,
+            displayName,
+            dataDomain,
+            description: profile.type === 'supervisor-local'
+                ? 'Genie Supervisor Agent'
+                : host || undefined,
+            spaceId: spaceId
+                ? `${spaceId.slice(0, 6)}...${spaceId.slice(-6)}`
+                : undefined,
+        };
+    });
     res.json(profiles);
 });
 
@@ -1324,8 +1353,7 @@ function domainHint(profileName) {
 // to a title-cased profile key so we never leak the raw key ("sales",
 // "ops") into supervisor synthesis output (BUG-013 generic).
 function profileDisplayName(profileName) {
-    const c = cfg();
-    const p = c.profiles?.[profileName];
+    const p = profileRegistry.get(profileName);
     const fromConfig = p?.displayName && String(p.displayName).trim();
     if (fromConfig) return fromConfig;
     return titleCaseProfileKey(profileName) || 'Helper';
@@ -1458,8 +1486,10 @@ async function runLocalSupervisor(supervisorProfile, content, onEvent) {
 
     // Resolve each helper's display metadata up front so streaming events
     // never carry the raw profile key as a user-facing label (BUG-013).
+    // Route through profileRegistry so the lookup stays consistent with
+    // every other profile read (IDEA-016).
     const helperMeta = spaces.map(name => {
-        const p = cfg().profiles?.[name] || {};
+        const p = profileRegistry.get(name) || {};
         return {
             name,
             displayName: (p.displayName && String(p.displayName).trim()) || titleCaseProfileKey(name),
