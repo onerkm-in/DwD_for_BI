@@ -1325,19 +1325,40 @@ function App(props: AppProps) {
         runInsights();
     }, [activeClient, activeSpaceKey, isConfigured, insightsBusy, runInsights, computeInsightsCacheKey, setSpaceInsightsResult, setSpaceStageStatuses, logSession]);
 
-    // Apply / Refresh pulse ── watching the format-pane "Apply / Refresh AI Insights"
-    // toggle (and the actual connection settings) so the author can re-run insights
-    // after editing any Genie setting. Any change to these inputs clears the
-    // one-shot gate and drops the current insights result so the auto-fire effect
-    // above runs again on the next render.
-    const firstRefreshRun = useRef(true);
+    // Apply / Refresh pulse — re-run AI Insights when the author actually
+    // edits a Genie setting. We can't gate on render count because PBI fires
+    // a SECOND update() after mount with the real persisted settings (the
+    // first call sometimes has defaults), and that second-call dep change
+    // would otherwise clear the cache + re-fire on every page-switch
+    // (insights cache was useless across page navigation).
+    //
+    // Strategy: track the cache key per active space. The first time a key
+    // is observed, record it and bail (initial settling). When the key
+    // genuinely changes for a space we've already seen, treat it as an
+    // edit and clear+refire. The `refreshInsights` format-pane toggle is
+    // tracked separately because it's designed to force a refire even when
+    // no other setting changed.
+    const lastCacheKeyRef = useRef<Record<string, string>>({});
+    const lastRefreshTokenRef = useRef<boolean | undefined>(undefined);
     useEffect(() => {
-        // Skip the initial render so we don't double-fire at mount.
-        if (firstRefreshRun.current) {
-            firstRefreshRun.current = false;
+        const newKey = computeInsightsCacheKey(activeSpaceKey);
+        const seenForSpace = lastCacheKeyRef.current[activeSpaceKey];
+        const refreshChanged = lastRefreshTokenRef.current !== undefined
+            && lastRefreshTokenRef.current !== props.settings.refreshInsights;
+        lastRefreshTokenRef.current = props.settings.refreshInsights;
+
+        if (seenForSpace === undefined) {
+            // First settled key for this space — record and let the auto-fire
+            // effect / cache hydration handle it without a clear pulse.
+            lastCacheKeyRef.current[activeSpaceKey] = newKey;
             return;
         }
-        clearInsightsCache(computeInsightsCacheKey(activeSpaceKey));
+        if (seenForSpace === newKey && !refreshChanged) {
+            // No semantic change — don't bust the cache.
+            return;
+        }
+        lastCacheKeyRef.current[activeSpaceKey] = newKey;
+        clearInsightsCache(seenForSpace); // clear under the OLD key
         insightsFiredRef.current[activeSpaceKey] = false;
         setSpaceInsightsResult(activeSpaceKey, null);
         setSpaceStageStatuses(activeSpaceKey, []);
@@ -1345,8 +1366,10 @@ function App(props: AppProps) {
         logSession("INFO", "Apply/Refresh pulse — re-running AI Insights.");
     }, [
         activeSpaceKey,
+        computeInsightsCacheKey,
         setSpaceInsightsResult,
         setSpaceStageStatuses,
+        logSession,
         props.settings.refreshInsights,
         props.settings.connectionMode,
         props.settings.host,
@@ -3377,33 +3400,6 @@ function inlineFormat(text: string): React.ReactNode {
  * Kept deliberately in this file (not visualHelpers) because it couples
  * to renderNarrative / inlineFormat which live here.
  */
-function renderStageSkeleton(title: string): React.ReactNode {
-    return (
-        <section key={`skeleton-${title}`} className="gn-insights-section gn-insights-section--skeleton" aria-busy="true" aria-label={`${title} loading`}>
-            <h3 className="gn-insights-section-title">
-                {title}
-                <span className="gn-insights-skeleton-dot" />
-            </h3>
-            <div className="gn-insights-skeleton-lines">
-                <span className="gn-insights-skeleton-line" style={{ width: "92%" }} />
-                <span className="gn-insights-skeleton-line" style={{ width: "78%" }} />
-                <span className="gn-insights-skeleton-line" style={{ width: "85%" }} />
-            </div>
-        </section>
-    );
-}
-
-function renderStageError(title: string): React.ReactNode {
-    return (
-        <section key={`error-${title}`} className="gn-insights-section gn-insights-section--error" role="alert">
-            <h3 className="gn-insights-section-title">{title}</h3>
-            <p className="gn-insights-section-error">
-                Couldn't load this section. Use ↻ Refresh to try again.
-            </p>
-        </section>
-    );
-}
-
 function renderInsightsSections(content: string): React.ReactNode {
     const text = content.trim();
     if (!text) return <div className="gn-msg-body">{renderNarrative("No response returned.")}</div>;
