@@ -3178,6 +3178,22 @@
     }
 }
 
+// Callout under Step 5 explaining where presentation settings (header,
+// theme, UI scale) actually live. Keeps the discoverability promise
+// without duplicating UI.
+.gn-setup-advanced-footnote {
+    margin-top: 4px;
+    padding: 10px 12px;
+    border: 1px dashed @gn-border-subtle;
+    border-radius: @gn-radius-sm;
+    background: @gn-bg;
+    font-size: 11px;
+    color: @gn-text-muted;
+    line-height: 1.5;
+
+    strong { color: @gn-text; font-weight: 600; }
+}
+
 // ── Process-driven Setup edit flow (IDEA-017) ─────────────────────────────
 // Step-numbered parent → child layout. Each step has a circular index, a
 // title + subtitle, and a body of cards or inputs. Steps stack vertically

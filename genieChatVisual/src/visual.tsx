@@ -3602,19 +3602,84 @@ function SetupEditFlow(props: {
                     </div>
                 </details>
 
+                {/* Section F (Header & display) intentionally not exposed here. The
+                    Power BI format pane "Header & Layout" group already provides edit
+                    UIs for headerTitle, headerSubtitle, uiScale, compactMode, and
+                    showSetupAccess. Per the agreed direction (CLAUDE.md tripwire),
+                    presentation belongs in the format pane; the Setup tab focuses on
+                    operational config. The fields stay in SetupDraft so a draft Apply
+                    doesn't inadvertently null them out. */}
+
                 <details className="gn-setup-advanced-section">
-                    <summary>F · Header &amp; display <span className="gn-setup-advanced-summary-hint">title · subtitle · UI scale · compact mode · setup access</span></summary>
+                    <summary>F · Developer surface <span className="gn-setup-advanced-summary-hint">developer mode · SQL · trace · guided filters · report actions</span></summary>
                     <div className="gn-setup-advanced-body">
-                        <span className="gn-setup-field-hint">Coming next commit (47.6). Fields: <code>headerTitle</code>, <code>headerSubtitle</code>, <code>uiScale</code>, <code>compactMode</code>, <code>showSetupAccess</code>.</span>
+
+                        <div className="gn-setup-field gn-setup-field--toggle">
+                            <label>
+                                <input
+                                    type="checkbox"
+                                    checked={draft.devMode}
+                                    onChange={e => setBool("devMode", e.target.checked)}
+                                />
+                                <span>Developer mode</span>
+                            </label>
+                            <span className="gn-setup-field-hint">Shows the on-canvas diagnostics panel (setup guidance, context payload preview, routing info, orchestration trace). Essential while building or debugging. <strong>Turn OFF before publishing to end users.</strong></span>
+                        </div>
+
+                        <div className="gn-setup-field gn-setup-field--toggle">
+                            <label>
+                                <input
+                                    type="checkbox"
+                                    checked={draft.showSql}
+                                    onChange={e => setBool("showSql", e.target.checked)}
+                                />
+                                <span>Show generated SQL</span>
+                            </label>
+                            <span className="gn-setup-field-hint">Displays the SQL query Genie generated for each answer beneath the response. Useful for analysts and developers verifying query accuracy. Has no effect for Azure OpenAI or AWS Bedrock connection modes (no SQL is generated).</span>
+                        </div>
+
+                        <div className="gn-setup-field gn-setup-field--toggle">
+                            <label>
+                                <input
+                                    type="checkbox"
+                                    checked={draft.showTrace}
+                                    onChange={e => setBool("showTrace", e.target.checked)}
+                                />
+                                <span>Show routing trace</span>
+                            </label>
+                            <span className="gn-setup-field-hint">Surfaces proxy routing and orchestration trace details alongside each response. Only meaningful in Proxy mode — ignored in Direct mode.</span>
+                        </div>
+
+                        <div className="gn-setup-field gn-setup-field--toggle">
+                            <label>
+                                <input
+                                    type="checkbox"
+                                    checked={draft.showGuidedFilters}
+                                    onChange={e => setBool("showGuidedFilters", e.target.checked)}
+                                />
+                                <span>Show guided filter bar</span>
+                            </label>
+                            <span className="gn-setup-field-hint">Displays a filter selector bar below the chat area letting authors scope questions by dimension (region, time, segment). Intended for authoring + testing — consider hiding for end users.</span>
+                        </div>
+
+                        <div className="gn-setup-field gn-setup-field--toggle">
+                            <label>
+                                <input
+                                    type="checkbox"
+                                    checked={draft.allowReportActions}
+                                    onChange={e => setBool("allowReportActions", e.target.checked)}
+                                />
+                                <span>Allow visual to apply report filters</span>
+                            </label>
+                            <span className="gn-setup-field-hint">When ON, guided filter selections inside the visual can push filters to the surrounding Power BI report page. When OFF, filters affect only the Genie question context — the report page stays unchanged.</span>
+                        </div>
+
                     </div>
                 </details>
 
-                <details className="gn-setup-advanced-section">
-                    <summary>G · Developer surface <span className="gn-setup-advanced-summary-hint">SQL · trace · guided filters · report actions · dev mode</span></summary>
-                    <div className="gn-setup-advanced-body">
-                        <span className="gn-setup-field-hint">Coming next commit (47.6). Fields: <code>devMode</code>, <code>showSql</code>, <code>showTrace</code>, <code>showGuidedFilters</code>, <code>allowReportActions</code>.</span>
-                    </div>
-                </details>
+                <div className="gn-setup-advanced-footnote">
+                    <strong>Header &amp; display settings</strong> (visual title / subtitle / UI scale / compact mode / Show Setup access toggle) live in the Power BI <strong>Format pane → Header &amp; Layout</strong> group. They're presentation, not operational, so the Setup tab keeps focused on AI behaviour and infrastructure.
+                </div>
             </section>
 
             <div className="gn-setup-actions">
