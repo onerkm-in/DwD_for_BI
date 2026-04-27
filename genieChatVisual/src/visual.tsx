@@ -2555,9 +2555,15 @@ function SetupEditFlow(props: {
                                     onChange={e => setField("assistantProfile", e.target.value)}
                                 >
                                     <option value="">Select a profile…</option>
-                                    {profiles.map(p => (
-                                        <option key={p.name} value={p.name}>{p.name}{p.description ? ` (${p.description})` : ""}</option>
-                                    ))}
+                                    {profiles.map(p => {
+                                        // displayName is the friendly label from proxy config.json
+                                        // (BUG-013 fix). Falls back to the raw key only when the
+                                        // proxy hasn't published a displayName for this profile.
+                                        const label = (p.displayName && p.displayName.trim()) || p.name;
+                                        return (
+                                            <option key={p.name} value={p.name}>{label}{p.description ? ` (${p.description})` : ""}</option>
+                                        );
+                                    })}
                                 </select>
                             ) : (
                                 <input

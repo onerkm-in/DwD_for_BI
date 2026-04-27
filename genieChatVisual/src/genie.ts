@@ -21,7 +21,12 @@ export type OutputMode = "narrative" | "chart" | "table" | "sql" | "trace";
 export type ConnectionMode = "auto" | "proxy" | "direct" | "gateway" | "azure-openai" | "bedrock" | "supervisor";
 
 export interface AssistantProfileMetadata {
+    /** Internal proxy profile key — never displayed to end users. */
     name: string;
+    /** Friendly label shown in dropdowns and progress text (BUG-013 fix). */
+    displayName?: string;
+    /** Short noun phrase covering this helper's data (e.g. "sales data"). */
+    dataDomain?: string;
     description?: string;
     spaceId?: string;
 }

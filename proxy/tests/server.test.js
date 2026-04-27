@@ -761,3 +761,61 @@ describe('databricksRequest — URL validation', () => {
         expect(res.body.error).toMatch(/Invalid target URL|not a valid/i);
     });
 });
+
+describe('GET /assistant/profiles — friendly metadata for the Setup screen (BUG-013 fix)', () => {
+    it('returns name, displayName, dataDomain — never tokens', async () => {
+        fs.readFileSync.mockReturnValue(JSON.stringify({
+            ...MOCK_CONFIG_BASE,
+            profiles: {
+                default: { host: 'https://x.azuredatabricks.net', token: 'dapi-secret-1', spaceId: 'sp-default' },
+                sales:   {
+                    host: 'https://sales.azuredatabricks.net',
+                    token: 'dapi-secret-2',
+                    spaceId: 'sp-sales-12345678',
+                    displayName: 'Sales helper',
+                    dataDomain: 'sales data'
+                },
+            },
+        }));
+        const res = await request(app).get('/assistant/profiles');
+        expect(res.status).toBe(200);
+        expect(Array.isArray(res.body)).toBe(true);
+        const sales = res.body.find(p => p.name === 'sales');
+        expect(sales).toBeDefined();
+        expect(sales.displayName).toBe('Sales helper');
+        expect(sales.dataDomain).toBe('sales data');
+        // Token must NEVER appear in any field, anywhere on the response.
+        const dump = JSON.stringify(res.body);
+        expect(dump).not.toContain('dapi-secret-1');
+        expect(dump).not.toContain('dapi-secret-2');
+    });
+
+    it('falls back to a title-cased profile key when displayName is missing', async () => {
+        fs.readFileSync.mockReturnValue(JSON.stringify({
+            ...MOCK_CONFIG_BASE,
+            profiles: {
+                customer_returns: { host: 'https://x.azuredatabricks.net', token: 'dapi-x', spaceId: 'sp-x' },
+            },
+        }));
+        const res = await request(app).get('/assistant/profiles');
+        const customer = res.body.find(p => p.name === 'customer_returns');
+        expect(customer).toBeDefined();
+        expect(customer.displayName).toBe('Customer Returns');
+    });
+
+    it('skips documentation entries (keys starting with underscore)', async () => {
+        fs.readFileSync.mockReturnValue(JSON.stringify({
+            ...MOCK_CONFIG_BASE,
+            profiles: {
+                default: { host: 'https://x.azuredatabricks.net', token: 'dapi-x', spaceId: 'sp-x' },
+                _doc_displayName: 'this is documentation, not a profile',
+                _doc_dataDomain: 'also docs',
+            },
+        }));
+        const res = await request(app).get('/assistant/profiles');
+        const names = res.body.map(p => p.name);
+        expect(names).not.toContain('_doc_displayName');
+        expect(names).not.toContain('_doc_dataDomain');
+        expect(names).toContain('default');
+    });
+});

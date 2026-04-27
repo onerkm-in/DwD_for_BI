@@ -15,6 +15,40 @@
 
 ---
 
+### Session 35 — 2026-04-27 — BUG-013 ✅ FIXED + IDEA-020 Phase 4 (profile displayName + dataDomain)
+
+**Status**: BUG-013 closed generically. Supervisor synthesis output no longer leaks raw profile keys or the phrase "Genie space". Live-test in PBI Desktop is the next step before declaring the supervisor flow re-validated end-to-end.
+
+- `[NEW]` `proxy/config.example.json` — optional `displayName` and `dataDomain` per profile, with inline `_doc_*` documentation entries explaining the convention. The proxy treats keys starting with `_` as documentation and skips them during profile discovery.
+- `[UPDATED]` `proxy/server.js` — `GET /assistant/profiles` now surfaces `name`, `displayName`, `dataDomain` (plus the existing masked routing hints). Tokens still never returned. New helper `profileDisplayName(profileName)` falls back to a title-cased profile key if `displayName` is missing.
+- `[FIX]` `proxy/server.js` — `synthesizeSupervisorAnswer` rewrite for BUG-013:
+  - Source-block headings now read **`### {DisplayName} — {domain}`** instead of `### {profileKey} — ...`. The model never sees the raw key as a citation candidate.
+  - `buildSchemaContext` heading renamed from "Data Source Schema Context" to "Source Schema Context" and per-source labels use `displayName`. The known ops/order-level divergence note now references the **{Ops display name}** instead of `ops`.
+  - Synthesis system prompt rule **#2** now explicitly tells the model to cite sources by their supplied display name and to **never use raw profile keys or the phrase "Genie space"**. New rule **#8**: "Never refer to internal mechanisms ('Genie space', 'profile', 'agent endpoint') in the answer."
+  - User-prompt body section header "## Genie Space Outputs" → **"## Source Outputs"**.
+  - Fallback path message "Supervisor synthesis model was unavailable — showing raw Genie space results" → "showing the raw source results below."
+- `[UPDATED]` `genieChatVisual/src/genie.ts` — `AssistantProfileMetadata` interface gained optional `displayName` and `dataDomain` fields. Documented inline.
+- `[UPDATED]` `genieChatVisual/src/visual.tsx` — SetupPanel profile dropdown now renders `p.displayName` (falling back to `p.name` only when display name is missing). Authors no longer see internal profile keys in the dropdown either.
+- `[UPDATED]` `proxy/tests/server.test.js` — 3 new jest cases under `GET /assistant/profiles — friendly metadata for the Setup screen (BUG-013 fix)`:
+  - Returns name + displayName + dataDomain; tokens never appear anywhere on the response.
+  - Missing `displayName` falls back to title-cased profile key (`customer_returns` → "Customer Returns").
+  - `_doc_*` entries are filtered out so config files can carry inline documentation.
+- `[OPS]` Validation: visual vitest 459/459 (unchanged) · proxy jest **65/65** (was 62; +3 profile-discovery) · tsc + lint clean · `.\build.ps1` PASS · `.pbiviz` 208.6 KB. Redeployed to `PBI/DwD_PBI_Demo.Report/CustomVisuals/...`.
+
+**`[TRIPWIRE]` — `displayName` is the only label the user should ever see**
+The internal profile key (`sales`, `customer`, `ops`, `hse`) must NEVER reach a user-facing surface. Always go through `profileDisplayName(name)` on the proxy or `p.displayName ?? p.name` on the visual. Adding a new profile means adding `displayName` + `dataDomain` to its `proxy/config.json` entry — the title-cased fallback works but is a placeholder, not a final user-facing label.
+
+**`[TRIPWIRE]` — `_*` profile keys are reserved for inline documentation**
+Anything in `proxy/config.json` `profiles` whose key starts with an underscore is treated as a doc entry and skipped by `/assistant/profiles`. Don't name a real profile starting with `_`, and don't break the `_doc_*` pattern in `config.example.json` — it's how authors discover the optional fields.
+
+**Live-test plan (next)**
+Update local `proxy/config.json` to add `displayName` + `dataDomain` to each Genie space, restart proxy, run a multi-space supervisor question in PBI Desktop. Confirm the fused answer:
+1. Cites sources by their friendly display name ("as reported by the Sales helper").
+2. Never contains the literal phrase "Genie space" or the raw profile key.
+3. Uses the dataDomain phrase in helper-status step text where applicable.
+
+---
+
 ### Session 34 — 2026-04-27 — IDEA-020 Phase 1+2: unified progress widget + AI Insights wiring
 
 **Status**: Phases 1 + 2 of 5 shipped. AI Insights now uses the unified progress indicator. Chat (Phase 3), profile naming closeout for BUG-013 (Phase 4), and Supervisor NDJSON streaming (Phase 5) follow in next sessions.

@@ -10,26 +10,24 @@
 
 - **Live-test pending** — open `PBI/DwD_PBI_Demo.pbip` and validate the latest session's combined slice in PBI Desktop:
   1. **Setup flow (IDEA-017 + BUG-014)** — Connected/Setup capsule → Step 1→4 → change Transport, watch Backend gate, edit details, Apply, switch Dev-Tools tabs, save+reopen, confirm persistence.
-  2. **Progress widget (IDEA-020 Phase 1+2)** — open AI Insights, watch the unified widget: animated glyph, friendly step text ("Reading the headline numbers…", "Spotting trends…"), `Step N of M · 0:08`, collapsible step list, sweep bar. Confirm it collapses on completion and re-expands via "▸ View steps".
-- **BUG-013** — generic fix folded into IDEA-020 Phase 4 (profile `displayName` + `dataDomain` + supervisor synthesis prompt rewrite). Active backlog item; not yet started.
+  2. **Progress widget (IDEA-020 Phases 1–3)** — Insights + Chat + fusion all use the same widget; friendly text only.
+  3. **BUG-013 fix (IDEA-020 Phase 4)** — supervisor synthesis output should now read like "as reported by the Sales helper" instead of "as reported by the sales Genie space". Configure `displayName` + `dataDomain` per profile in `proxy/config.json`, run a multi-space supervisor question, and confirm the fused answer never contains the phrase "Genie space" or raw profile keys.
 
 ---
 
 ## 🟡 Next — Databricks-first closeout (in order)
 
-1. **IDEA-020 Phase 3** — Wire Chat tab to the unified progress widget. `waitForMessageWithProgress` already streams Genie status; map through `describeGenieStatus`.
-2. **IDEA-020 Phase 4 (closes BUG-013)** — Add `displayName` + `dataDomain` to profiles in `proxy/config.json` + `config.example.json`. Surface via `GET /assistant/profiles`. Rewrite supervisor synthesis prompt to use these labels. **Generic only — no tenant-specific label tables.**
-3. **IDEA-020 Phase 5** — Supervisor NDJSON streaming + per-helper avatar chips on top of the progress widget. Flagship engagement moment.
-4. **IDEA-018** — Per-mode demo pages in `DwD_PBI_Demo`, Databricks-confirmed paths first:
+1. **IDEA-020 Phase 5** — Supervisor NDJSON streaming + per-helper avatar chips on top of the progress widget. Flagship engagement moment. Proxy emits `helper.start` / `helper.done` / `synthesis.start` / `synthesis.done` events; visual subscribes via XHR streaming.
+2. **IDEA-018** — Per-mode demo pages in `DwD_PBI_Demo`, Databricks-confirmed paths first:
    - Page · Proxy · Single Space (reuse `dwd_genie_single`)
    - Page · Proxy · Multi-Space (reuse `dwd_genie_multi`)
    - Page · Proxy · Supervisor (reuse `dwd_supervisor`)
    - Page · Direct (new instance, blank PAT, "fill in locally" callout)
    - Page · Gateway (experimental / WIP — also drives the missing MCP `tools/call` schema work end-to-end)
-5. **IDEA-015** — Low-code / no-code Proxy Setup. Guided Proxy step in Setup: connect proxy, show health/config source/auth, refresh profiles, select profile, validate, test question.
-6. **IDEA-016** — Dynamic profile registry. Keep UniBridge AI Proxy lean: load profiles from pluggable config sources (`config.json`, env, Databricks SQL table / secret manager later) so new projects/backends onboard without code changes.
-7. **IDEA-011** — Multi-space count picker. Primary Genie space stays fixed; when Multi-space is enabled, authors choose 1-9 additional spaces (max 10 total) with a dropdown/stepper, then Setup reveals only the needed slots.
-8. **BUG-004 + BUG-008 + BUG-007** — Header cleanup reconciliation. Final audit of visual alignment and redundant titles after recent UI shifts.
+3. **IDEA-015** — Low-code / no-code Proxy Setup. Guided Proxy step in Setup: connect proxy, show health/config source/auth, refresh profiles, select profile, validate, test question.
+4. **IDEA-016** — Dynamic profile registry. Keep UniBridge AI Proxy lean: load profiles from pluggable config sources (`config.json`, env, Databricks SQL table / secret manager later) so new projects/backends onboard without code changes.
+5. **IDEA-011** — Multi-space count picker. Primary Genie space stays fixed; when Multi-space is enabled, authors choose 1-9 additional spaces (max 10 total) with a dropdown/stepper, then Setup reveals only the needed slots.
+6. **BUG-004 + BUG-008 + BUG-007** — Header cleanup reconciliation. Final audit of visual alignment and redundant titles after recent UI shifts.
 
 ---
 
@@ -58,7 +56,8 @@
 
 | Session | Date | What |
 |---|---|---|
-| 34 | 2026-04-27 | **IDEA-020 Phase 1+2 shipped** — `progressVocab.ts` (friendly text dictionary) + `<ProgressIndicator>` (animated glyph, collapsible step list, sweep bar) + AI Insights now uses the widget. 26 new vocab tests. vitest 429/429. |
+| 35 | 2026-04-27 | **BUG-013 ✅ FIXED + IDEA-020 Phase 4** — profiles in `proxy/config.json` may declare friendly `displayName` + `dataDomain`; `/assistant/profiles` surfaces them; supervisor synthesis prompt + source-block headings rewritten to use display names; visual SetupPanel dropdown shows display names. Generic only — no tenant-specific tables. proxy jest 65/65. |
+| 34 | 2026-04-27 | **IDEA-020 Phase 1+2+3 shipped** — `progressVocab.ts` (friendly text dictionary) + `<ProgressIndicator>` (animated glyph, collapsible step list, sweep bar) wired across AI Insights + Chat + Fusion. Legacy spinners + ~80 lines of dead LESS removed. vitest 459/459. |
 | 33 | 2026-04-27 | **IDEA-017 shipped (code)** — `connectionMatrix.ts` + 4-step `SetupEditFlow` (Transport → Backend → Details → Validate) replacing flat form. 37 new matrix tests. vitest 403/403. Pending live-test in PBI Desktop. |
 | 32 | 2026-04-27 | **Setup persistence fix (BUG-014)** — operational groups (Connection, MultiSpace, Supervisor, etc.) restored to `GenieSettingsCard.groups[]` with `visible = false` so the formatting service walks them and persisted values actually round-trip. SetupPanel state also lifted to App so Dev-Tools tab switches don't wipe in-progress edits. |
 | 31 | 2026-04-27 | **Brand + setup direction** — renamed user-facing product to UniBridge AI, configured PBIP visual instances, added proxy profile discovery; captured low-code/no-code proxy roadmap. |
@@ -87,9 +86,9 @@ See [auto-memory `roadmap_architecture.md`](C:\Users\rajes\.claude\projects\d--W
 
 ## 📋 Test counts (last green)
 
-- vitest: **429/429** (403 + 26 progress-vocab cases)
-- proxy jest: **62/62**
+- vitest: **459/459** (366 + 37 connection-matrix + 56 progress-vocab/icon-inference)
+- proxy jest: **65/65** (62 + 3 profile-discovery / BUG-013)
 - tsc / eslint: clean
-- `.\build.ps1`: PASS — `.pbiviz` 208 KB
+- `.\build.ps1`: PASS — `.pbiviz` 208.6 KB
 
-_Last updated: Session 34 IDEA-020 Phase 1+2 — unified progress widget + AI Insights wiring (2026-04-27)_
+_Last updated: Session 35 BUG-013 closeout (IDEA-020 Phase 4) — 2026-04-27_

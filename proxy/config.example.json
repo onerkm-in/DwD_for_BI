@@ -6,13 +6,19 @@
             "host": "https://adb-WORKSPACE_ID.REGION.azuredatabricks.net",
             "token": "dapi_YOUR_PAT_TOKEN_HERE",
             "spaceId": "YOUR_GENIE_SPACE_ID",
-            "warehouseId": "OPTIONAL_SQL_WAREHOUSE_ID"
+            "warehouseId": "OPTIONAL_SQL_WAREHOUSE_ID",
+            "displayName": "Default helper",
+            "dataDomain": "the data"
         },
         "sales": {
             "host": "https://adb-ANOTHER_WORKSPACE.REGION.azuredatabricks.net",
             "token": "dapi_ANOTHER_TOKEN",
             "spaceId": "SALES_SPACE_ID",
-            "warehouseId": ""
-        }
+            "warehouseId": "",
+            "displayName": "Sales helper",
+            "dataDomain": "sales data"
+        },
+        "_doc_displayName": "Optional. Friendly label shown in the visual's progress text and source attributions (e.g. 'Sales helper'). If omitted, falls back to a title-cased profile key.",
+        "_doc_dataDomain":  "Optional. Short noun phrase for what this helper covers (e.g. 'sales data', 'customer & returns data'). Used in step text like 'Sales helper is checking sales data'. If omitted, falls back to 'the data'."
     }
 }

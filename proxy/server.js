@@ -483,24 +483,45 @@ app.get('/assistant/capabilities', (req, res) => {
 });
 
 // Safe profile discovery for the in-visual Setup screen. Never returns tokens
-// or secrets from config.json; only names and lightly masked routing hints.
+// or secrets from config.json; only names, lightly masked routing hints,
+// and optional friendly display metadata (displayName + dataDomain) used
+// by the visual's progress widget so we never leak the raw profile key
+// or "Genie space" wording into user-facing surfaces (BUG-013 generic).
+//
+// Keys starting with "_doc_" are treated as in-file documentation and
+// skipped — see config.example.json for the convention.
 app.get('/assistant/profiles', (_req, res) => {
     const c = cfg();
-    const profiles = Object.entries(c.profiles ?? {}).map(([name, profile]) => {
-        const host = String(profile.host || '').replace(/^https?:\/\//, '').replace(/\/$/, '');
-        const spaceId = String(profile.spaceId || '');
-        return {
-            name,
-            description: profile.type === 'supervisor-local'
-                ? 'Genie Supervisor Agent'
-                : host || undefined,
-            spaceId: spaceId
-                ? `${spaceId.slice(0, 6)}...${spaceId.slice(-6)}`
-                : undefined,
-        };
-    });
+    const profiles = Object.entries(c.profiles ?? {})
+        .filter(([name]) => !name.startsWith('_'))
+        .map(([name, profile]) => {
+            const host = String(profile.host || '').replace(/^https?:\/\//, '').replace(/\/$/, '');
+            const spaceId = String(profile.spaceId || '');
+            const displayName = (profile.displayName && String(profile.displayName).trim())
+                || titleCaseProfileKey(name);
+            const dataDomain = (profile.dataDomain && String(profile.dataDomain).trim()) || undefined;
+            return {
+                name,
+                displayName,
+                dataDomain,
+                description: profile.type === 'supervisor-local'
+                    ? 'Genie Supervisor Agent'
+                    : host || undefined,
+                spaceId: spaceId
+                    ? `${spaceId.slice(0, 6)}...${spaceId.slice(-6)}`
+                    : undefined,
+            };
+        });
     res.json(profiles);
 });
+
+function titleCaseProfileKey(name) {
+    return String(name || '')
+        .split(/[_\-\s]+/)
+        .filter(Boolean)
+        .map(w => w[0].toUpperCase() + w.slice(1).toLowerCase())
+        .join(' ');
+}
 
 // ── Home (welcome screen snapshot) ───────────────────────────────────────────
 app.post('/assistant/home', (req, res) => {
@@ -1292,22 +1313,39 @@ function domainHint(profileName) {
     return SPACE_SCHEMAS[profileName]?.domain || 'General Data Source';
 }
 
+// Look up the user-facing display name for a profile from cfg(). Falls back
+// to a title-cased profile key so we never leak the raw key ("sales",
+// "ops") into supervisor synthesis output (BUG-013 generic).
+function profileDisplayName(profileName) {
+    const c = cfg();
+    const p = c.profiles?.[profileName];
+    const fromConfig = p?.displayName && String(p.displayName).trim();
+    if (fromConfig) return fromConfig;
+    return titleCaseProfileKey(profileName) || 'Helper';
+}
+
 function buildSchemaContext(spaceResults) {
-    // Build a schema summary block per space so the LLM knows which columns
-    // each space has, and critically that ops.actual_sales ≠ sales.sales.
-    const lines = ['## Data Source Schema Context (for mismatch detection)'];
+    // Build a schema summary block per source so the LLM knows which columns
+    // each one has, and critically that the ops metric column differs from
+    // the others. Headings use the friendly displayName (never the raw
+    // profile key) so the model never echoes internal identifiers.
+    const lines = ['## Source Schema Context (for mismatch detection)'];
     for (const r of spaceResults) {
         const schema = SPACE_SCHEMAS[r.profileName];
         if (!schema) continue;
-        lines.push(`\n**${r.profileName}** (grain: ${schema.grain})`);
+        const label = profileDisplayName(r.profileName);
+        lines.push(`\n**${label}** (grain: ${schema.grain})`);
         lines.push(`- Sales metric: \`${schema.salesColumn}\` | Profit metric: \`${schema.profitColumn}\``);
         lines.push(`- Key columns: ${schema.keyColumns.slice(0, 10).join(', ')}${schema.keyColumns.length > 10 ? '…' : ''}`);
     }
-    // Highlight known structural divergence between ops and the other spaces
+    // Flag the known structural divergence between the operations source
+    // and the order-level sources without naming the raw profile keys in
+    // user-facing terms.
     const hasOps = spaceResults.some(r => r.profileName === 'ops' && r.ok);
     const hasOther = spaceResults.some(r => r.profileName !== 'ops' && r.ok);
     if (hasOps && hasOther) {
-        lines.push('\n⚠ **Known divergence**: `ops.actual_sales` is a monthly regional aggregate rounded to 2 decimal places, while `sales.sales`/`customer.sales`/`hse.sales` are order-level values with higher precision. Small numeric differences between ops and other spaces for the same region are expected and normal — do NOT flag these as a discrepancy unless the difference exceeds 1%.');
+        const opsName = profileDisplayName('ops');
+        lines.push(`\n⚠ **Known divergence**: \`actual_sales\` from the **${opsName}** source is a monthly regional aggregate rounded to 2 decimal places, while \`sales\` from the order-level sources is at higher precision. Small numeric differences between these sources for the same region are expected and normal — do NOT flag these as a discrepancy unless the difference exceeds 1%.`);
     }
     return lines.join('\n');
 }
@@ -1316,14 +1354,18 @@ async function synthesizeSupervisorAnswer(supervisorProfile, question, spaceResu
     const configuredEndpoint = supervisorProfile.synthesisEndpoint || 'databricks-meta-llama-3-3-70b-instruct';
     const successful = spaceResults.filter(r => r.ok);
 
-    // Build source blocks with domain hints
+    // Build source blocks with friendly display names + domain hints. The
+    // raw profile key never appears in source-block headings — replaced
+    // with displayName so the model never echoes internal identifiers
+    // when it cites a source.
     const sourceBlocks = spaceResults.map(r => {
         const status = r.ok ? 'OK' : `UNAVAILABLE (${r.status || 'ERROR'})`;
-        return `### ${r.profileName} — ${domainHint(r.profileName)}\nStatus: ${status}\n${r.answer}`;
+        const label = profileDisplayName(r.profileName);
+        return `### ${label} — ${domainHint(r.profileName)}\nStatus: ${status}\n${r.answer}`;
     }).join('\n\n');
 
     if (successful.length === 0) {
-        return `I could not get a completed answer from any configured data source.\n\n${sourceBlocks}`;
+        return `I could not get a completed answer from any configured source.\n\n${sourceBlocks}`;
     }
 
     const schemaContext = buildSchemaContext(spaceResults);
@@ -1343,11 +1385,13 @@ async function synthesizeSupervisorAnswer(supervisorProfile, question, spaceResu
                         role: 'system',
                         content: [
                             'You are UniBridge AI Supervisor, an enterprise BI supervisor agent.',
-                            'You synthesize answers from multiple data sources into one unified, accurate response.',
+                            'You synthesize answers from multiple sources into one unified, accurate response.',
                             '',
                             'Rules:',
                             '1. Use only the supplied source outputs — do not invent numbers.',
-                            '2. Lead with the unified answer. State which data source(s) provided the information.',
+                            '2. Lead with the unified answer. When citing a source, refer to it by',
+                            '   its supplied display name (e.g. "Sales helper") — never use raw',
+                            '   profile keys or the phrase "Genie space".',
                             '3. If sources report different values for the same metric, explicitly flag the discrepancy,',
                             '   explain which column each source used (using the Schema Context), and recommend the most',
                             '   reliable source for that specific metric.',
@@ -1355,6 +1399,7 @@ async function synthesizeSupervisorAnswer(supervisorProfile, question, spaceResu
                             '5. Never ask clarifying questions. State assumptions inline.',
                             '6. Highlight cross-domain insights (e.g. high sales + high churn risk) when present.',
                             '7. Keep the answer concise and business-facing (≤300 words unless depth is required).',
+                            '8. Never refer to internal mechanisms ("Genie space", "profile", "agent endpoint") in the answer.',
                         ].join('\n')
                     },
                     {
@@ -1364,7 +1409,7 @@ async function synthesizeSupervisorAnswer(supervisorProfile, question, spaceResu
                             '',
                             schemaContext,
                             '',
-                            '## Genie Space Outputs',
+                            '## Source Outputs',
                             sourceBlocks,
                         ].join('\n')
                     }
@@ -1378,9 +1423,10 @@ async function synthesizeSupervisorAnswer(supervisorProfile, question, spaceResu
             || data.content
             || JSON.stringify(data);
     } catch (err) {
-        // Fallback: return structured raw results so no information is lost
+        // Fallback: return structured raw results so no information is lost.
+        // Phrasing intentionally avoids "Genie space" wording (BUG-013).
         return [
-            'Supervisor synthesis model was unavailable — showing raw Genie space results.',
+            'Supervisor synthesis model was unavailable — showing the raw source results below.',
             `Synthesis error: ${err.message}`,
             '',
             schemaContext,
