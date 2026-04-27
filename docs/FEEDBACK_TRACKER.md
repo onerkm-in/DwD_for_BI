@@ -906,7 +906,7 @@ Onboarding a new project should become low-code/no-code: add or publish a profil
 | **Component** | `genieChatVisual/src/progressVocab.ts` (NEW) · `progressIndicator.tsx` (NEW) · `visual.tsx` (Insights + Chat + Supervisor wiring) · `proxy/server.js` (NDJSON helper events + profile `displayName` + `dataDomain`) · `proxy/config.example.json` |
 | **Reported** | 2026-04-27 |
 | **Type** | ✨ UX redesign + ♿ Engagement + 🐛 BUG-013 generic fix |
-| **Status** | 🟦 Phases 1–4 shipped (Sessions 34, 35); Phase 5 (Supervisor NDJSON streaming + helper chips) pending |
+| **Status** | ✅ All 5 phases shipped (Sessions 34, 35, 36) — live-test pending in PBI Desktop |
 
 **Why**
 The visual has four different loading vocabularies today (AI Insights stage cards, Chat single-space spinner, supervisor breadcrumb chips, confidence dot). They leak raw enum strings (`PENDING_WAREHOUSE`), internal profile keys (`sales`, `customer`), and the phrase "Genie space" — which is BUG-013. Long Genie runs (8–60 s for fusion) need engagement so users don't lose interest. One unified, playful, jargon-free progress widget solves all three.

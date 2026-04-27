@@ -644,4 +644,116 @@ export class GenieClient {
 
         xhr.send(JSON.stringify(payload));
     }
+
+    /**
+     * Stream a supervisor question through the NDJSON-streaming endpoint
+     * (IDEA-020 Phase 5). Emits per-helper lifecycle events to the caller's
+     * callbacks while the proxy fans out + synthesises, then resolves with
+     * the final result event identical in shape to the non-streaming
+     * /supervisor/conversations/start response.
+     *
+     * Only valid in supervisor connectionMode against a `supervisor-local`
+     * proxy profile. Proxy URL must be configured. The caller can fall back
+     * to startConversation if this rejects with NOT_AVAILABLE.
+     */
+    public startSupervisorStream(
+        content: string,
+        callbacks: SupervisorStreamCallbacks,
+        contextText?: string
+    ): Promise<SupervisorStreamResult> {
+        return new Promise((resolve, reject) => {
+            if (!this.isSupervisorMode()) {
+                reject(new Error("startSupervisorStream is only valid in supervisor connection mode."));
+                return;
+            }
+            if (!this.config.apiBaseUrl) {
+                reject(new Error("Proxy URL is required for supervisor streaming."));
+                return;
+            }
+            const url = `${this.getBaseUrl()}/conversations/start-stream`;
+
+            const xhr = new XMLHttpRequest();
+            this.activeXhrs.push(xhr);
+            xhr.open("POST", url, true);
+            xhr.setRequestHeader("Content-Type", "application/json");
+            if (this.config.proxyKey) xhr.setRequestHeader("X-Genie-Key", this.config.proxyKey);
+            const profile = this.config.assistantProfile?.trim();
+            if (profile) xhr.setRequestHeader("X-Assistant-Profile", profile);
+
+            let byteOffset = 0;
+            let lastResult: SupervisorStreamResult | null = null;
+            let lastError: string | null = null;
+            // Buffer for partial JSON lines that span chunk boundaries.
+            let pending = "";
+
+            const handleEvent = (evt: any) => {
+                const t = evt?.type;
+                if (t === "fanout.start" && callbacks.onFanoutStart)   callbacks.onFanoutStart(evt.helpers || []);
+                else if (t === "helper.start" && callbacks.onHelperStart) callbacks.onHelperStart(evt.helper);
+                else if (t === "helper.done" && callbacks.onHelperDone)   callbacks.onHelperDone(evt.helper, !!evt.ok, evt.elapsedMs || 0);
+                else if (t === "synthesis.start" && callbacks.onSynthesisStart) callbacks.onSynthesisStart(evt.helperCount || 0);
+                else if (t === "synthesis.done" && callbacks.onSynthesisDone)   callbacks.onSynthesisDone(evt.elapsedMs || 0);
+                else if (t === "result") lastResult = evt as SupervisorStreamResult;
+                else if (t === "error")  lastError = evt.message || "Supervisor stream failed.";
+            };
+
+            xhr.onreadystatechange = () => {
+                if (xhr.readyState < 3) return;
+                const chunk = xhr.responseText.slice(byteOffset);
+                byteOffset = xhr.responseText.length;
+                pending += chunk;
+                const lines = pending.split("\n");
+                // Last element may be a partial line; keep it for next firing.
+                pending = lines.pop() ?? "";
+                for (const line of lines) {
+                    const trimmed = line.trim();
+                    if (!trimmed) continue;
+                    try {
+                        handleEvent(JSON.parse(trimmed));
+                    } catch { /* skip unparseable line — likely partial */ }
+                }
+            };
+
+            xhr.onload = () => {
+                // Flush any final buffered line on completion.
+                if (pending.trim()) {
+                    try { handleEvent(JSON.parse(pending.trim())); } catch { /* ignore */ }
+                    pending = "";
+                }
+                if (lastResult) resolve(lastResult);
+                else if (lastError) reject(new Error(lastError));
+                else if (xhr.status >= 400) reject(new Error(`Supervisor stream failed with status ${xhr.status}.`));
+                else reject(new Error("Supervisor stream ended without a result event."));
+            };
+            xhr.onerror = () => reject(new Error("Network error during supervisor stream."));
+
+            xhr.send(JSON.stringify({ content, contextText }));
+        });
+    }
+}
+
+export interface SupervisorHelperMeta {
+    name: string;
+    displayName: string;
+    dataDomain?: string;
+}
+
+export interface SupervisorStreamResult {
+    type: "result";
+    conversation_id?: string;
+    conversationId?: string;
+    message_id?: string;
+    messageId?: string;
+    status: string;
+    content: string;
+    attachments?: any[];
+    route?: any;
+}
+
+export interface SupervisorStreamCallbacks {
+    onFanoutStart?:    (helpers: SupervisorHelperMeta[]) => void;
+    onHelperStart?:    (helper: SupervisorHelperMeta) => void;
+    onHelperDone?:     (helper: SupervisorHelperMeta, ok: boolean, elapsedMs: number) => void;
+    onSynthesisStart?: (helperCount: number) => void;
+    onSynthesisDone?:  (elapsedMs: number) => void;
 }

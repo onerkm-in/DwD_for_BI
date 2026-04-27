@@ -15,6 +15,40 @@
 
 ---
 
+### Session 36 — 2026-04-27 — IDEA-020 Phase 5: supervisor NDJSON streaming + helper chips
+
+**Status**: Code shipped end-to-end. Live-test pending — needs a proxy restart on the user's machine to pick up the new `/start-stream` endpoint.
+
+- `[NEW]` `proxy/server.js` — `POST /supervisor/conversations/start-stream`. NDJSON streaming endpoint that runs the same fan-out + synthesis as the existing `/start` route but emits one JSON event per line as each helper completes. Event types: `fanout.start`, `helper.start`, `helper.done`, `synthesis.start`, `synthesis.done`, terminal `result` (full answer payload, identical shape to the non-streaming response), and `error` for terminal failures. Headers `Content-Type: application/x-ndjson`, `X-Accel-Buffering: no` for nginx-style intermediaries; explicit `res.flush()` after every event for low-latency XHR delivery.
+- `[REFACTORED]` `proxy/server.js` — `runLocalSupervisor` now optionally accepts an `onEvent` callback. Resolves each helper's `displayName` + `dataDomain` from `cfg().profiles` up front so streaming events never carry raw profile keys. Per-helper start / done events include elapsed-ms. Synthesis bracket events carry their own elapsed timing too.
+- `[NEW]` `genieChatVisual/src/genie.ts` — `GenieClient.startSupervisorStream(content, callbacks, contextText?)`. XHR-based NDJSON parser modeled on the existing `evaluateConfidence` pattern. Reads `xhr.responseText` on every `readyState ≥ 3` firing, splits on `\n`, parses one event per line, dispatches to `onFanoutStart` / `onHelperStart` / `onHelperDone` / `onSynthesisStart` / `onSynthesisDone`. Resolves with the final `result` event; rejects on `error` events or HTTP 4xx/5xx. Buffers partial trailing lines across chunk boundaries. New exported types: `SupervisorHelperMeta`, `SupervisorStreamCallbacks`, `SupervisorStreamResult`.
+- `[UPDATED]` `genieChatVisual/src/visual.tsx` —
+  - `ChatMessageViewModel.helperChips?: HelperChipView[]` field added.
+  - `runAssistant` in supervisor mode now prefers `client.startSupervisorStream`. Each NDJSON event mutates the pending message: `fanout.start` seeds N pending chips, `helper.start` flips that chip to active and sets the friendly status text via `formatHelperRunLabel(displayName, dataDomain)`, `helper.done` flips to done/failed with elapsed ms, `synthesis.start` switches the active step to "Pulling everything together…", and the terminal `result` replaces the message with the COMPLETED answer.
+  - **Graceful fallback**: any error from the streaming path logs a WARN to the session log and falls through to the existing non-streaming `startConversation` + `waitForMessageWithProgress` flow. Older proxies without `/start-stream` keep working.
+  - `renderMessageBody` passes `message.helperChips` into the unified `<ProgressIndicator>` so the chips render above the step list.
+- `[UPDATED]` `proxy/tests/server.test.js` — 3 new jest cases for `/supervisor/conversations/start-stream` input validation: returns 400 when no supervisor profile is configured; returns 400 on empty content; rejects when the resolved supervisor is the serving-endpoint type rather than `supervisor-local`. Full end-to-end NDJSON streaming will be exercised in live PBI testing once the proxy is restarted.
+- `[OPS]` Validation: visual vitest 459/459 (unchanged) · proxy jest **68/68** (was 65; +3 streaming validation) · tsc + lint clean · `.\build.ps1` PASS · `.pbiviz` 209.5 KB. Redeployed to `PBI/DwD_PBI_Demo.Report/CustomVisuals/...`.
+
+**`[TRIPWIRE]` — `/start-stream` is local-supervisor only**
+The streaming endpoint refuses any profile that isn't `type: "supervisor-local"`. Serving-endpoint supervisors (where Databricks Mosaic AI does the orchestration server-side) don't expose per-helper events to us, so streaming would be misleading. Such profiles must use `/start` (non-streaming).
+
+**`[TRIPWIRE]` — XHR NDJSON requires partial-line buffering**
+The visual's `startSupervisorStream` parser keeps a `pending` string for the trailing partial line that hasn't ended in `\n` yet. Don't refactor it to call `JSON.parse` on each chunk wholesale — chunk boundaries can split a JSON object mid-string.
+
+**Live-test plan** (for the user, after restarting the local proxy)
+1. Restart the local proxy so the new `/start-stream` route is live.
+2. Open `PBI/DwD_PBI_Demo.pbip` → supervisor demo page.
+3. Ask a multi-space question.
+4. Confirm:
+   - Helper chips appear above the step timeline (one per configured helper).
+   - Chips light up green one at a time as each helper completes.
+   - Step text reads "Sales helper is checking sales data…" not raw profile keys (BUG-013 invariant).
+   - Final fused answer renders; chips all green.
+5. If the proxy is older (404 on `/start-stream`), the visual logs a WARN and falls back to the legacy non-streaming path — no user-facing breakage.
+
+---
+
 ### Session 35 — 2026-04-27 — BUG-013 ✅ FIXED + IDEA-020 Phase 4 (profile displayName + dataDomain)
 
 **Status**: BUG-013 closed generically. Supervisor synthesis output no longer leaks raw profile keys or the phrase "Genie space". Live-test in PBI Desktop is the next step before declaring the supervisor flow re-validated end-to-end.

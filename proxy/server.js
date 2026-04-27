@@ -1436,7 +1436,7 @@ async function synthesizeSupervisorAnswer(supervisorProfile, question, spaceResu
     }
 }
 
-async function runLocalSupervisor(supervisorProfile, content) {
+async function runLocalSupervisor(supervisorProfile, content, onEvent) {
     const configuredSpaces = Array.isArray(supervisorProfile.spaces)
         ? supervisorProfile.spaces
         : String(supervisorProfile.spaces || 'sales,customer,ops,hse').split(',');
@@ -1446,24 +1446,59 @@ async function runLocalSupervisor(supervisorProfile, content) {
         .filter(name => profileByName(name)?.profile?.spaceId);
 
     if (spaces.length === 0) {
-        throw new Error('Supervisor has no configured Genie space profiles.');
+        throw new Error('Supervisor has no configured helper profiles.');
     }
+
+    // Resolve each helper's display metadata up front so streaming events
+    // never carry the raw profile key as a user-facing label (BUG-013).
+    const helperMeta = spaces.map(name => {
+        const p = cfg().profiles?.[name] || {};
+        return {
+            name,
+            displayName: (p.displayName && String(p.displayName).trim()) || titleCaseProfileKey(name),
+            dataDomain: (p.dataDomain && String(p.dataDomain).trim()) || undefined,
+        };
+    });
+
+    const emit = (evt) => { if (typeof onEvent === 'function') { try { onEvent(evt); } catch { /* ignore */ } } };
+
+    // Announce the fan-out so the visual can render N pending helper chips.
+    emit({ type: 'fanout.start', helpers: helperMeta });
 
     // Stagger space calls by 350ms each to stay under the Genie 5 req/min/workspace
     // rate limit when fanning out to 4 spaces simultaneously. Without the stagger,
     // all spaces fire at t=0 and ultra-high complexity queries reliably trigger 429s.
     const STAGGER_MS = supervisorProfile.staggerMs ?? 350;
-    const staggeredPromises = spaces.map((space, i) =>
-        new Promise(resolve => setTimeout(resolve, i * STAGGER_MS))
-            .then(() => askGenieProfile(space, content))
-    );
+    const startedAt = Date.now();
+    const staggeredPromises = spaces.map((space, i) => {
+        const meta = helperMeta[i];
+        return new Promise(resolve => setTimeout(resolve, i * STAGGER_MS))
+            .then(() => {
+                const helperStart = Date.now();
+                emit({ type: 'helper.start', helper: meta });
+                return askGenieProfile(space, content)
+                    .then(value => {
+                        const elapsedMs = Date.now() - helperStart;
+                        emit({ type: 'helper.done', helper: meta, ok: !!value.ok, status: value.status || (value.ok ? 'COMPLETED' : 'ERROR'), elapsedMs });
+                        return value;
+                    })
+                    .catch(err => {
+                        const elapsedMs = Date.now() - helperStart;
+                        emit({ type: 'helper.done', helper: meta, ok: false, status: 'ERROR', elapsedMs });
+                        throw err;
+                    });
+            });
+    });
     const settled = await Promise.allSettled(staggeredPromises);
     const results = settled.map((item, index) => {
         if (item.status === 'fulfilled') return item.value;
         return { profileName: spaces[index], ok: false, answer: item.reason?.message || String(item.reason) };
     });
 
+    emit({ type: 'synthesis.start', helperCount: results.filter(r => r.ok).length });
+    const synthStart = Date.now();
     const answer = await synthesizeSupervisorAnswer(supervisorProfile, content, results);
+    emit({ type: 'synthesis.done', elapsedMs: Date.now() - synthStart, totalElapsedMs: Date.now() - startedAt });
     return { answer, results };
 }
 
@@ -1643,6 +1678,87 @@ app.get('/supervisor/health', (req, res) => {
         spaces: resolved.profile.spaces || [],
         profile: resolved.name
     });
+});
+
+// POST /supervisor/conversations/start-stream — supervisor with NDJSON
+// progress events. Same fan-out + synthesis as /start, but emits one JSON
+// object per line (Newline-Delimited JSON) so the visual can show
+// per-helper chips + a streaming step timeline (IDEA-020 Phase 5).
+//
+// Event types:
+//   { type: 'fanout.start',    helpers: [{name, displayName, dataDomain}, …] }
+//   { type: 'helper.start',    helper:  {name, displayName, dataDomain}        }
+//   { type: 'helper.done',     helper:  {…}, ok, status, elapsedMs              }
+//   { type: 'synthesis.start', helperCount                                      }
+//   { type: 'synthesis.done',  elapsedMs, totalElapsedMs                        }
+//   { type: 'result', conversation_id, message_id, status, content, attachments, route }
+//   { type: 'error', message }                  (terminal error before completion)
+//
+// Local-supervisor only — serving-endpoint supervisor flows still go to
+// /supervisor/conversations/start. The visual auto-detects which by
+// looking at /supervisor/health.mode.
+app.post('/supervisor/conversations/start-stream', async (req, res) => {
+    const resolved = resolveSupervisorProfile(req.body, req.headers);
+    if (!resolved) {
+        res.status(400).json({ error: 'No supervisor profile configured.' });
+        return;
+    }
+    if (resolved.profile.type !== 'supervisor-local') {
+        res.status(400).json({ error: 'Streaming is only supported for supervisor-local profiles.' });
+        return;
+    }
+
+    const { content, contextText } = req.body;
+    if (!content || !String(content).trim()) {
+        res.status(400).json({ error: 'Question content is required.' });
+        return;
+    }
+    const fullContent = [contextText, content].filter(Boolean).join('\n\n');
+
+    res.setHeader('Content-Type', 'application/x-ndjson');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('X-Accel-Buffering', 'no');           // disable nginx buffering if any
+    res.flushHeaders?.();
+
+    const writeEvent = (obj) => {
+        try {
+            res.write(JSON.stringify(obj) + '\n');
+            // Flush after every event so the visual sees it immediately
+            // through XHR's progressive responseText reads.
+            if (typeof res.flush === 'function') res.flush();
+        } catch { /* client disconnected */ }
+    };
+
+    try {
+        const supervisor = await runLocalSupervisor(resolved.profile, fullContent, writeEvent);
+        const convId = `sv-${Date.now()}`;
+        const msgId = `sv-msg-${Date.now()}`;
+        storeConversation(convId, 'supervisor-local', resolved.name);
+        console.log(`[supervisor/stream] profile=${resolved.name} conv=${convId} helpers=${supervisor.results.length}`);
+        writeEvent({
+            type: 'result',
+            conversation_id: convId,
+            conversationId: convId,
+            message_id: msgId,
+            messageId: msgId,
+            status: 'COMPLETED',
+            content: supervisor.answer,
+            attachments: [{ text: { content: supervisor.answer } }],
+            route: {
+                assistantProfile: resolved.name,
+                routeLabel: resolved.profile.agentName || 'Supervisor',
+                spaceResults: supervisor.results.map(r => ({
+                    profileName: r.profileName,
+                    ok: r.ok,
+                    status: r.status || (r.ok ? 'COMPLETED' : 'ERROR'),
+                })),
+            },
+        });
+    } catch (err) {
+        writeEvent({ type: 'error', message: err?.message || String(err) });
+    } finally {
+        res.end();
+    }
 });
 
 // POST /supervisor/conversations/start — begin a new supervisor conversation

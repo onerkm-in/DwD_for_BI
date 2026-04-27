@@ -762,6 +762,59 @@ describe('databricksRequest — URL validation', () => {
     });
 });
 
+describe('POST /supervisor/conversations/start-stream — input validation (IDEA-020 Phase 5)', () => {
+    it('returns 400 when no supervisor profile is configured', async () => {
+        // The default mock config has only `default` and `analytics` (both
+        // plain Genie profiles, no `type: "supervisor-local"`).
+        const res = await request(app)
+            .post('/supervisor/conversations/start-stream')
+            .send({ content: 'hello' });
+        expect(res.status).toBe(400);
+        expect(res.body.error).toMatch(/no supervisor profile/i);
+    });
+
+    it('returns 400 when content is empty', async () => {
+        fs.readFileSync.mockReturnValue(JSON.stringify({
+            ...MOCK_CONFIG_BASE,
+            profiles: {
+                ...MOCK_CONFIG_BASE.profiles,
+                supervisor: {
+                    type: 'supervisor-local',
+                    host: 'https://x.azuredatabricks.net',
+                    token: 'dapi-x',
+                    spaces: 'default,analytics',
+                    agentName: 'TestSupervisor',
+                },
+            },
+        }));
+        const res = await request(app)
+            .post('/supervisor/conversations/start-stream')
+            .send({ content: '   ' });
+        expect(res.status).toBe(400);
+        expect(res.body.error).toMatch(/required/i);
+    });
+
+    it('rejects streaming when the resolved profile is a serving-endpoint supervisor (not supervisor-local)', async () => {
+        fs.readFileSync.mockReturnValue(JSON.stringify({
+            ...MOCK_CONFIG_BASE,
+            profiles: {
+                ...MOCK_CONFIG_BASE.profiles,
+                supervisor: {
+                    type: 'supervisor', // not "supervisor-local"
+                    host: 'https://x.azuredatabricks.net',
+                    token: 'dapi-x',
+                    endpoint: '/serving-endpoints/foo/invocations',
+                },
+            },
+        }));
+        const res = await request(app)
+            .post('/supervisor/conversations/start-stream')
+            .send({ content: 'hi' });
+        expect(res.status).toBe(400);
+        expect(res.body.error).toMatch(/supervisor-local/i);
+    });
+});
+
 describe('GET /assistant/profiles — friendly metadata for the Setup screen (BUG-013 fix)', () => {
     it('returns name, displayName, dataDomain — never tokens', async () => {
         fs.readFileSync.mockReturnValue(JSON.stringify({

@@ -17,8 +17,7 @@
 
 ## 🟡 Next — Databricks-first closeout (in order)
 
-1. **IDEA-020 Phase 5** — Supervisor NDJSON streaming + per-helper avatar chips on top of the progress widget. Flagship engagement moment. Proxy emits `helper.start` / `helper.done` / `synthesis.start` / `synthesis.done` events; visual subscribes via XHR streaming.
-2. **IDEA-018** — Per-mode demo pages in `DwD_PBI_Demo`, Databricks-confirmed paths first:
+1. **IDEA-018** — Per-mode demo pages in `DwD_PBI_Demo`, Databricks-confirmed paths first:
    - Page · Proxy · Single Space (reuse `dwd_genie_single`)
    - Page · Proxy · Multi-Space (reuse `dwd_genie_multi`)
    - Page · Proxy · Supervisor (reuse `dwd_supervisor`)
@@ -56,6 +55,7 @@
 
 | Session | Date | What |
 |---|---|---|
+| 36 | 2026-04-27 | **IDEA-020 Phase 5 shipped** — proxy `/supervisor/conversations/start-stream` NDJSON endpoint + `GenieClient.startSupervisorStream` + per-helper chips wired into the chat ProgressIndicator. Graceful fallback to non-streaming flow on older proxies. proxy jest 68/68. Live-test pending after proxy restart. |
 | 35 | 2026-04-27 | **BUG-013 ✅ FIXED + IDEA-020 Phase 4** — profiles in `proxy/config.json` may declare friendly `displayName` + `dataDomain`; `/assistant/profiles` surfaces them; supervisor synthesis prompt + source-block headings rewritten to use display names; visual SetupPanel dropdown shows display names. Generic only — no tenant-specific tables. proxy jest 65/65. |
 | 34 | 2026-04-27 | **IDEA-020 Phase 1+2+3 shipped** — `progressVocab.ts` (friendly text dictionary) + `<ProgressIndicator>` (animated glyph, collapsible step list, sweep bar) wired across AI Insights + Chat + Fusion. Legacy spinners + ~80 lines of dead LESS removed. vitest 459/459. |
 | 33 | 2026-04-27 | **IDEA-017 shipped (code)** — `connectionMatrix.ts` + 4-step `SetupEditFlow` (Transport → Backend → Details → Validate) replacing flat form. 37 new matrix tests. vitest 403/403. Pending live-test in PBI Desktop. |
@@ -87,8 +87,8 @@ See [auto-memory `roadmap_architecture.md`](C:\Users\rajes\.claude\projects\d--W
 ## 📋 Test counts (last green)
 
 - vitest: **459/459** (366 + 37 connection-matrix + 56 progress-vocab/icon-inference)
-- proxy jest: **65/65** (62 + 3 profile-discovery / BUG-013)
+- proxy jest: **68/68** (62 + 3 profile-discovery + 3 supervisor-stream validation)
 - tsc / eslint: clean
-- `.\build.ps1`: PASS — `.pbiviz` 208.6 KB
+- `.\build.ps1`: PASS — `.pbiviz` 209.5 KB
 
-_Last updated: Session 35 BUG-013 closeout (IDEA-020 Phase 4) — 2026-04-27_
+_Last updated: Session 36 IDEA-020 Phase 5 — supervisor NDJSON streaming + helper chips (2026-04-27)_

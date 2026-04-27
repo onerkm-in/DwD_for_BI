@@ -42,7 +42,7 @@ import {
     TRANSPORTS
 } from "./connectionMatrix";
 import { ProgressIndicator } from "./progressIndicator";
-import { describeGenieStatus, describeInsightsStage, inferIconFromLabel, ProgressStep, StepState } from "./progressVocab";
+import { describeGenieStatus, describeInsightsStage, formatHelperRunLabel, HelperChipView, inferIconFromLabel, ProgressStep, StepState } from "./progressVocab";
 import {
     ALL_FILTER_VALUE,
     AREA_PROMPTS,
@@ -190,6 +190,10 @@ interface ChatMessageViewModel extends GenieMessage {
     /** Wall-clock when this message entered RUNNING state. Used by the
      * unified ProgressIndicator to show elapsed time. */
     startedAt?: number;
+    /** Per-helper chips (supervisor streaming, IDEA-020 Phase 5). One chip
+     * per Genie helper the supervisor fans out to; state transitions
+     * pending → active → done/failed as NDJSON events arrive. */
+    helperChips?: HelperChipView[];
 }
 
 interface AppProps {
@@ -732,6 +736,77 @@ function App(props: AppProps) {
                     kbFlags
                 }
             );
+
+            // Supervisor mode (IDEA-020 Phase 5): use the NDJSON streaming
+            // endpoint so per-helper chips light up as each Genie helper
+            // returns. Falls through to the legacy non-streaming path on
+            // any error so older proxies (without /start-stream) keep
+            // working — the catch is silent and the standard path takes over.
+            if (isSupervisorMode) {
+                try {
+                    const streamResult = await client.startSupervisorStream(
+                        request,
+                        {
+                            onFanoutStart: (helpers) => {
+                                const chips: HelperChipView[] = helpers.map(h => ({
+                                    id: h.name,
+                                    displayName: h.displayName,
+                                    state: "pending"
+                                }));
+                                setSpaceMessages(spaceKey, prev => prev.map(m => m.id === pendingId
+                                    ? { ...m, helperChips: chips, currentStatus: `Calling on ${helpers.length} helper${helpers.length === 1 ? "" : "s"}…`, statusSteps: [...(m.statusSteps ?? []), `Calling on ${helpers.length} helper${helpers.length === 1 ? "" : "s"}…`] }
+                                    : m));
+                            },
+                            onHelperStart: (helper) => {
+                                setSpaceMessages(spaceKey, prev => prev.map(m => {
+                                    if (m.id !== pendingId) return m;
+                                    const chips = (m.helperChips ?? []).map(c => c.id === helper.name ? { ...c, state: "active" as StepState } : c);
+                                    const stepLabel = formatHelperRunLabel(helper.displayName, helper.dataDomain);
+                                    const steps = m.statusSteps ?? [];
+                                    const nextSteps = steps.includes(stepLabel) ? steps : [...steps, stepLabel];
+                                    return { ...m, helperChips: chips, currentStatus: stepLabel, statusSteps: nextSteps };
+                                }));
+                            },
+                            onHelperDone: (helper, ok, elapsedMs) => {
+                                setSpaceMessages(spaceKey, prev => prev.map(m => m.id === pendingId
+                                    ? { ...m, helperChips: (m.helperChips ?? []).map(c => c.id === helper.name ? { ...c, state: ok ? "done" as StepState : "failed" as StepState, elapsedMs } : c) }
+                                    : m));
+                            },
+                            onSynthesisStart: () => {
+                                setSpaceMessages(spaceKey, prev => prev.map(m => {
+                                    if (m.id !== pendingId) return m;
+                                    const label = "Pulling everything together…";
+                                    const steps = m.statusSteps ?? [];
+                                    return { ...m, currentStatus: label, statusSteps: steps.includes(label) ? steps : [...steps, label] };
+                                }));
+                            }
+                        }
+                    );
+                    setSpaceMessages(spaceKey, prev => prev.map(m => m.id === pendingId
+                        ? {
+                            ...m,
+                            id: streamResult.message_id || streamResult.messageId || m.id,
+                            status: "COMPLETED",
+                            content: streamResult.content,
+                            attachments: streamResult.attachments,
+                            route: streamResult.route,
+                            currentStatus: "Done",
+                            // Mark all chips done if synthesis succeeded — the proxy
+                            // already emitted helper.done for each, but defensive.
+                            helperChips: (m.helperChips ?? []).map(c => c.state === "active" || c.state === "pending" ? { ...c, state: "done" as StepState } : c)
+                        }
+                        : m));
+                    if (streamResult.conversation_id || streamResult.conversationId) {
+                        setConversationMap(prev => ({ ...prev, [spaceKey]: (streamResult.conversation_id || streamResult.conversationId) as string }));
+                    }
+                    setBusy(false);
+                    return;
+                } catch (streamErr: any) {
+                    logSession("WARN", `Supervisor stream unavailable, falling back to non-streaming: ${streamErr?.message || streamErr}`);
+                    // fall through to the standard path below
+                }
+            }
+
             // contextText is intentionally empty: buildGenieRequest already embeds
             // context + guidance into `content`. Sending it again via the proxy's
             // contextText field would double the prompt (and the token bill).
@@ -2923,11 +2998,13 @@ function renderMessageBody(
     nowTick: number
 ) {
     if (message.status === "RUNNING") {
-        // Unified ProgressIndicator (IDEA-020 Phase 3). The chat poll path
-        // already runs every status through formatGenieStatus → friendly
-        // text, so we infer an icon for each entry from the label rather
-        // than carrying the raw enum through. The active step is the last
-        // one; everything before it is rendered as ✓ done.
+        // Unified ProgressIndicator (IDEA-020 Phase 3 + 5). The chat poll
+        // path already runs every status through formatGenieStatus →
+        // friendly text, so we infer an icon for each entry from the label
+        // rather than carrying the raw enum through. The active step is
+        // the last one; everything before it is rendered as ✓ done.
+        // Helper chips (Phase 5) populate when the supervisor stream is
+        // active — empty for single-space chat.
         const steps = message.statusSteps ?? [];
         const current = message.currentStatus ?? "Starting…";
         const indicatorSteps: ProgressStep[] = steps.length > 0
@@ -2947,6 +3024,7 @@ function renderMessageBody(
                     elapsedMs={elapsedMs}
                     isComplete={false}
                     activeOverride={current}
+                    helperChips={message.helperChips}
                 />
             </div>
         );
