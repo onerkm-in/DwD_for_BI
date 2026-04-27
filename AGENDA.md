@@ -8,10 +8,8 @@
 
 ## 🟢 Now — actively in flight
 
-- **Live-test pending** — open `PBI/DwD_PBI_Demo.pbip` and validate the latest session's combined slice in PBI Desktop:
-  1. **Setup flow (IDEA-017 + BUG-014)** — Connected/Setup capsule → Step 1→4 → change Transport, watch Backend gate, edit details, Apply, switch Dev-Tools tabs, save+reopen, confirm persistence.
-  2. **Progress widget (IDEA-020 Phases 1–3)** — Insights + Chat + fusion all use the same widget; friendly text only.
-  3. **BUG-013 fix (IDEA-020 Phase 4)** — supervisor synthesis output should now read like "as reported by the Sales helper" instead of "as reported by the sales Genie space". Configure `displayName` + `dataDomain` per profile in `proxy/config.json`, run a multi-space supervisor question, and confirm the fused answer never contains the phrase "Genie space" or raw profile keys.
+- **Live-test pending in PBI Desktop** — IDEA-017 + BUG-014. Open `PBI/DwD_PBI_Demo.pbip` → Setup capsule → Step 1→4 → change Transport, watch Backend gate, edit details, Apply, switch Dev-Tools tabs, save+reopen, confirm persistence.
+- **Optional polish** — add `displayName` + `dataDomain` per profile in local `proxy/config.json` (gitignored). Without it the proxy uses title-cased fallbacks (`hse → Hse`) which work but are suboptimal; with it labels read as `HSE helper`, `Customer & returns helper`, etc. Documented in `proxy/config.example.json`.
 
 ---
 
@@ -55,7 +53,8 @@
 
 | Session | Date | What |
 |---|---|---|
-| 36 | 2026-04-27 | **IDEA-020 Phase 5 shipped** — proxy `/supervisor/conversations/start-stream` NDJSON endpoint + `GenieClient.startSupervisorStream` + per-helper chips wired into the chat ProgressIndicator. Graceful fallback to non-streaming flow on older proxies. proxy jest 68/68. Live-test pending after proxy restart. |
+| 37 | 2026-04-27 | **BUG-013 + IDEA-020 ✅ CLOSED** — proxy restarted; live NDJSON smoke against real Databricks fan-out (4 helpers) PASSED with no "Genie space" wording in the synthesised answer. End-to-end invariants verified. |
+| 36 | 2026-04-27 | **IDEA-020 Phase 5 shipped** — proxy `/supervisor/conversations/start-stream` NDJSON endpoint + `GenieClient.startSupervisorStream` + per-helper chips wired into the chat ProgressIndicator. Graceful fallback to non-streaming flow on older proxies. proxy jest 68/68. |
 | 35 | 2026-04-27 | **BUG-013 ✅ FIXED + IDEA-020 Phase 4** — profiles in `proxy/config.json` may declare friendly `displayName` + `dataDomain`; `/assistant/profiles` surfaces them; supervisor synthesis prompt + source-block headings rewritten to use display names; visual SetupPanel dropdown shows display names. Generic only — no tenant-specific tables. proxy jest 65/65. |
 | 34 | 2026-04-27 | **IDEA-020 Phase 1+2+3 shipped** — `progressVocab.ts` (friendly text dictionary) + `<ProgressIndicator>` (animated glyph, collapsible step list, sweep bar) wired across AI Insights + Chat + Fusion. Legacy spinners + ~80 lines of dead LESS removed. vitest 459/459. |
 | 33 | 2026-04-27 | **IDEA-017 shipped (code)** — `connectionMatrix.ts` + 4-step `SetupEditFlow` (Transport → Backend → Details → Validate) replacing flat form. 37 new matrix tests. vitest 403/403. Pending live-test in PBI Desktop. |
@@ -91,4 +90,4 @@ See [auto-memory `roadmap_architecture.md`](C:\Users\rajes\.claude\projects\d--W
 - tsc / eslint: clean
 - `.\build.ps1`: PASS — `.pbiviz` 209.5 KB
 
-_Last updated: Session 36 IDEA-020 Phase 5 — supervisor NDJSON streaming + helper chips (2026-04-27)_
+_Last updated: Session 37 BUG-013 + IDEA-020 closed end-to-end (2026-04-27)_

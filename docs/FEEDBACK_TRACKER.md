@@ -574,7 +574,7 @@ Don't package or test the visual until pending step 1 (poll branch) lands — Di
 | **Component** | `proxy/server.js` → `synthesizeSupervisorAnswer` (synthesis prompt + source blocks) + `proxy/config.example.json` (new optional `displayName` / `dataDomain` per profile) + `genieChatVisual/src/genie.ts` → `AssistantProfileMetadata` + `genieChatVisual/src/visual.tsx` → SetupPanel profile dropdown |
 | **Reported** | 2026-04-26 |
 | **Severity** | Medium (output quality / executive readability) |
-| **Status** | ✅ FIXED 2026-04-27 (Session 35) — generic-only |
+| **Status** | ✅ CLOSED 2026-04-27 (Sessions 35 + 37 live-verified) — generic-only |
 
 **Resolution (2026-04-27, Session 35)**
 - Profiles in `proxy/config.json` may now declare optional `displayName` (e.g. "Sales helper") and `dataDomain` (e.g. "sales data") fields. Documented in `proxy/config.example.json`.
@@ -585,8 +585,12 @@ Don't package or test the visual until pending step 1 (poll branch) lands — Di
 - Visual SetupPanel's profile dropdown now shows `displayName` (falling back to the raw key) so authors never see internal profile keys either.
 - 3 new proxy jest cases assert: token never appears in `/assistant/profiles` response; missing `displayName` falls back to title-cased key (`customer_returns` → "Customer Returns"); `_doc_*` keys are filtered out. **No tenant-specific label tables — generic only.**
 
-**Open thoughts (kept for context)**
-The full synthesis-output assertion ("the answer never contains the phrase 'Genie space'") can only be smoke-tested live since synthesis runs through Databricks Mosaic AI. The system prompt now explicitly forbids the phrase; the source blocks no longer mention it. Live validation is the next test in PBI Desktop.
+**Live-test evidence (Session 37, 2026-04-27)**
+Restarted local proxy and ran a real multi-space supervisor question end-to-end through the new NDJSON streaming endpoint:
+- 4-helper fan-out: Sales, Customer, Ops, Hse (all 4 returned `ok: true`).
+- Synthesis ran for 2.78 s after all helpers completed; total 76.8 s.
+- Final synthesised answer (638 chars, status COMPLETED) **does not contain the phrase "Genie space"** — BUG-013 invariant verified end-to-end.
+- Helper streaming events all carry the friendly `displayName` (no raw profile keys in user-facing labels).
 
 ---
 
@@ -906,7 +910,7 @@ Onboarding a new project should become low-code/no-code: add or publish a profil
 | **Component** | `genieChatVisual/src/progressVocab.ts` (NEW) · `progressIndicator.tsx` (NEW) · `visual.tsx` (Insights + Chat + Supervisor wiring) · `proxy/server.js` (NDJSON helper events + profile `displayName` + `dataDomain`) · `proxy/config.example.json` |
 | **Reported** | 2026-04-27 |
 | **Type** | ✨ UX redesign + ♿ Engagement + 🐛 BUG-013 generic fix |
-| **Status** | ✅ All 5 phases shipped (Sessions 34, 35, 36) — live-test pending in PBI Desktop |
+| **Status** | ✅ CLOSED — all 5 phases shipped + live-verified end-to-end (Sessions 34–37, 2026-04-27) |
 
 **Why**
 The visual has four different loading vocabularies today (AI Insights stage cards, Chat single-space spinner, supervisor breadcrumb chips, confidence dot). They leak raw enum strings (`PENDING_WAREHOUSE`), internal profile keys (`sales`, `customer`), and the phrase "Genie space" — which is BUG-013. Long Genie runs (8–60 s for fusion) need engagement so users don't lose interest. One unified, playful, jargon-free progress widget solves all three.

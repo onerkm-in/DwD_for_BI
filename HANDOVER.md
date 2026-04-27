@@ -15,6 +15,27 @@
 
 ---
 
+### Session 37 — 2026-04-27 — Phase 4 + 5 live-verified end-to-end · BUG-013 + IDEA-020 closed
+
+**Status**: Both phases CLOSED. Local proxy restarted, full NDJSON streaming smoke against real Databricks Genie passed all invariants.
+
+- `[OPS]` Restarted local proxy to pick up the new `/start-stream` endpoint and the BUG-013 prompt rewrite. Old PID 2580 stopped, new PID 5660 started cleanly. `/health` returns the same 6 profiles; `/assistant/profiles` now surfaces `displayName` for each (title-cased fallback since the local `proxy/config.json` doesn't yet declare custom display names — still functional and verified).
+- `[OPS]` Live NDJSON smoke `python /tmp/smoke_stream.py` → real 4-helper supervisor question against Databricks (`What were total sales and any related risks last year?`):
+  - **12 events streamed in 76.8 s.**
+  - `Content-Type: application/x-ndjson` + `X-Accel-Buffering: no` headers verified.
+  - `fanout.start` emitted 4 helpers (Sales, Customer, Ops, Hse).
+  - All 4 `helper.start` matched by 4 `helper.done`, each with elapsed-ms (Sales 56.5 s, Hse 58.9 s, Customer 73.0 s, Ops 72.8 s).
+  - `synthesis.start { helperCount: 4 }` fired right after the last helper.done.
+  - `synthesis.done { elapsedMs: 2782 }` — synthesis-only timing cleanly separated from helper timing.
+  - Terminal `result` event with `status: COMPLETED`, 638-char content.
+- `[OPS]` **BUG-013 invariant verified end-to-end**: the synthesised answer contains NO occurrence of "Genie space". Per-helper events carry friendly `displayName` ("Sales", "Customer", "Ops", "Hse") — never the raw profile key as a user-facing label.
+- `[DOCS]` `docs/FEEDBACK_TRACKER.md` — flipped BUG-013 status to ✅ CLOSED with live-test evidence; flipped IDEA-020 status to ✅ CLOSED across all 5 phases.
+
+**Note (advisory, not a regression)**
+The local `proxy/config.json` does not currently declare `displayName` or `dataDomain` per profile, so the proxy is using the title-cased fallback (`hse` → `Hse`). That's correct behaviour but suboptimal as user-facing wording. To get fuller labels (`Sales helper`, `HSE & fulfilment data`), edit each profile in `proxy/config.json` to add the optional fields. Documented in `proxy/config.example.json` under the `_doc_*` keys.
+
+---
+
 ### Session 36 — 2026-04-27 — IDEA-020 Phase 5: supervisor NDJSON streaming + helper chips
 
 **Status**: Code shipped end-to-end. Live-test pending — needs a proxy restart on the user's machine to pick up the new `/start-stream` endpoint.
