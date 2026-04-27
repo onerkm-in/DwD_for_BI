@@ -1,0 +1,35 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.8.0/schema.json",
+  "name": "card_avg_ship",
+  "position": {
+    "x": 16,
+    "y": 512,
+    "z": 0,
+    "height": 100,
+    "width": 380
+  },
+  "visual": {
+    "visualType": "card",
+    "query": {
+      "queryState": {
+        "Values": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Measures"
+                    }
+                  },
+                  "Property": "Avg Days To Ship"
+                }
+              },
+              "queryRef": "_Measures.Avg Days To Ship"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

@@ -20,6 +20,12 @@ export type OutputMode = "narrative" | "chart" | "table" | "sql" | "trace";
 
 export type ConnectionMode = "auto" | "proxy" | "direct" | "gateway" | "azure-openai" | "bedrock" | "supervisor";
 
+export interface AssistantProfileMetadata {
+    name: string;
+    description?: string;
+    spaceId?: string;
+}
+
 export interface GenieConfig {
     host: string;
     apiBaseUrl?: string;
@@ -330,6 +336,11 @@ export class GenieClient {
                             reject(new Error("Failed to parse response"));
                         }
                     } else {
+                        // BUG-002: Handle "Request failed with status 0" (Network/Proxy Offline)
+                        if (xhr.status === 0) {
+                            reject(new Error("Proxy Offline. Ensure the UniBridge AI Proxy is running and accessible at the configured URL."));
+                            return;
+                        }
                         try {
                             const error = JSON.parse(xhr.responseText);
                             reject(new Error(error.error || `Request failed with status ${xhr.status}`));
@@ -353,7 +364,7 @@ export class GenieClient {
         try {
             if (this.isSupervisorMode()) {
                 const data = await this.request<any>("GET", "/health");
-                return { ok: true, detail: `Connected to Supervisor Agent: ${data.agentName ?? "Supervisor"} (profile: ${data.profile ?? "supervisor"}).` };
+                return { ok: true, detail: `Connected to Genie Supervisor Agent: ${data.agentName ?? "Supervisor"} (profile: ${data.profile ?? "supervisor"}).` };
             }
             if (this.isDirectMode()) {
                 if (!this.config.host || !this.config.token || !this.config.spaceId) {
@@ -371,6 +382,37 @@ export class GenieClient {
                 return { ok: false, detail: "Power BI Desktop blocked the request. Check WebAccess permissions in capabilities.json." };
             }
             return { ok: false, detail: msg };
+        }
+    }
+
+    public async testQuestion(question = "Run this validation query and return the single result: SELECT 1 AS dwd_validation_check."): Promise<{ ok: boolean; detail: string }> {
+        try {
+            if (this.isDirectMode() && (!this.config.host || !this.config.token || !this.config.spaceId)) {
+                return { ok: false, detail: "Direct mode requires host, token (PAT), and spaceId to be set before running a test question." };
+            }
+            if (!this.isDirectMode() && !this.config.apiBaseUrl) {
+                return { ok: false, detail: "A proxy API Base URL is required before running a test question." };
+            }
+
+            const started = await this.startConversation(question, { intent: "performance" });
+            if (!started.conversationId || !started.messageId) {
+                return { ok: false, detail: "The validation question started, but no conversation/message id was returned." };
+            }
+
+            const message = await this.waitForMessageWithProgress(started.conversationId, started.messageId);
+            const status = (message.status || "").toUpperCase();
+            if (status !== "COMPLETED") {
+                return { ok: false, detail: message.error || message.content || `Validation question ended with status ${message.status || "UNKNOWN"}.` };
+            }
+
+            const proof = message.sqlQuery
+                ? " SQL was generated and the message completed."
+                : message.queryResult?.rows?.length
+                    ? " Query results were returned."
+                    : " The message completed successfully.";
+            return { ok: true, detail: `Test question completed.${proof}` };
+        } catch (err: any) {
+            return { ok: false, detail: err?.message ?? String(err) };
         }
     }
 
@@ -531,6 +573,11 @@ export class GenieClient {
         if (this.isDirectMode()) return [];
         const query = `?viewerUserKey=${encodeURIComponent(payload.viewerUserKey || "")}&includeAll=${!!payload.includeAll}&limit=${payload.limit || 50}&assistantProfile=${encodeURIComponent(payload.assistantProfile || "")}`;
         return this.request<GenieHistoryEntry[]>("GET", `/history${query}`);
+    }
+
+    public async getProfiles(): Promise<AssistantProfileMetadata[]> {
+        if (this.isDirectMode() || this.isSupervisorMode()) return [];
+        return this.request<AssistantProfileMetadata[]>("GET", "/profiles");
     }
 
     // Fires after the answer renders — never blocks the answer.

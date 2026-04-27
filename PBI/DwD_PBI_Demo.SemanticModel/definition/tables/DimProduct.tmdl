@@ -1,0 +1,46 @@
+table DimProduct
+	lineageTag: 15326c04-e6bc-4358-8a8b-9af066fa2196
+
+	column product_id
+		dataType: string
+		lineageTag: 0ec8593d-3ba8-4eb0-8630-9492cfdff310
+		summarizeBy: none
+		sourceColumn: product_id
+
+	column product_name
+		dataType: string
+		lineageTag: bd6ae1db-17a0-48b0-a072-2a6b6963f3ff
+		summarizeBy: none
+		sourceColumn: product_name
+
+	column category
+		dataType: string
+		lineageTag: f1e4bcd8-2543-40c9-81ce-a9081835b85e
+		summarizeBy: none
+		sourceColumn: category
+
+	column sub_category
+		dataType: string
+		lineageTag: 562757ba-c9ce-4689-9099-40d18d6074e5
+		summarizeBy: none
+		sourceColumn: sub_category
+
+	column sub_category_id
+		dataType: string
+		lineageTag: a7834bfa-0e69-4bf1-8838-74a5ff1ed223
+		summarizeBy: none
+		sourceColumn: sub_category_id
+
+		annotation SummarizationSetBy = Automatic
+
+	partition DimProduct = m
+		mode: import
+		source =
+				let
+					    Source = Databricks.Catalogs("dbc-f88d29ce-4aa2.cloud.databricks.com", "/sql/1.0/warehouses/6510da50329f1e85", null),
+					    workspace_Database = Source{[Name="workspace",Kind="Database"]}[Data],
+					    databrickspractice_Schema = workspace_Database{[Name="databrickspractice",Kind="Schema"]}[Data],
+					    View = databrickspractice_Schema{[Name="vw_smpl_dim_product",Kind="View"]}[Data]
+					in
+					    View
+

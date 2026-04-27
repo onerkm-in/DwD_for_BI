@@ -1,0 +1,452 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.8.0/schema.json",
+  "name": "dwd_supervisor",
+  "position": {
+    "x": 412,
+    "y": 56,
+    "z": 0,
+    "height": 556,
+    "width": 856
+  },
+  "visual": {
+    "visualType": "genieChatVisual87799D3556EA4890BCBE3FF9F9A095F5",
+    "query": {
+      "queryState": {
+        "category": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "DimGeography"
+                    }
+                  },
+                  "Property": "region"
+                }
+              },
+              "queryRef": "DimGeography.region"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "DimCustomer"
+                    }
+                  },
+                  "Property": "segment"
+                }
+              },
+              "queryRef": "DimCustomer.segment"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "DimProduct"
+                    }
+                  },
+                  "Property": "category"
+                }
+              },
+              "queryRef": "DimProduct.category"
+            }
+          ]
+        },
+        "measure": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Measures"
+                    }
+                  },
+                  "Property": "Total Sales"
+                }
+              },
+              "queryRef": "_Measures.Total Sales"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Measures"
+                    }
+                  },
+                  "Property": "Total Profit"
+                }
+              },
+              "queryRef": "_Measures.Total Profit"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Measures"
+                    }
+                  },
+                  "Property": "Profit Margin"
+                }
+              },
+              "queryRef": "_Measures.Profit Margin"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Measures"
+                    }
+                  },
+                  "Property": "Sales YoY %"
+                }
+              },
+              "queryRef": "_Measures.Sales YoY %"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Measures"
+                    }
+                  },
+                  "Property": "Return Rate"
+                }
+              },
+              "queryRef": "_Measures.Return Rate"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Measures"
+                    }
+                  },
+                  "Property": "Avg Days To Ship"
+                }
+              },
+              "queryRef": "_Measures.Avg Days To Ship"
+            }
+          ]
+        },
+        "userIdentity": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Measures"
+                    }
+                  },
+                  "Property": "User Identity"
+                }
+              },
+              "queryRef": "_Measures.User Identity"
+            }
+          ]
+        },
+        "userRole": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Measures"
+                    }
+                  },
+                  "Property": "User Role"
+                }
+              },
+              "queryRef": "_Measures.User Role"
+            }
+          ]
+        }
+      }
+    },
+    "objects": {
+      "genieSettings": [
+        {
+          "properties": {
+            "connectionMode": {
+              "expr": {
+                "Literal": {
+                  "Value": "'supervisor'"
+                }
+              }
+            },
+            "host": {
+              "expr": {
+                "Literal": {
+                  "Value": "'https://dbc-f88d29ce-4aa2.cloud.databricks.com'"
+                }
+              }
+            },
+            "apiBaseUrl": {
+              "expr": {
+                "Literal": {
+                  "Value": "'http://127.0.0.1:8787'"
+                }
+              }
+            },
+            "assistantProfile": {
+              "expr": {
+                "Literal": {
+                  "Value": "'supervisor'"
+                }
+              }
+            },
+            "supervisorAgentName": {
+              "expr": {
+                "Literal": {
+                  "Value": "'DwD Supervisor'"
+                }
+              }
+            },
+            "authMode": {
+              "expr": {
+                "Literal": {
+                  "Value": "'sharedPat'"
+                }
+              }
+            },
+            "sendContextToGenie": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "genieFields": {
+              "expr": {
+                "Literal": {
+                  "Value": "'order_id, order_date, customer_id, segment, product_id, category, sub_category, region, state, ship_mode, sales, quantity, discount, profit, profit_margin, days_to_ship, is_returned'"
+                }
+              }
+            },
+            "domainGuidance": {
+              "expr": {
+                "Literal": {
+                  "Value": "'You are the Supervisor agent for DwD. You receive board-level questions, fan them out to the relevant downstream Genie spaces (sales, customer, ops, hse), and synthesise a single coherent answer. Always cite which space supplied each fact. Prefer the freshest data. If two spaces disagree, surface the disagreement rather than hide it. Output an executive summary first, then a numbered list of supporting facts, then a recommendation.'"
+                }
+              }
+            },
+            "showSql": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            },
+            "showTrace": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "showGuidedFilters": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            },
+            "allowReportActions": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "devMode": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "darkMode": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "useReportTheme": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            },
+            "themeName": {
+              "expr": {
+                "Literal": {
+                  "Value": "'corporate-blue'"
+                }
+              }
+            },
+            "kbEnabled": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "kbChartRules": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "kbStatRules": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "kbReportingRules": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "ucRowFiltersEnforced": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            },
+            "ucColumnMasksEnforced": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            },
+            "insightsPrompt": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Generate a board-ready cross-domain health report covering Sales, Customer, Operations and HSE. Format: (1) one-paragraph executive summary, (2) headline KPIs (Sales YTD, Sales YoY %, Profit Margin, Return Rate, Avg Days to Ship), (3) the single biggest opportunity, (4) the single biggest risk, (5) one recommended action. Cite which space supplied each fact.'"
+                }
+              }
+            },
+            "token": {
+              "expr": {
+                "Literal": {
+                  "Value": "''"
+                }
+              }
+            },
+            "spaceId": {
+              "expr": {
+                "Literal": {
+                  "Value": "''"
+                }
+              }
+            },
+            "warehouseId": {
+              "expr": {
+                "Literal": {
+                  "Value": "''"
+                }
+              }
+            },
+            "proxyKey": {
+              "expr": {
+                "Literal": {
+                  "Value": "''"
+                }
+              }
+            },
+            "showSetupAccess": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "uiScale": {
+              "expr": {
+                "Literal": {
+                  "Value": "'normal'"
+                }
+              }
+            },
+            "compactMode": {
+              "expr": {
+                "Literal": {
+                  "Value": "'auto'"
+                }
+              }
+            },
+            "headerTitle": {
+              "expr": {
+                "Literal": {
+                  "Value": "''"
+                }
+              }
+            },
+            "headerSubtitle": {
+              "expr": {
+                "Literal": {
+                  "Value": "''"
+                }
+              }
+            },
+            "multiSpaceEnabled": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            },
+            "supervisorSynthesisProfile": {
+              "expr": {
+                "Literal": {
+                  "Value": "'supervisor'"
+                }
+              }
+            },
+            "supervisorAutoFusion": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

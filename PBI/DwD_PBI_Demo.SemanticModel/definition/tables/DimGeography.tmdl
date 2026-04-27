@@ -1,0 +1,54 @@
+table DimGeography
+	lineageTag: 5bb1009a-b6de-45d6-8160-e635901d410e
+
+	column geo_key
+		dataType: string
+		isHidden
+		lineageTag: e41df646-e78c-430c-9b3f-99f18814ba01
+		summarizeBy: none
+		sourceColumn: geo_key
+
+	column country
+		dataType: string
+		lineageTag: fd009650-d112-44b4-86cf-54699d7fc4b0
+		summarizeBy: none
+		sourceColumn: country
+
+	column region
+		dataType: string
+		lineageTag: 7695607d-2110-4695-a775-1e9b92ebc793
+		summarizeBy: none
+		sourceColumn: region
+
+	column state
+		dataType: string
+		lineageTag: c3081cc1-2207-4358-b0e9-c581751a7111
+		dataCategory: StateOrProvince
+		summarizeBy: none
+		sourceColumn: state
+
+	column city
+		dataType: string
+		lineageTag: 2373d079-0c01-41d1-af4e-8c38c7e59207
+		dataCategory: City
+		summarizeBy: none
+		sourceColumn: city
+
+	column postal_code
+		dataType: string
+		lineageTag: 35f9310b-0e0d-4a82-a85c-9041d779578d
+		dataCategory: PostalCode
+		summarizeBy: none
+		sourceColumn: postal_code
+
+	partition DimGeography = m
+		mode: import
+		source =
+				let
+					    Source = Databricks.Catalogs("dbc-f88d29ce-4aa2.cloud.databricks.com", "/sql/1.0/warehouses/6510da50329f1e85", null),
+					    workspace_Database = Source{[Name="workspace",Kind="Database"]}[Data],
+					    databrickspractice_Schema = workspace_Database{[Name="databrickspractice",Kind="Schema"]}[Data],
+					    View = databrickspractice_Schema{[Name="vw_smpl_dim_geography",Kind="View"]}[Data]
+					in
+					    View
+

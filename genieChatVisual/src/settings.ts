@@ -105,46 +105,48 @@ export interface GenieVisualSettings {
     headerSubtitle: string;
     uiScale: UiScale;
     compactMode: CompactMode;
+    showSetupAccess: boolean;
 }
 
 // ─── Group 1 · Connection ──────────────────────────────────────────────────────
 // Start here. Pick your Connection Mode first — the required fields change with
 // each mode. Proxy is recommended for production: the token never leaves the
-// server. Direct is fine for dev/demo. Gateway, Azure OpenAI, and AWS Bedrock
-// each require their own backend configuration (see Report Author Guide).
+// server. Direct is fine for dev/demo. Databricks AI Gateway, Azure OpenAI,
+// and AWS Bedrock each require their own backend configuration.
 class ConnectionGroup extends FormattingSettingsGroup {
     name = "connection";
     displayName = "🔌 1 · Connection";
     description = "Choose how this visual reaches its AI backend. Start with Connection Mode — the fields that matter will depend on your choice. Proxy is recommended for production deployments.";
+    visible = false; // Operational settings live in the in-visual Setup tab — kept in the model so values still persist + load.
 
     connectionMode = new formattingSettings.ItemDropdown({
         name: "connectionMode",
         displayName: "Connection Mode",
-        description: "Auto: uses Proxy when API Base URL is set, otherwise falls back to Direct. — Proxy: routes through your proxy server (recommended; token never stored in the report). — Direct: browser calls Databricks Genie REST API (suitable for dev/demo). — Gateway: Databricks AI Gateway / MCP endpoint. — Azure OpenAI / AWS Bedrock: route through proxy to those backends.",
+        description: "Auto: uses Proxy when API Base URL is set, otherwise falls back to Direct. — Proxy: routes through your DwD proxy server (recommended; token never stored in the report). — Direct: browser calls Databricks Genie REST API (dev/demo). — Genie Supervisor Agent: proxy-hosted multi-space supervisor. — Databricks AI Gateway: experimental MCP/Gateway route. — Azure OpenAI / AWS Bedrock: proxy-hosted non-Genie backends.",
         items: [
-            { value: "auto",         displayName: "Auto  —  proxy if URL set, else direct" },
-            { value: "proxy",        displayName: "Proxy  —  via proxy server  (recommended)" },
-            { value: "direct",       displayName: "Direct  —  Genie REST  (dev / demo)" },
-            { value: "gateway",      displayName: "Gateway  —  Databricks AI Gateway" },
-            { value: "azure-openai", displayName: "Azure OpenAI  —  via proxy" },
-            { value: "bedrock",      displayName: "AWS Bedrock  —  via proxy" },
-            { value: "supervisor",   displayName: "Supervisor Agent  —  Mosaic AI orchestrator" }
+            { value: "auto",         displayName: "Auto — use Proxy if configured, otherwise Direct" },
+            { value: "proxy",        displayName: "Databricks Genie via UniBridge AI Proxy (recommended)" },
+            { value: "direct",       displayName: "Databricks Genie Direct (dev/demo)" },
+            { value: "supervisor",   displayName: "Genie Supervisor Agent (multi-space) via UniBridge AI Proxy" },
+            { value: "gateway",      displayName: "Databricks AI Gateway (experimental)" },
+            { value: "azure-openai", displayName: "Azure OpenAI via UniBridge AI Proxy" },
+            { value: "bedrock",      displayName: "AWS Bedrock via UniBridge AI Proxy" }
         ],
-        value: { value: "auto", displayName: "Auto  —  proxy if URL set, else direct" }
+        value: { value: "auto", displayName: "Auto — use Proxy if configured, otherwise Direct" }
     });
 
     host = new formattingSettings.TextInput({
         name: "host",
         displayName: "Databricks Workspace URL",
-        description: "Required for Direct, Proxy, and Gateway modes. Full HTTPS URL of your Databricks workspace, e.g. https://dbc-abc123.cloud.databricks.com  (no trailing slash). Not needed for Azure OpenAI or AWS Bedrock.",
+        description: "Required for Databricks Genie via Proxy, Direct, and Databricks AI Gateway modes. Full HTTPS URL of your Databricks workspace, e.g. https://dbc-abc123.cloud.databricks.com  (no trailing slash). Not needed for Azure OpenAI or AWS Bedrock.",
         placeholder: "https://dbc-<id>.cloud.databricks.com",
         value: ""
     });
 
     apiBaseUrl = new formattingSettings.TextInput({
         name: "apiBaseUrl",
-        displayName: "Proxy / Gateway URL",
-        description: "Required for Proxy, Gateway, Azure OpenAI, and AWS Bedrock modes. Local proxy: 127.0.0.1:8787 (use http in browser, https for hosted)  — Hosted proxy: https://your-proxy-host  — Leave blank for Direct mode.",
+        displayName: "Proxy URL",
+        description: "Required for Proxy, Genie Supervisor Agent, Azure OpenAI, and AWS Bedrock modes. Local UniBridge AI Proxy: 127.0.0.1:8787 (use http in browser, https for hosted). Leave blank for Direct mode. Databricks AI Gateway uses the Workspace URL instead.",
         placeholder: "https://your-proxy-host",
         value: ""
     });
@@ -160,7 +162,7 @@ class ConnectionGroup extends FormattingSettingsGroup {
     spaceId = new formattingSettings.TextInput({
         name: "spaceId",
         displayName: "Genie Space ID",
-        description: "Required for Direct and Gateway modes. The Genie Space (room) identifier from your Databricks workspace — looks like 01f1xxxxxxxxxxxxxxxxxxxxxxxx. In Proxy mode the profile provides this automatically.",
+        description: "Required for Databricks Genie Direct and Databricks AI Gateway modes. The Genie Space identifier from your Databricks workspace — looks like 01f1xxxxxxxxxxxxxxxxxxxxxxxx. In Proxy mode the profile provides this automatically.",
         placeholder: "01f1••••••••••••••••••••••••••••",
         value: ""
     });
@@ -176,7 +178,7 @@ class ConnectionGroup extends FormattingSettingsGroup {
     warehouseId = new formattingSettings.TextInput({
         name: "warehouseId",
         displayName: "SQL Warehouse ID  (optional)",
-        description: "Direct mode only · Optional. When set the visual pre-warms your SQL Warehouse before sending questions, avoiding cold-start delays. Leave blank to let Databricks auto-start. Not used in Proxy or Gateway modes.",
+        description: "Direct mode only · Optional. When set the visual pre-warms your SQL Warehouse before sending questions, avoiding cold-start delays. Leave blank to let Databricks auto-start. Not used in Proxy or Databricks AI Gateway modes.",
         placeholder: "6510da50329f1e85",
         value: ""
     });
@@ -205,15 +207,16 @@ class ConnectionGroup extends FormattingSettingsGroup {
 // ─── Group 1c · Supervisor & Fusion ─────────────────────────────────────────
 // Configure the "Brain" of the visual. In Multi-Space mode, the Supervisor
 // synthesises multiple space answers into one unified narrative. In Supervisor
-// Connection Mode, this points to a server-side Mosaic AI orchestrator.
+// Connection Mode, this points to a server-side Genie supervisor orchestrator.
 class SupervisorGroup extends FormattingSettingsGroup {
     name = "supervisor";
-    displayName = "🧠 1c · Supervisor Agent";
+    displayName = "🧠 1c · Genie Supervisor Agent";
     description = "Configure the supervisor logic. The supervisor synthesises answers from multiple Genie spaces into a single unified response (Fusion). You can customize the synthesis prompt and pick which space/profile performs the synthesis.";
+    visible = false;
 
     supervisorEndpoint = new formattingSettings.TextInput({
         name: "supervisorEndpoint",
-        displayName: "Supervisor Agent Endpoint",
+        displayName: "Genie Supervisor Agent Endpoint",
         description: "Supervisor mode only. URL of the Databricks Mosaic AI serving endpoint that acts as the supervisor orchestrator. The proxy forwards questions here; the supervisor queries the appropriate Genie spaces and returns a unified answer.",
         placeholder: "https://dbc-xxx.cloud.databricks.com/serving-endpoints/dwd-supervisor/invocations",
         value: ""
@@ -268,6 +271,7 @@ class SecurityGroup extends FormattingSettingsGroup {
     name = "securityPosture";
     displayName = "🔒 2 · Security & Auth";
     description = "Declare the authentication model and Unity Catalog governance in place downstream of Genie. These controls update the header security badge and add governance hints to every Genie prompt — they do not enforce access control on their own.";
+    visible = false;
 
     authMode = new formattingSettings.ItemDropdown({
         name: "authMode",
@@ -306,6 +310,7 @@ class InstructionsGroup extends FormattingSettingsGroup {
     name = "instructions";
     displayName = "📋 3 · Genie Instructions";
     description = "Control what Genie sees alongside each question: field schema hints, business rules, and whether Power BI filter context (dimensions, measures, active filters) is included in the prompt.";
+    visible = false;
 
     sendContextToGenie = new formattingSettings.ToggleSwitch({
         name: "sendContextToGenie",
@@ -340,6 +345,7 @@ class InsightsGroup extends FormattingSettingsGroup {
     name = "aiInsights";
     displayName = "✨ 4 · AI Insights";
     description = "Configure the AI Insights tab. Insights run automatically when the visual loads. Use the prompt field to focus on a specific business question, or leave blank for an auto-generated analytics summary.";
+    visible = false;
 
     insightsPrompt = new formattingSettings.TextArea({
         name: "insightsPrompt",
@@ -372,13 +378,13 @@ class AppearanceGroup extends FormattingSettingsGroup {
     useReportTheme = new formattingSettings.ToggleSwitch({
         name: "useReportTheme",
         displayName: "Use Report Theme",
-        description: "When ON, the visual inherits the Power BI report theme colours (background, text, accent) so it blends in with the rest of the report. When OFF, the DwD built-in theme below is used. Default: OFF.",
+        description: "When ON, the visual inherits the Power BI report theme colours (background, text, accent) so it blends in with the rest of the report. When OFF, the UniBridge AI built-in theme below is used. Default: OFF.",
         value: false
     });
 
     themeName = new formattingSettings.ItemDropdown({
         name: "themeName",
-        displayName: "DwD Theme",
+        displayName: "UniBridge AI Theme",
         description: "Built-in themes tuned for different use cases. Default: clean light. Corporate Blue: Microsoft/enterprise palette. Forest: sustainability/ESG green. Slate Dark: dark mode for ops centres. High Contrast: WCAG AAA accessible. Custom: start from Default and apply your brand overrides below.",
         items: [
             { value: "default",        displayName: "Default  —  clean light" },
@@ -491,7 +497,14 @@ class HeaderGroup extends FormattingSettingsGroup {
         value: { value: "auto", displayName: "Auto  —  responsive  (default)" }
     });
 
-    slices = [this.headerTitle, this.headerSubtitle, this.uiScale, this.compactMode];
+    showSetupAccess = new formattingSettings.ToggleSwitch({
+        name: "showSetupAccess",
+        displayName: "Show Setup in Status Panel",
+        description: "When ON, the Connected / status capsule opens a Setup tab inside Developer Tools. Use this for authors and managed-service operators who need access to connection, proxy, credential, and validation settings. Keep OFF for clutter-free consumer reports.",
+        value: false
+    });
+
+    slices = [this.headerTitle, this.headerSubtitle, this.uiScale, this.compactMode, this.showSetupAccess];
 }
 
 // ─── Group 6 · Analytics Knowledge Base ──────────────────────────────────────
@@ -503,6 +516,7 @@ class KnowledgeBaseGroup extends FormattingSettingsGroup {
     name = "knowledgeBase";
     displayName = "🧠 6 · Analytics Knowledge Base";
     description = "Built-in analytics intelligence injected into every Genie prompt. Helps Genie choose the right chart type, apply statistical best practices, and structure responses following reporting standards. Toggle off sections to reduce prompt size if needed.";
+    visible = false;
 
     kbEnabled = new formattingSettings.ToggleSwitch({
         name: "kbEnabled",
@@ -543,6 +557,7 @@ class DeveloperGroup extends FormattingSettingsGroup {
     name = "developer";
     displayName = "🛠 7 · Developer & Diagnostics";
     description = "Power-user tools for building, testing, and troubleshooting. Keep all OFF for published end-user reports. Developer Mode reveals the on-canvas diagnostics panel with connection status, context preview, and routing detail.";
+    visible = false;
 
     devMode = new formattingSettings.ToggleSwitch({
         name: "devMode",
@@ -596,6 +611,7 @@ class MultiSpaceGroup extends FormattingSettingsGroup {
     name = "multiSpace";
     displayName = "🔗 1b · Additional Spaces";
     description = "Connect to up to 3 additional Genie Spaces. Set a Label to activate each space — it appears as a tab in the visual header. All spaces share the same Connection Mode and Proxy URL. Leave Host and Token blank to inherit from the primary connection.";
+    visible = false;
 
     multiSpaceEnabled = new formattingSettings.ToggleSwitch({
         name: "multiSpaceEnabled",
@@ -730,7 +746,7 @@ class MultiSpaceGroup extends FormattingSettingsGroup {
 class GenieSettingsCard extends FormattingSettingsCompositeCard {
     name = "genieSettings";
     displayName = "Genie Settings";
-    description = "All configuration for the DwD AI Assistant visual. Work through the groups top-to-bottom: set up Connection first, declare Security next, then tune Instructions and AI Insights.";
+    description = "All configuration for the UniBridge AI visual. Work through the groups top-to-bottom: set up Connection first, declare Security next, then tune Instructions and AI Insights.";
     visible = true;
 
     connection      = new ConnectionGroup({} as any);
@@ -744,6 +760,10 @@ class GenieSettingsCard extends FormattingSettingsCompositeCard {
     knowledgeBase   = new KnowledgeBaseGroup({} as any);
     developer       = new DeveloperGroup({} as any);
 
+    // All groups must stay in this array so the Power BI formatting service walks
+    // them when populating values from the dataView. Operational groups are
+    // marked `visible = false` on the class so they're hidden from the format
+    // pane (the in-visual Setup tab edits them via host.persistProperties).
     groups = [
         this.connection,
         this.multiSpace,
@@ -829,6 +849,7 @@ export function toGenieVisualSettings(model: VisualFormattingSettingsModel): Gen
         headerTitle:           g.header.headerTitle.value,
         headerSubtitle:        g.header.headerSubtitle.value,
         uiScale:               (g.header.uiScale.value?.value ?? "normal") as UiScale,
-        compactMode:           (g.header.compactMode.value?.value ?? "auto") as CompactMode
+        compactMode:           (g.header.compactMode.value?.value ?? "auto") as CompactMode,
+        showSetupAccess:       g.header.showSetupAccess.value
     };
 }

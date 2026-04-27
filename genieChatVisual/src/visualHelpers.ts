@@ -261,28 +261,28 @@ export function getConfigIssues(settings: GenieVisualSettings): string[] {
         }
     } else if (mode === "gateway") {
         if (!settings.host.trim()) {
-            issues.push("Gateway mode needs the Databricks workspace URL.");
+            issues.push("Databricks AI Gateway mode needs the Databricks workspace URL.");
         }
         if (!settings.token.trim()) {
-            issues.push("Gateway mode needs an access token.");
+            issues.push("Databricks AI Gateway mode needs an access token.");
         }
         if (!settings.spaceId.trim()) {
-            issues.push("Gateway mode needs a Genie space ID.");
+            issues.push("Databricks AI Gateway mode needs a Genie space ID.");
         }
         if (settings.apiBaseUrl.trim()) {
-            issues.push("Gateway mode calls the Databricks MCP endpoint directly. Clear API Base URL.");
+            issues.push("Databricks AI Gateway mode calls the Databricks MCP/Gateway endpoint directly. Clear Proxy URL.");
         }
     } else if (mode === "azure-openai") {
         if (!settings.apiBaseUrl.trim()) {
-            issues.push("Azure OpenAI mode requires an API Base URL pointing to the DwD proxy (e.g. http://localhost:8787).");
+            issues.push("Azure OpenAI mode requires an API Base URL pointing to the UniBridge AI Proxy (e.g. http://127.0.0.1:8787).");
         }
     } else if (mode === "bedrock") {
         if (!settings.apiBaseUrl.trim()) {
-            issues.push("AWS Bedrock mode requires an API Base URL pointing to the DwD proxy (e.g. http://localhost:8787).");
+            issues.push("AWS Bedrock mode requires an API Base URL pointing to the UniBridge AI Proxy (e.g. http://127.0.0.1:8787).");
         }
     } else if (mode === "supervisor") {
         if (!settings.apiBaseUrl.trim()) {
-            issues.push("Supervisor mode requires an API Base URL pointing to the DwD proxy (e.g. http://localhost:8787).");
+            issues.push("Supervisor mode requires an API Base URL pointing to the UniBridge AI Proxy (e.g. http://127.0.0.1:8787).");
         }
     } else {
         // Auto \u2014 infer from whether apiBaseUrl is set.
@@ -320,7 +320,7 @@ export function getConfigWarnings(settings: GenieVisualSettings): string[] {
     const usingDirect = mode === "direct" || mode === "gateway" || (mode === "auto" && !settings.apiBaseUrl.trim());
     if (usingDirect && settings.token.trim()) {
         warnings.push(
-            "Direct/Gateway mode stores the Databricks access token inside the .pbix file. Anyone with read access to the report inherits the token's permissions. Use Proxy mode for shared or published reports."
+            "Direct / Databricks AI Gateway mode stores the Databricks access token inside the .pbix file. Anyone with read access to the report inherits the token's permissions. Use Proxy mode for shared or published reports."
         );
     }
 
@@ -352,7 +352,7 @@ export function getConfigWarnings(settings: GenieVisualSettings): string[] {
     // Proxy key is only honoured over the wire in proxy mode.
     if ((mode === "direct" || mode === "gateway") && settings.proxyKey.trim()) {
         warnings.push(
-            "Proxy Shared Key is ignored in Direct/Gateway mode. Clear the field or switch Connection Mode to Proxy/Auto."
+            "Proxy Shared Key is ignored in Direct / Databricks AI Gateway mode. Clear the field or switch Connection Mode to Proxy/Auto."
         );
     }
 
@@ -412,7 +412,7 @@ export function computeConnectionStatus(
 ): ConnectionStatus {
     const effectiveMode = resolveEffectiveMode(settings);
     const modeLabel = effectiveMode === "proxy" ? "Managed"
-        : effectiveMode === "gateway" ? "Gateway"
+        : effectiveMode === "gateway" ? "AI Gateway"
         : effectiveMode === "azure-openai" ? "Azure OpenAI"
         : effectiveMode === "bedrock" ? "AWS Bedrock"
         : effectiveMode === "supervisor" ? "Supervisor"
@@ -452,8 +452,8 @@ export function computeConnectionStatus(
         return {
             level: "caution",
             label: "Connected",
-            modeLabel: "Gateway",
-            tooltip: "Genie is connected through Databricks MCP Gateway. Ask your questions below.",
+            modeLabel: "AI Gateway",
+            tooltip: "Experimental route: Genie is connected through Databricks AI Gateway / MCP rather than the normal UniBridge AI Proxy. Use Proxy mode for standard Genie deployments.",
             details: []
         };
     }
@@ -463,7 +463,7 @@ export function computeConnectionStatus(
             level: "ok",
             label: "Connected",
             modeLabel: "Supervisor",
-            tooltip: "The Supervisor Agent is connected through the proxy. Ask your questions below.",
+            tooltip: "The Genie Supervisor Agent is connected through the proxy. It can fan out to multiple Genie spaces and synthesize one answer.",
             details: []
         };
     }

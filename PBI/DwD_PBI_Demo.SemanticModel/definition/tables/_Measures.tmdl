@@ -1,0 +1,114 @@
+table _Measures
+	lineageTag: c987c731-6cfa-418d-8aa9-a1a2dab81ac0
+
+	measure 'Total Sales' = SUM(FactOrders[sales])
+		formatString: \$#,0.00;(\$#,0.00);\$#,0.00
+		displayFolder: Sales
+		lineageTag: 9f0aeda7-8f22-4aa2-84f6-997da5b54cba
+
+	measure 'Total Profit' = SUM(FactOrders[profit])
+		formatString: \$#,0.00;(\$#,0.00);\$#,0.00
+		displayFolder: Profitability
+		lineageTag: 52b7699e-364c-429b-af71-45629f23c064
+
+	measure 'Profit Margin' = DIVIDE([Total Profit], [Total Sales])
+		formatString: 0.00%;-0.00%;0.00%
+		displayFolder: Profitability
+		lineageTag: 01852148-d048-4f6e-a434-453738b567a2
+
+	measure 'Total Quantity' = SUM(FactOrders[quantity])
+		formatString: #,0
+		displayFolder: Sales
+		lineageTag: bb711c10-21e6-44ce-9941-064c14509309
+
+	measure 'Order Count' = DISTINCTCOUNT(FactOrders[order_id])
+		formatString: #,0
+		displayFolder: Volume
+		lineageTag: 930547e8-7ce5-4b9e-bb28-91d58aab0b2f
+
+	measure 'Line Item Count' = COUNTROWS(FactOrders)
+		formatString: #,0
+		displayFolder: Volume
+		lineageTag: 8712c078-819b-461e-b930-4be73fb513b8
+
+	measure 'Customer Count' = DISTINCTCOUNT(FactOrders[customer_id])
+		formatString: #,0
+		displayFolder: Volume
+		lineageTag: d1642952-4a07-422d-9fff-270bb632da36
+
+	measure 'Avg Discount' = AVERAGE(FactOrders[discount])
+		formatString: 0.00%;-0.00%;0.00%
+		displayFolder: Sales
+		lineageTag: 6b3266e3-74d8-4c2a-a6a7-9b14ab789aba
+
+	measure 'Avg Order Value' = DIVIDE([Total Sales], [Order Count])
+		formatString: \$#,0.00;(\$#,0.00);\$#,0.00
+		displayFolder: Sales
+		lineageTag: 7f61d127-8d0d-48e6-a9c0-ec94dcaedd2d
+
+	measure 'Returned Orders' = CALCULATE(DISTINCTCOUNT(FactOrders[order_id]), FactOrders[is_returned] = TRUE())
+		formatString: #,0
+		displayFolder: Returns
+		lineageTag: 3fff2f70-092e-4789-bb48-cb55d3f35cd3
+
+	measure 'Return Rate' = DIVIDE([Returned Orders], [Order Count])
+		formatString: 0.00%;-0.00%;0.00%
+		displayFolder: Returns
+		lineageTag: c689e2b4-518e-4f75-9355-efc2cb31002b
+
+	measure 'Avg Days To Ship' = AVERAGE(FactOrders[days_to_ship])
+		formatString: 0.0
+		displayFolder: Operations
+		lineageTag: 803875b0-f862-48dd-927c-5443454a0faf
+
+	measure 'Sales YoY %' =
+			VAR _curr = [Total Sales]
+			VAR _prev = CALCULATE([Total Sales], SAMEPERIODLASTYEAR(DimDate[date_key]))
+			RETURN DIVIDE(_curr - _prev, _prev)
+		formatString: 0.00%;-0.00%;0.00%
+		displayFolder: Time Intelligence
+		lineageTag: 0f56cb2b-68df-44c4-b800-4499aaa959dc
+
+	measure 'Profit YoY %' =
+			VAR _curr = [Total Profit]
+			VAR _prev = CALCULATE([Total Profit], SAMEPERIODLASTYEAR(DimDate[date_key]))
+			RETURN DIVIDE(_curr - _prev, _prev)
+		formatString: 0.00%;-0.00%;0.00%
+		displayFolder: Time Intelligence
+		lineageTag: 53536fc8-0436-4b3f-9f7c-1cb9cf3a8915
+
+	measure 'Sales YTD' = TOTALYTD([Total Sales], DimDate[date_key])
+		formatString: \$#,0.00;(\$#,0.00);\$#,0.00
+		displayFolder: Time Intelligence
+		lineageTag: 7280fb23-8a8a-49ee-92b3-ead8dc2a7b79
+
+	measure 'User Identity' = USERPRINCIPALNAME()
+		displayFolder: Security
+		lineageTag: 5cd96dd0-d05b-476b-9538-45a83093a2cf
+
+	measure 'User Role' =
+			SWITCH(
+			    TRUE(),
+			    USERPRINCIPALNAME() = "onerkm@gmail.com", "admin",
+			    "viewer"
+			)
+		displayFolder: Security
+		lineageTag: 016dbd4a-65b6-4b1b-9080-bc83ee0a57a1
+
+	column _key
+		dataType: string
+		isHidden
+		lineageTag: ce320b56-2bb5-4fd0-9420-b948fd213292
+		summarizeBy: none
+		sourceColumn: _key
+
+		annotation SummarizationSetBy = Automatic
+
+	partition _Measures = m
+		mode: import
+		source =
+				let
+					    Source = #table({"_key"}, {{1}})
+					in
+					    Source
+

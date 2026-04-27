@@ -319,7 +319,7 @@ export const SUPERVISOR_RULES: SupervisorRule[] = [
     {
         id: "fusion-clarity",
         principle: "Do not ask clarifying questions during synthesis — use all available data to provide the best possible combined answer.",
-        implementation: "Synthesise with the data you have. If data is missing for one space, state 'Data not available for [Space Label]'."
+        implementation: "Synthesise with the data you have. If data is missing for one space, state 'Data not available for [Data Source]'."
     }
 ];
 

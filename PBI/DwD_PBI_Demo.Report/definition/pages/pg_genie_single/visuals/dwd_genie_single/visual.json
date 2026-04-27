@@ -1,0 +1,520 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.8.0/schema.json",
+  "name": "dwd_genie_single",
+  "position": {
+    "x": 412,
+    "y": 56,
+    "z": 0,
+    "height": 556,
+    "width": 856
+  },
+  "visual": {
+    "visualType": "genieChatVisual87799D3556EA4890BCBE3FF9F9A095F5",
+    "query": {
+      "queryState": {
+        "category": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "DimGeography"
+                    }
+                  },
+                  "Property": "region"
+                }
+              },
+              "queryRef": "DimGeography.region"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "DimProduct"
+                    }
+                  },
+                  "Property": "category"
+                }
+              },
+              "queryRef": "DimProduct.category"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "DimCustomer"
+                    }
+                  },
+                  "Property": "segment"
+                }
+              },
+              "queryRef": "DimCustomer.segment"
+            }
+          ]
+        },
+        "measure": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Measures"
+                    }
+                  },
+                  "Property": "Total Sales"
+                }
+              },
+              "queryRef": "_Measures.Total Sales"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Measures"
+                    }
+                  },
+                  "Property": "Total Profit"
+                }
+              },
+              "queryRef": "_Measures.Total Profit"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Measures"
+                    }
+                  },
+                  "Property": "Profit Margin"
+                }
+              },
+              "queryRef": "_Measures.Profit Margin"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Measures"
+                    }
+                  },
+                  "Property": "Order Count"
+                }
+              },
+              "queryRef": "_Measures.Order Count"
+            }
+          ]
+        },
+        "userIdentity": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Measures"
+                    }
+                  },
+                  "Property": "User Identity"
+                }
+              },
+              "queryRef": "_Measures.User Identity"
+            }
+          ]
+        },
+        "userRole": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Measures"
+                    }
+                  },
+                  "Property": "User Role"
+                }
+              },
+              "queryRef": "_Measures.User Role"
+            }
+          ]
+        }
+      }
+    },
+    "objects": {
+      "genieSettings": [
+        {
+          "properties": {
+            "connectionMode": {
+              "expr": {
+                "Literal": {
+                  "Value": "'proxy'"
+                }
+              }
+            },
+            "host": {
+              "expr": {
+                "Literal": {
+                  "Value": "'https://dbc-f88d29ce-4aa2.cloud.databricks.com'"
+                }
+              }
+            },
+            "apiBaseUrl": {
+              "expr": {
+                "Literal": {
+                  "Value": "'http://127.0.0.1:8787'"
+                }
+              }
+            },
+            "assistantProfile": {
+              "expr": {
+                "Literal": {
+                  "Value": "'sales'"
+                }
+              }
+            },
+            "authMode": {
+              "expr": {
+                "Literal": {
+                  "Value": "'sharedPat'"
+                }
+              }
+            },
+            "sendContextToGenie": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "genieFields": {
+              "expr": {
+                "Literal": {
+                  "Value": "'order_id, order_date, customer_id, customer_name, segment, product_id, product_name, category, sub_category, region, state, city, ship_mode, sales, quantity, discount, profit, profit_margin, is_returned'"
+                }
+              }
+            },
+            "domainGuidance": {
+              "expr": {
+                "Literal": {
+                  "Value": "'You are the Sales Performance assistant for Sample Superstore. Always answer in the context of selected report filters (region, category, segment, year). Cite figures with USD currency and 2 decimal places. When a question is ambiguous, ask for the missing dimension before generating SQL. Surface top opportunities (highest growth) and risks (negative-margin sub-categories). Never invent columns that are not in genieFields.'"
+                }
+              }
+            },
+            "showSql": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "showTrace": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "showGuidedFilters": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "allowReportActions": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "devMode": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "darkMode": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            },
+            "useReportTheme": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "themeName": {
+              "expr": {
+                "Literal": {
+                  "Value": "'default'"
+                }
+              }
+            },
+            "kbEnabled": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "kbChartRules": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "kbStatRules": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "kbReportingRules": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "ucRowFiltersEnforced": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            },
+            "ucColumnMasksEnforced": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            },
+            "insightsPrompt": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Generate a board-ready insights summary of the current Sales Performance scope. Cover: (1) headline KPIs (Total Sales, Total Profit, Profit Margin), (2) top 3 regions by revenue and the worst-performing region by margin, (3) category mix and any sub-category that turned profit-negative, (4) one growth opportunity and one risk to flag. Keep to 6 bullets.'"
+                }
+              }
+            },
+            "token": {
+              "expr": {
+                "Literal": {
+                  "Value": "''"
+                }
+              }
+            },
+            "spaceId": {
+              "expr": {
+                "Literal": {
+                  "Value": "''"
+                }
+              }
+            },
+            "warehouseId": {
+              "expr": {
+                "Literal": {
+                  "Value": "''"
+                }
+              }
+            },
+            "proxyKey": {
+              "expr": {
+                "Literal": {
+                  "Value": "''"
+                }
+              }
+            },
+            "showSetupAccess": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "uiScale": {
+              "expr": {
+                "Literal": {
+                  "Value": "'normal'"
+                }
+              }
+            },
+            "compactMode": {
+              "expr": {
+                "Literal": {
+                  "Value": "'auto'"
+                }
+              }
+            },
+            "headerTitle": {
+              "expr": {
+                "Literal": {
+                  "Value": "''"
+                }
+              }
+            },
+            "headerSubtitle": {
+              "expr": {
+                "Literal": {
+                  "Value": "''"
+                }
+              }
+            },
+            "multiSpaceEnabled": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "filterConfig": {
+    "filters": [
+      {
+        "name": "73a652b5796b0d391866",
+        "field": {
+          "Column": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "DimGeography"
+              }
+            },
+            "Property": "region"
+          }
+        },
+        "type": "Categorical"
+      },
+      {
+        "name": "42c07126bd4344cb4eb8",
+        "field": {
+          "Column": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "DimProduct"
+              }
+            },
+            "Property": "category"
+          }
+        },
+        "type": "Categorical"
+      },
+      {
+        "name": "d2d3d44e796363027301",
+        "field": {
+          "Column": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "DimCustomer"
+              }
+            },
+            "Property": "segment"
+          }
+        },
+        "type": "Categorical"
+      },
+      {
+        "name": "d737c623c57106031e95",
+        "field": {
+          "Measure": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "_Measures"
+              }
+            },
+            "Property": "Total Sales"
+          }
+        },
+        "type": "Advanced"
+      },
+      {
+        "name": "66474dcfaea4eade04bd",
+        "field": {
+          "Measure": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "_Measures"
+              }
+            },
+            "Property": "Total Profit"
+          }
+        },
+        "type": "Advanced"
+      },
+      {
+        "name": "91e028836e6e49e304ee",
+        "field": {
+          "Measure": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "_Measures"
+              }
+            },
+            "Property": "Profit Margin"
+          }
+        },
+        "type": "Advanced"
+      },
+      {
+        "name": "791d68940ce10bbb9503",
+        "field": {
+          "Measure": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "_Measures"
+              }
+            },
+            "Property": "Order Count"
+          }
+        },
+        "type": "Advanced"
+      },
+      {
+        "name": "69b4ba56b46a89083119",
+        "field": {
+          "Measure": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "_Measures"
+              }
+            },
+            "Property": "User Identity"
+          }
+        },
+        "type": "Advanced"
+      },
+      {
+        "name": "ad01e2b5a6040e3bc99b",
+        "field": {
+          "Measure": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "_Measures"
+              }
+            },
+            "Property": "User Role"
+          }
+        },
+        "type": "Advanced"
+      }
+    ]
+  }
+}

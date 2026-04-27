@@ -1,11 +1,38 @@
 # DwD AI Assistant for PBI — Feedback Tracker
 
 > **Purpose**: Capture all feedback, bugs, and improvement ideas raised during testing sessions before any code changes are made.
-> **Updated**: 2026-04-26
+> **Updated**: 2026-04-27
 
 ---
 
 ## 🐛 Bugs
+
+### BUG-014 — Setup configuration disappears when switching Dev-Tools tabs
+| Field | Detail |
+|---|---|
+| **Component** | `genieChatVisual/src/visual.tsx` → `SetupPanel` inside Developer Tools modal |
+| **Reported** | 2026-04-27 |
+| **Resolved** | 2026-04-27 (Session 32) |
+| **Severity** | High (Setup unusable in practice — every accidental tab click wipes draft) |
+| **Status** | ✅ Resolved |
+
+**Description**
+While editing connection settings in the in-visual Setup tab, clicking another Dev-Tools tab (Diagnostics or Session Log) and returning to Setup wiped all in-progress edits. Even after clicking **Apply Changes**, returning to Setup briefly showed empty fields. Power BI's native format pane preserved values across navigation, so the regression felt jarring.
+
+**Root Cause**
+`SetupPanel` held `isEditing` and `draft` in component-local `useState`. The Dev-Tools modal renders only the active panel and unmounts the rest, so each tab switch destroyed `SetupPanel`'s state. On re-mount, `draft` was re-initialized from `props.settings`, which had not yet caught up with the asynchronous `host.persistProperties` round-trip.
+
+**Root Cause (deeper — found on second pass)**
+Session 28 commented operational groups out of `GenieSettingsCard.groups[]` in [genieChatVisual/src/settings.ts](genieChatVisual/src/settings.ts) to declutter the Power BI format pane. But the formatting service only walks groups present in `groups[]` when populating values from the dataView. So `host.persistProperties({ objectName: "genieSettings", ... })` was correctly writing values, but on the next `update()` cycle the populate step skipped Connection / MultiSpace / Supervisor / Security / Instructions / AIInsights / KnowledgeBase / Developer entirely. The values existed in the dataView but were silently dropped on read, so the Setup summary always reverted to defaults.
+
+**Resolution**
+Two-part fix in Session 32:
+
+1. **Settings model (the actual fix):** Restored all operational groups in `GenieSettingsCard.groups[]`. Added `visible = false` to each operational group class (`ConnectionGroup`, `MultiSpaceGroup`, `SupervisorGroup`, `SecurityGroup`, `InstructionsGroup`, `InsightsGroup`, `KnowledgeBaseGroup`, `DeveloperGroup`). The format pane still shows only Appearance + Header, but the formatting service now walks the entire model on every update so persistence round-trips correctly.
+
+2. **Panel state safety net:** Lifted `setupIsEditing` and `setupDraft` into the parent `App` component so they survive Dev-Tools tab switches. Added a `useEffect` in `App` that re-syncs `setupDraft` from `props.settings` only while `setupIsEditing === false`, so the summary stays current after persist propagation but never clobbers an active edit. `SetupPanel` is now a controlled component receiving `isEditing`, `setIsEditing`, `draft`, `setDraft` as props.
+
+---
 
 ### BUG-001 — Copy Button Disabled Even When Content is Visible
 | Field | Detail |
@@ -611,7 +638,108 @@ The supervisor pitch is "board-level synthesis." Leaking the system topology int
 
 ---
 
-### IDEA-011 — Scale multi-space from 4 to up to 10 with a "Number of Spaces" picker
+### IDEA-012 — Move Operational Genie Configuration into an In-Visual Setup Screen
+| Field | Detail |
+|---|---|
+| **Component** | `genieChatVisual/capabilities.json` + `genieChatVisual/src/settings.ts` + `genieChatVisual/src/visual.tsx` + `proxy/server.js` profile discovery |
+| **Reported** | 2026-04-26 |
+| **Type** | UX / configuration architecture |
+| **Status** | 🟡 In Progress — setup form, profile discovery, and validation checks implemented; broader feature/multi-space setup still pending |
+
+**Description**
+The Power BI format pane is currently carrying too much operational configuration: connection mode, proxy URL, workspace URL, profile name, space ID, PAT, warehouse ID, shared secret, supervisor options, multi-space options, security posture, and feature knobs. This is technically workable but visually cluttered and cognitively heavy for the report author.
+
+**Direction agreed**
+Use the Power BI format pane for visual presentation settings only, and move operational assistant configuration into a polished in-visual Setup experience.
+
+Keep in the Power BI format pane:
+- Appearance / theme controls.
+- Header & Layout.
+- UI scale / compact mode.
+- A toggle such as **Show Setup in Status Panel**.
+
+Move into the in-visual Setup experience:
+- Connection mode.
+- Proxy / Gateway URL.
+- Workspace host.
+- Proxy profile.
+- Genie space ID.
+- Warehouse ID.
+- Databricks PAT / access token.
+- Proxy shared secret.
+- Supervisor configuration.
+- Multi-space bindings.
+- Security posture declarations.
+- History / feedback / confidence / insights behaviour.
+- Validation and diagnostics.
+
+**Entry point**
+Do not add another always-visible gear icon by default. Prefer the existing Connected / status capsule as the single entry point:
+- Clicking the Connected / Supervisor capsule opens the existing Developer Tools modal.
+- When the format-pane toggle is enabled, the modal shows a third tab such as **Setup** beside Diagnostics and Session Log.
+- The Setup tab expands into a wider/taller guided configuration panel.
+- Optional future enhancement: a separate gear icon or "both" entry point setting, but default should stay clutter-free.
+
+**Credential policy**
+PAT/token inputs should remain available because the report author is also the developer/operator in this project model. Mask secrets by default like password fields, and provide an eye/reveal toggle for correctness checks. This is author-visible secret storage, not a vault. Production guidance should still prefer proxy profiles or managed service credentials where possible.
+
+**Proxy profile visibility**
+The current "Proxy Profile Name" text box is blind. The proxy already knows profile names through `config.json` and `/health`; the Setup screen should make this discoverable:
+- Add or extend a safe profile metadata endpoint (`/profiles` or expanded `/health`).
+- Show available profile names in a dropdown.
+- Show safe metadata only: host domain, warehouse ID, space ID masked or partially visible, enabled capabilities.
+- Never echo proxy-side PATs back from the proxy.
+- Allow manual profile entry when discovery is unavailable.
+
+**Setup UX principles**
+- Use human-readable labels, not raw config property names.
+- Group fields into step sections: Connection, Credentials, Proxy Profiles, Databricks Target, Features, Multi-Space, Validate, Review.
+- Show only fields relevant to the selected connection mode.
+- Add helper text and concise tooltips.
+- Add validation states and test buttons: proxy health, profile exists, warehouse reachable, Genie space accessible, sample question.
+- Keep the page neat enough for managed-services sustain teams to operate without reading source code.
+
+**Implementation sketch**
+1. ✅ Add a format-pane toggle under Header & Layout: `showSetupAccess` / "Show Setup in Status Panel".
+2. ✅ Add a Setup tab to the existing Developer Tools modal, visible only when the toggle is enabled.
+3. Move current operational settings into a read/write in-visual form while preserving compatibility with existing report properties.
+4. Add masked secret inputs with reveal toggles.
+5. Add proxy profile discovery from `/health` or a new `/profiles` endpoint.
+6. ✅ Add validation actions and status cards.
+7. After the in-visual setup is stable, hide/de-emphasize the old operational groups in the Power BI format pane, leaving Appearance + Header & Layout.
+
+**Open questions before code**
+- Should Setup edits write immediately to visual settings, or use Apply / Cancel?
+- Should setup be one scrollable page with collapsible sections, or a side-by-side stepper? Current recommendation: single scrollable page first.
+- How much safe proxy metadata should `/profiles` expose: profile names only, or host/warehouse/space summaries?
+- Should exported PBIP reports preserve masked tokens in visual settings, or should production profiles require proxy-side credentials only?
+
+---
+
+### IDEA-014 — SetupPanel Validation Flow Phase 2
+| Field | Detail |
+|---|---|
+| **Component** | `genieChatVisual/src/genie.ts` + `genieChatVisual/src/visual.tsx` |
+| **Reported** | 2026-04-27 |
+| **Type** | UX / validation |
+| **Status** | ✅ FIXED 2026-04-27 (Session 30) |
+
+**Description**
+The Setup screen had a connectivity check, but it only verified proxy or space metadata reachability. Authors also need a lightweight end-to-end data-flow check that starts a real Genie conversation and waits for completion.
+
+**Implemented**
+Added `GenieClient.testQuestion()` with a default validation prompt containing `SELECT 1 AS dwd_validation_check`. It reuses the existing connection mode paths:
+- Proxy/Supervisor: `startConversation()` through the proxy, then `waitForMessageWithProgress()`.
+- Direct: Databricks REST `start-conversation`, then direct message polling with the existing XHR path.
+
+`SetupPanel` now shows two validation actions: **Run Connectivity Check** and **Test Question**. Results render inline with running/success/error states instead of using alerts.
+
+**Validation**
+Added 4 `genie.test.ts` cases covering proxy start/poll, direct REST start/poll, failure reporting, and missing proxy URL refusal. Visual vitest count is now 366/366.
+
+---
+
+### IDEA-011 — Scale multi-space from 4 to up to 10 with an "Additional Genie Spaces" picker
 | Field | Detail |
 |---|---|
 | **Component** | `genieChatVisual/capabilities.json` + `genieChatVisual/src/settings.ts` + `genieChatVisual/src/visual.tsx` (active-space resolver) + format-pane UX |
@@ -620,7 +748,14 @@ The supervisor pitch is "board-level synthesis." Leaking the system topology int
 | **Status** | 🔵 Pending — design discussion before code |
 
 **Description (user request)**
-Today the visual supports 1 primary space + 3 additional spaces (`space2`/`space3`/`space4`), capped at 4. Goal: let report authors connect 1–10 Genie Spaces via a "Number of Spaces" dropdown (1 means primary only; 10 means primary + 9 additional). The fusion / sync paths should fan out across whichever count is selected.
+Today the visual supports 1 primary space + 3 additional spaces (`space2`/`space3`/`space4`), capped at 4. Goal: keep the primary Genie space as the default selection and let report authors enable multi-space, then choose 1-9 additional Genie spaces. That gives 2-10 total active spaces, with the fusion / sync paths fanning out across whichever count is selected.
+
+**UX decision captured 2026-04-27**
+- Keep `multiSpaceEnabled` as the clear on/off control for compatibility and author readability.
+- When Multi-space is off, show only the primary/default Genie space.
+- When Multi-space is on, show an **Additional Genie Spaces** picker with values `1..9`; total active spaces = primary space + selected additional count.
+- Use a dropdown in the Power BI format pane and a compact dropdown or stepper in the in-visual Setup page. Avoid a slider because this is a precise discrete admin choice, not a fuzzy range.
+- Reveal only the configured number of additional slots in Setup (`space2..spaceN`). If the author lowers the count, preserve hidden slot values so raising the count later restores previous work.
 
 **Workspace constraint — do all spaces have to live in the same Databricks workspace?**
 **No.** The visual already supports cross-workspace spaces by design:
@@ -630,33 +765,367 @@ Today the visual supports 1 primary space + 3 additional spaces (`space2`/`space
 
 The only practical constraint today is governance / latency, not architecture: each cross-workspace call adds round-trip latency, and the Supervisor's UC-row-filter / column-mask declarations are a single posture for the whole visual rather than per-space. This is worth flagging to authors but doesn't block N=10.
 
-**Open design questions (need user decision before implementation)**
+**Open design notes (partly decided; keep for implementation)**
 
-1. **Picker semantics.** Does "Number of Spaces = 5" mean (a) "render slots 2..5 in the format pane and hide 6..10" — i.e. display-only progressive disclosure, with old data still preserved if the user later raises the count back up? Or (b) "validate that exactly 5 are filled in" — strict, refuses to load with mismatched count? *Recommendation: (a) display-only.* Strict validation creates upgrade pain.
+1. **Picker semantics.** Use display-only progressive disclosure. If the author selects 4 additional spaces, render slots `space2..space5` and hide the rest. Do not require every visible slot to be filled before the visual can load; validation should warn, not block. Preserve old hidden data if the count is lowered.
 
 2. **Format-pane scaling — how to physically render 9 slots × 5 fields = 45 inputs.** Two paths:
    - **(A) Individual slots** (today's pattern, extended): mechanical extension of `space2*` → `space2*..space10*`. Pro: familiar, every field discoverable in the format pane. Con: format pane gets very long (today's 20 fields → 50). Each new field is a fresh `capabilities.json` entry + `settings.ts` slice + `toGenieVisualSettings` projection.
    - **(B) JSON array setting** — single `multiSpaceConfig` TextArea where authors paste an array `[{label, profile, spaceId, host?, token?}, ...]`. Pro: scales to N=∞, format pane stays compact, easier to template across reports. Con: power-user-only, no field-level validation, harder to reason about per-field tooltips.
    - *Recommendation: hybrid.* Keep slots 2–5 as individual fields (covers the common case), expose slots 6–10 only through a compact JSON array setting visible when "Number of Spaces > 5". Two-tier UX.
 
-3. **Where does the "Number of Spaces" picker live?** Inside `🔗 1b · Additional Spaces` (alongside the existing `multiSpaceEnabled` toggle) is the natural home. Replace the boolean toggle with an enum `{ off, 2, 3, 4, 5, 6, 7, 8, 9, 10 }` (or keep the toggle and add a separate "Maximum Active Spaces" picker — fewer breaking-change risks for existing reports).
+3. **Where does the picker live?** Inside `🔗 1b · Additional Spaces` in the format pane and the Multi-space section of the in-visual Setup page. Keep the existing `multiSpaceEnabled` toggle, then add a separate additional-count property (`additionalSpaceCount` values `1..9`, or internal `numberOfSpaces` values `2..10`). The author-facing label should be **Additional Genie Spaces**, not "maximum active spaces."
 
 4. **Tab overflow in the visual header.** Today's space tabs already fall back to a `<select>` in compact mode (BUG-008 work). With 10 tabs that fallback may need to fire at wider breakpoints, OR we add an explicit "Show as dropdown" toggle. Either way, header-bundle Phase B's compact-mode CSS already handles the basic case.
 
 5. **Supervisor / Fusion cost at N=10.** Fan-out is parallel (`Promise.allSettled` in `runSyncedAssistant`), so wall-clock is bounded by the slowest space, not the sum. But fusion synthesis tokens scale linearly with answer length × space count. At N=10 the fusion prompt could exceed model context windows. *Recommendation: add a "Max spaces in fusion" cap (default 4 or 5) separate from the connection count, so authors can connect 10 spaces but only fuse the most relevant subset.*
 
-6. **Backwards compatibility.** Existing reports with `space2..space4` filled in must keep working. New `space5..space10` fields default to blank, so adding them is non-breaking. The `multiSpaceEnabled` toggle stays as-is for v1; replacing it with the picker is a v2 migration if desired.
+6. **Backwards compatibility.** Existing reports with `space2..space4` filled in must keep working. New `space5..space10` fields default to blank, so adding them is non-breaking. The `multiSpaceEnabled` toggle stays as-is. If `additionalSpaceCount` is absent in an upgraded report, derive a sensible default from currently filled slots, or default to the current 3 additional slots when multi-space is enabled.
 
 **Proposed implementation order (once design is locked)**
 1. Add `space5..space10` × 5 fields each to `capabilities.json` + `settings.ts` (Phase A scaffolding, no rendering change yet).
-2. Add `numberOfSpaces` enum (1..10) in the multi-space group.
+2. Add an additional-space count enum (author-facing `1..9`; internally this can map to total `numberOfSpaces = 2..10`) in the multi-space group.
 3. Update `buildActiveSpaces(props.settings, roleMode)` in `visual.tsx` to honour the new picker — limits the active set.
 4. Update Supervisor / Fusion path to respect the new cap with a separate `fusionSpaceLimit`.
-5. Tests: extend `settings.test.ts` to cover the new fields + projection; add `buildActiveSpaces` cases for 1, 5, and 10 spaces.
+5. Tests: extend `settings.test.ts` to cover the new fields + projection; add `buildActiveSpaces` cases for multi off, 1 additional, 9 additional, and hidden-slot preservation.
 6. Doc: update `docs/MULTI_GENIE_SPACES_SETUP.md` with the cross-workspace recipe and the latency / fusion-cost caveats.
 
 **Why the planning step matters**
 Going from 4 to 10 spaces is mostly mechanical, but the format-pane UX choice (A vs B vs hybrid) and the supervisor cap decision shape every downstream commit. Locking those before code keeps the change to one focused PR rather than three iterative redesigns.
+
+---
+
+### IDEA-015 — Guided Proxy Setup in UniBridge Setup
+| Field | Detail |
+|---|---|
+| **Component** | `genieChatVisual/src/visual.tsx` SetupPanel + `proxy/server.js` health/profile endpoints |
+| **Reported** | 2026-04-27 |
+| **Type** | UX / low-code setup |
+| **Status** | 🔵 Pending — design captured |
+
+**Description**
+Proxy configuration is central to UniBridge AI, but the current Setup panel presents it as a few fields mixed into connection mode. Report authors need a guided, low-code flow that clearly separates connecting to the proxy from selecting a backend profile.
+
+**Recommended Setup flow**
+1. **Connection** — choose backend path: Databricks Genie via UniBridge AI Proxy, UniBridge AI Supervisor, Databricks Genie Direct, Azure OpenAI via UniBridge AI Proxy, AWS Bedrock via UniBridge AI Proxy, Databricks AI Gateway.
+2. **Proxy Setup** — shown for proxy-backed modes:
+   - Proxy URL.
+   - Connect / health check.
+   - Show proxy status: online/offline, config source (`config.json`, environment, future registry), loaded profile count, auth required/open.
+   - Refresh profiles.
+3. **Backend Profile** — select profile and show safe metadata:
+   - profile name, label, backend type, workspace/provider, masked space/deployment ID.
+   - profile capabilities: supports SQL, AI Insights, Supervisor/Fusion, history, confidence.
+   - Validate selected profile and run test question.
+4. **Advanced** — collapsed by default:
+   - manual profile name.
+   - proxy shared secret.
+   - direct overrides.
+   - clear ignored/inactive fields.
+   - raw diagnostics.
+
+**Design principles**
+- Authors should not edit proxy JSON, code, or secrets from Power BI.
+- The visual can discover/test/select profiles, but secrets stay server-side.
+- Irrelevant fields should be hidden by mode; stored-but-ignored values should be warned about and clearable.
+
+---
+
+### IDEA-016 — Lean Proxy + Dynamic Profile Registry
+| Field | Detail |
+|---|---|
+| **Component** | `proxy/server.js` profile loading/routing + future registry storage |
+| **Reported** | 2026-04-27 |
+| **Type** | Architecture / low-code-no-code onboarding |
+| **Status** | 🔵 Pending — architecture direction captured |
+
+**Description**
+The UniBridge AI Proxy should stay lean and stable. New projects, clients, Genie spaces, supervisor agents, Azure OpenAI deployments, AWS Bedrock KBs, and future backends should be onboarded by configuration/profile metadata, not by editing proxy code.
+
+**Target architecture**
+`UniBridge AI visual → UniBridge AI Proxy → Dynamic Profile Registry → Backend`
+
+The proxy should:
+- authenticate requests from Power BI.
+- load profiles from a pluggable registry.
+- route by selected profile.
+- keep secrets server-side.
+- expose safe profile metadata.
+- run health/test calls.
+- normalize backend responses.
+
+**Profile registry sources**
+1. `config.json` for local development.
+2. Environment variables for hosted apps/containers.
+3. Databricks SQL table for governed production metadata.
+4. Secret managers such as Azure Key Vault / AWS Secrets Manager for credentials.
+5. Future admin UI for low-code profile creation/testing.
+
+**Proposed generic profile shape**
+```json
+{
+  "name": "sales",
+  "label": "Sales Analytics",
+  "type": "databricks-genie",
+  "host": "https://dbc-...",
+  "spaceId": "01f...",
+  "warehouseId": "...",
+  "secretRef": "keyvault://..."
+}
+```
+
+**Near-term endpoints**
+- `GET /assistant/profiles` — safe list for Setup dropdown.
+- `GET /assistant/profiles/:name/health` — validate backend/profile.
+- `POST /assistant/profiles/:name/test-question` — lightweight end-to-end validation.
+
+**Outcome**
+Onboarding a new project should become low-code/no-code: add or publish a profile, refresh Setup, select profile, test, save report. No visual rebuild and no proxy code change.
+
+---
+
+### IDEA-020 — Unified Progress Indicator + friendly step vocabulary (closes BUG-013 generically)
+| Field | Detail |
+|---|---|
+| **Component** | `genieChatVisual/src/progressVocab.ts` (NEW) · `progressIndicator.tsx` (NEW) · `visual.tsx` (Insights + Chat + Supervisor wiring) · `proxy/server.js` (NDJSON helper events + profile `displayName` + `dataDomain`) · `proxy/config.example.json` |
+| **Reported** | 2026-04-27 |
+| **Type** | ✨ UX redesign + ♿ Engagement + 🐛 BUG-013 generic fix |
+| **Status** | 🟦 Phase 1 + 2 in flight (Session 34) |
+
+**Why**
+The visual has four different loading vocabularies today (AI Insights stage cards, Chat single-space spinner, supervisor breadcrumb chips, confidence dot). They leak raw enum strings (`PENDING_WAREHOUSE`), internal profile keys (`sales`, `customer`), and the phrase "Genie space" — which is BUG-013. Long Genie runs (8–60 s for fusion) need engagement so users don't lose interest. One unified, playful, jargon-free progress widget solves all three.
+
+**Locked design**
+
+*Single reusable component `<ProgressIndicator>`*:
+- Animated SVG glyph (rotating magnifier · sparkle wand · pencil · cog · check) keyed off the step type. CSS `@keyframes`; `prefers-reduced-motion` opt-out.
+- Active step label + `Step N of M · 0:08` (timer beside text, no donut — timer already carries the "how long" signal).
+- Vertical step list — past steps collapse to ✓, future to ·, active is the marquee.
+- Thin sweep bar at the bottom for at-a-glance progress.
+- **Collapse-on-done** with `▸ View steps` toggle to re-expand history.
+
+*Step vocabulary in `progressVocab.ts` — single source of truth*:
+- Genie poll status mapping: `PENDING_WAREHOUSE → "Warming up the warehouse…"`, `ASKING_AI → "Working out the right query…"`, `EXECUTING_QUERY → "Pulling the data…"`, `COMPLETED → "Done"`, `FAILED → "That didn't work"`.
+- AI Insights: `HEADLINE → "Reading the headline numbers"`, `KPI SNAPSHOT → "Capturing the KPI snapshot"`, `TRENDS → "Spotting trends"`, `DRIVERS → "Finding what's driving the result"`, `RISKS → "Flagging risks"`, `ACTIONS → "Recommending next actions"`.
+- Supervisor: `FAN_OUT → "Calling on N helpers…"`, `HELPER_RUN → "{Helper} is checking {their data area}…"`, `SYNTHESIS → "Pulling everything together…"`.
+
+*Profile naming convention (closes BUG-013)*:
+- Add optional `displayName` and `dataDomain` to each profile in `proxy/config.json`. Surface through `GET /assistant/profiles`. Visual NEVER renders raw profile keys.
+- Default fallback: `displayName = title-cased profile key`, `dataDomain = description || "the data"`.
+- Supervisor synthesis prompt rewritten to use these labels so the model itself stops emitting "Genie space" wording.
+
+*Supervisor flow (Phase 5)*:
+- Horizontal row of helper chips at top of widget (one per helper, fills green on completion, amber-pulse during run, red on failure).
+- Step timeline below shows narrative.
+- Proxy emits NDJSON events: `{type: "helper.start", helper: "sales"}`, `{type: "helper.done", helper: "sales", elapsedMs: 4123}`, `{type: "synthesis.start"}`, `{type: "synthesis.done"}`. Visual renders progressively.
+
+**Phased plan (each phase ships independently with own tests)**
+
+| Phase | Scope |
+|---|---|
+| 1 | `progressVocab.ts` + `<ProgressIndicator>` + LESS + 25+ vitest cases. Pure primitives, no transport changes. |
+| 2 | Wire AI Insights — replace per-stage spinners with one unified widget at the top of the Insights view. Stage cards keep their narrative content. |
+| 3 | Wire Chat single-space — `waitForMessageWithProgress` already streams Genie status; map through vocab. |
+| 4 | Profile `displayName` + `dataDomain` in `proxy/config.json`. Surface via `/assistant/profiles`. Supervisor synthesis prompt rewritten. **Closes BUG-013 generically.** |
+| 5 | Supervisor NDJSON streaming + per-helper avatar chips on top of widget. Flagship engagement moment. |
+
+**Acceptance criteria**
+- One progress widget visible across Insights, Chat, and Supervisor.
+- No raw enum strings or profile keys ever shown to the user.
+- "Genie space" wording absent from the synthesis output (BUG-013).
+- Animations honour `prefers-reduced-motion`.
+- vitest covers vocab helpers + component state machine.
+
+**Out of scope (logged separately)**
+- Full character animation (robot/avatar) — IDEA-021 if requested.
+- Localisation — IDEA-009b.
+
+---
+
+### IDEA-018 — Per-mode demo pages in DwD_PBI_Demo (Databricks-first closeout)
+| Field | Detail |
+|---|---|
+| **Component** | `PBI/DwD_PBI_Demo.Report/` (PBIP report layout + visual instances) |
+| **Reported** | 2026-04-27 |
+| **Type** | 🧪 Demo / Validation harness |
+| **Status** | 🟦 Planned — sequenced, gated on live-test of IDEA-017 first |
+
+**Why**
+The demo PBIP today has three visual instances (`dwd_genie_single`, `dwd_genie_multi`, `dwd_supervisor`) that share a single page, which makes it hard to demonstrate the connection-mode landscape and impossible to pin down which transports are actually working end-to-end. Splitting into one page per connection type doubles as a self-documenting smoke harness for contributors and surfaces gaps (e.g. Gateway is half-wired today).
+
+**Sequenced plan (Databricks-first; finish Databricks, then add cloud-AI pages)**
+
+1. **Live-test the new Setup flow** in PBI Desktop using the existing single-space proxy page — confirm BUG-014 fix + IDEA-017 redesign before touching the PBIP layout. Do NOT proceed to step 2 if Step 4's Connectivity Check + Test Question fail.
+2. **Restructure into per-mode pages — Databricks-confirmed paths first**:
+   - Page · `Proxy · Single Space` — reuse `dwd_genie_single`, profile `sales`.
+   - Page · `Proxy · Multi-Space` — reuse `dwd_genie_multi`, primary `sales` + `customer`/`ops`/`hse`.
+   - Page · `Proxy · Supervisor` — reuse `dwd_supervisor`, profile `supervisor`.
+3. **Direct page** — new visual instance, mode `direct`, PAT/Space ID/Warehouse ID intentionally **blank** with a "Fill these in locally — never commit a token" callout above the visual. Direct mode is dev-only and shouldn't ship with creds in source.
+4. **Gateway page (experimental / WIP)** — new visual instance, mode `gateway`. Use this to drive the missing MCP-schema end-to-end. Today the URL builder + WebAccess allowlist exist; the request path needs reconciliation against the managed MCP `tools/call` schema. Page header should say "Experimental — see HANDOVER for current state."
+
+**Each page header gets a uniform note panel**:
+- Connection mode this page demos
+- What's required locally (proxy running? PAT? specific profile?)
+- Known issues / state markers (works / WIP / experimental)
+
+**Deferred to IDEA-019** (logged separately): Azure OpenAI page + AWS Bedrock page. Not in scope here — Databricks gets closed out completely first.
+
+**Acceptance criteria for IDEA-018**
+- 4 demo pages live in `DwD_PBI_Demo.Report` (Proxy Single, Proxy Multi, Supervisor, Direct, Gateway-WIP).
+- Each visual instance loads with the new Setup tab pre-configured (showSetupAccess = true) so a tester can open Setup and see exactly what's bound.
+- Direct page commits **no PAT** in `visual.json`.
+- Gateway page either works end-to-end or is documented as WIP with a tracker link.
+
+---
+
+### IDEA-019 — Azure OpenAI + AWS Bedrock demo pages (after Databricks closeout)
+| Field | Detail |
+|---|---|
+| **Component** | `PBI/DwD_PBI_Demo.Report/` + `proxy/config.json` (real endpoints) |
+| **Reported** | 2026-04-27 |
+| **Type** | 🧪 Demo / Cloud AI |
+| **Status** | 🟦 Backlog — gated on IDEA-018 close |
+
+**Why later, not now**
+The proxy already has Azure OpenAI and Bedrock route handlers (Sessions 5 / 5a). What's missing is real working creds against an actual endpoint, so we can drive each path end-to-end and prove the visual surfaces answers the same way as for Genie. Until then, the Setup form correctly disables `(Direct, Azure OpenAI)` / `(Direct, Bedrock)` / `(Gateway, *)` etc., and that matrix is locked by IDEA-017 tests.
+
+**When to pick this up**
+- All Databricks-side demo pages from IDEA-018 are green.
+- A test Azure OpenAI deployment is available (model + endpoint + key).
+- A test AWS Bedrock Knowledge Base ID + IAM creds available.
+
+**Plan sketch**
+1. Add `azure-openai` profile to `proxy/config.json` (gitignored — never commit). Smoke against the proxy's existing route handler.
+2. Add `bedrock` profile similarly.
+3. Add **Page · Azure OpenAI** to the demo PBIP, profile `azure-openai`, mode `azure-openai`. Surface model name + region in the Setup summary.
+4. Add **Page · AWS Bedrock** to the demo PBIP, profile `bedrock`, mode `bedrock`. Surface KB ID + region in the Setup summary.
+5. Document each in `docs/REPORT_AUTHOR_GUIDE.md` (cloud-AI section).
+6. Log any gaps (e.g. response shape differences, citation handling) as their own tracker items.
+
+**Out of scope**
+- Production hardening of cloud-AI (rate limits, IAM scoping, secret rotation) — separate hardening sprint per `roadmap_architecture.md`.
+
+---
+
+### IDEA-017 — Split Connection Mode into Transport + Backend (intuitive Setup form)
+| Field | Detail |
+|---|---|
+| **Component** | `genieChatVisual/src/connectionMatrix.ts` (NEW) · `genieChatVisual/src/visual.tsx` (SetupEditFlow) · `genieChatVisual/style/visual.less` |
+| **Reported** | 2026-04-27 (live PBI test of UniBridge Setup) |
+| **Type** | ✨ UX redesign |
+| **Status** | ✅ Code shipped 2026-04-27 (Session 33) — pending live-test in PBI Desktop |
+
+**Resolution (2026-04-27, Session 33)**
+- New `connectionMatrix.ts` module: `Transport` / `Backend` types, `decode` / `encode` helpers, `isSupported` validity matrix, `requiredFields` form driver. Persistence still rides on the existing `connectionMode` enum — no .pbix migration.
+- `SetupEditFlow` component replaces the flat edit form with a 4-step parent → child flow: **Step 1 Transport** → **Step 2 Backend (gated by Transport)** → **Step 3 Connection details (gated by both)** → **Step 4 Validate**. Disabled Backend cards show the matrix reason inline; Apply Changes is disabled when the chosen pair is unsupported.
+- New `connectionMatrix.test.ts` — 37 vitest cases covering encode/decode round-trip, validity matrix exhaustiveness, and required-field shape per pair. Total visual vitest **403/403**.
+- Visual deployed to `PBI/DwD_PBI_Demo.Report/CustomVisuals/...` at 204.9 KB.
+
+**Live-test pending** (next step before IDEA-018 demo restructure): open the PBIP in PBI Desktop, confirm Transport + Backend selection, field reveal, profile dropdown, Connectivity Check, Test Question, persistence across Dev-Tools tab switches, and persistence across save+reopen.
+
+---
+
+### IDEA-017 (original design + plan, kept for context)
+| Field | Detail |
+|---|---|
+| **Component** | `genieChatVisual/src/settings.ts` · `capabilities.json` · `genieChatVisual/src/visual.tsx` (SetupPanel) |
+| **Reported** | 2026-04-27 (live PBI test of UniBridge Setup) |
+| **Type** | ✨ UX redesign |
+| **Status** | (above)  |
+
+**Symptom / Trigger**
+The Connection Mode dropdown today crams two orthogonal concerns into one enum: *how* the visual reaches the backend (transport) and *what kind of backend* sits on the other end. The labels became compound sentences such as "Genie Supervisor Agent (multi-space) via UniBridge AI Proxy" and "Azure OpenAI via UniBridge AI Proxy". Authors asked whether multi-space requires the proxy because the relationship was implicit. A second user question — "should we introduce a separate section called Mode of Connection ... and Type" — confirmed the labels are doing too much.
+
+**Two dimensions, currently squished into one dropdown**
+
+| Dimension | Values |
+|---|---|
+| **Transport** (how the visual reaches the backend) | `Direct` (browser → Databricks) · `Proxy` (UniBridge AI Proxy) · `Gateway` (Databricks AI Gateway / MCP) |
+| **Backend** (what answers the question) | `Databricks Genie — single space` · `Genie Supervisor — multi-space fusion` · `Azure OpenAI` · `AWS Bedrock Knowledge Base` |
+
+The current 7 enum values are really pre-validated pairs of (Transport, Backend). Splitting them surfaces the relationship and lets the form react cleanly: if the user picks `Bedrock` they instantly see they cannot use `Direct` transport.
+
+**Proposed Setup Step 1 — Connection (two stacked controls)**
+
+```
+┌─ Step 1 · Connection ─────────────────────────────────────────────────┐
+│                                                                       │
+│  Transport   [ Proxy (UniBridge AI Proxy)               ▼ ]           │
+│  Backend     [ Databricks Genie — single space          ▼ ]           │
+│                                                                       │
+│  ┌── Required for this combination ──────────────────────────────┐    │
+│  │  Proxy URL          [ http://127.0.0.1:8787              ]    │    │
+│  │  Assistant Profile  [ hse                                ▼ ]  │    │
+│  └───────────────────────────────────────────────────────────────┘    │
+└───────────────────────────────────────────────────────────────────────┘
+```
+
+Field reveal logic uses a small validity matrix (✓ = supported, ✗ = disabled with one-line reason):
+
+| Backend ↓ / Transport → | Direct | Proxy | Gateway |
+|---|---|---|---|
+| Genie — single space | ✓ | ✓ | ✓ |
+| Genie Supervisor — multi-space | ✗ "Supervisor needs the proxy to fan out / fuse" | ✓ | ✗ |
+| Azure OpenAI | ✗ "Direct CORS not allowed from browser" | ✓ | ✗ |
+| AWS Bedrock | ✗ "Direct AWS calls require SigV4" | ✓ | ✗ |
+
+Auto stays as a special transport: "Auto — Proxy if configured, otherwise Direct" (Backend defaults to Genie single-space, the only combination that makes sense for Direct fallback).
+
+**Persistence strategy — no .pbix migration needed**
+
+Keep the single `connectionMode` enum on disk. Two-way mapping is local to the SetupPanel:
+
+```ts
+// On read (display): connectionMode → { transport, backend }
+const decode = (m: ConnectionMode) => ({
+  auto:         { transport: "auto",   backend: "genie-single" },
+  proxy:        { transport: "proxy",  backend: "genie-single" },
+  direct:       { transport: "direct", backend: "genie-single" },
+  supervisor:   { transport: "proxy",  backend: "genie-supervisor" },
+  gateway:      { transport: "gateway", backend: "genie-single" },
+  "azure-openai": { transport: "proxy", backend: "azure-openai" },
+  bedrock:      { transport: "proxy",  backend: "bedrock" }
+}[m]);
+
+// On write (Apply): { transport, backend } → connectionMode
+const encode = (t: Transport, b: Backend): ConnectionMode => {
+  if (b === "azure-openai") return "azure-openai";
+  if (b === "bedrock")      return "bedrock";
+  if (b === "genie-supervisor") return "supervisor";
+  if (t === "direct")  return "direct";
+  if (t === "gateway") return "gateway";
+  if (t === "auto")    return "auto";
+  return "proxy";
+};
+```
+
+Existing `connectionMode = "supervisor" | "azure-openai" | ...` PBIP files keep working unchanged. The visual still branches on `connectionMode` everywhere downstream (`genie.ts`, status pill, server routing). Only the SetupPanel UI sees the split.
+
+**Implementation plan (single session, no migration)**
+
+1. **Type additions in `settings.ts`** — `Transport = "auto" | "direct" | "proxy" | "gateway"` and `Backend = "genie-single" | "genie-supervisor" | "azure-openai" | "bedrock"`. Pure types; no settings field yet.
+2. **Pure helpers in a new `connectionMatrix.ts`** — `decode(connectionMode)`, `encode(transport, backend)`, `isSupported(transport, backend) => { ok, reason? }`. Unit-test the matrix exhaustively (28 cells × encode/decode round-trip).
+3. **SetupPanel UI swap** — replace the single Connection Mode dropdown with two: Transport and Backend. Field reveal driven by `decode(draft.connectionMode)` for initial state and `encode(...)` on every change before writing back to `draft.connectionMode`. Disabled options carry the matrix reason as a `<span class="gn-setup-field-hint">`.
+4. **Required-fields panel** — derive a list `requiredFields(transport, backend)` so the form shows only what matters: e.g. `(proxy, genie-supervisor)` reveals Proxy URL + Synthesis Profile; `(direct, genie-single)` reveals Workspace URL + Token + Space ID + Warehouse ID.
+5. **Capabilities + format pane** — no changes. The `connectionMode` enum on `objects.genieSettings` stays as today (Connection group is `visible: false` already), so format-pane compatibility is preserved.
+6. **Tests** — new vitest suite for `connectionMatrix` (encode/decode round-trip + unsupported-pair matrix). Update `tests/settings.test.ts` only if any default value moves.
+7. **Docs** — REPORT_AUTHOR_GUIDE: replace the "Connection Mode" section with "Transport + Backend" and the validity matrix. AGENDA: move IDEA-017 from Backlog to Recently Shipped on close.
+
+**Out of scope for this idea (separate tickets)**
+- IDEA-015 Guided Proxy Setup (proxy-side health/profile flow).
+- IDEA-016 Dynamic Profile Registry (proxy can publish profiles + metadata).
+- IDEA-011 Multi-space count picker (only relevant once Backend=Genie Supervisor is selected).
+
+**Tradeoffs flagged before coding**
+- **More clicks for first-time setup.** Two dropdowns instead of one. Mitigation: defaults `(transport=auto, backend=genie-single)` produce the same starting point as today.
+- **Auto is awkward in a 2-field model.** It belongs to Transport but only really makes sense for `genie-single`. We surface it but disable Backend rows that don't pair with Auto, with the matrix reason inline.
+- **Encode/decode is implicit state.** If a future PR introduces a new `connectionMode` value (e.g. `mcp-managed`), the matrix must be updated atomically. Add a TS exhaustiveness check (`never`-fallback in `decode`) so missing entries fail compilation.
+
+**Acceptance criteria**
+- SetupPanel shows two dropdowns; selecting `Bedrock` auto-disables Direct and Gateway transports with inline reason.
+- Re-opening Setup after Apply shows the round-tripped values from the existing `connectionMode` enum.
+- Existing PBIP files in `PBI/` continue to load with no manual edits.
+- vitest matrix suite covers all 28 (transport, backend) cells.
 
 ---
 
@@ -717,4 +1186,9 @@ The AI Insights cache currently uses a hardcoded 30-min TTL. Some tenants will w
 - Sharpened CLAUDE.md tripwire (Node 18–22 supported; Node 24+ crashes; Node 22 NOT broken).
 - Validation: vitest 354/354 · proxy jest 62/62 · tsc + lint clean · `.\build.ps1` PASS · `.pbiviz` 196.6 KB.
 
-
+### Session 2026-04-26 (Session 27 planning)
+- Added IDEA-012 — move operational Genie configuration into an in-visual Setup tab.
+- Product direction: Power BI format pane keeps Appearance + Header & Layout; Setup access is toggled from the format pane and opened from the Connected/status capsule.
+- Credential decision: PAT/shared-secret fields stay available to report authors/developers, masked by default with reveal toggles.
+- Proxy direction: add safe profile discovery so authors can select configured proxy profiles instead of typing blind keys.
+- First implementation slice: `showSetupAccess` setting added, gated read-only Setup tab shell added to Developer Tools, visual tests 362/362, `.\build.ps1` PASS.

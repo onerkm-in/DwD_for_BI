@@ -12,6 +12,7 @@ import {
     AssistantAction,
     AssistantHomePayload,
     AssistantIntent,
+    AssistantProfileMetadata,
     ConfidenceLevel,
     ConfidenceResult,
     GenieClient,
@@ -28,6 +29,20 @@ import {
 } from "./settings";
 import { getKBSystemPrompt, getKBChatHint, parseOrgRules, getSupervisorSystemPrompt } from "./knowledgeBase";
 import { buildInsightsCacheKey, readInsightsCache, writeInsightsCache, clearInsightsCache } from "./insightsCache";
+import {
+    Backend,
+    BACKEND_LABELS,
+    BACKENDS,
+    decode as decodeConnection,
+    encode as encodeConnection,
+    isSupported as isConnectionPairSupported,
+    requiredFields as requiredConnectionFields,
+    Transport,
+    TRANSPORT_LABELS,
+    TRANSPORTS
+} from "./connectionMatrix";
+import { ProgressIndicator } from "./progressIndicator";
+import { describeGenieStatus, describeInsightsStage, ProgressStep, StepState } from "./progressVocab";
 import {
     ALL_FILTER_VALUE,
     AREA_PROMPTS,
@@ -338,7 +353,7 @@ function App(props: AppProps) {
     const [home, setHome] = useState<AssistantHomePayload>(() => buildLocalHomeModel(props.context, roleMode));
     const [question, setQuestion] = useState("");
     const [busy, setBusy] = useState(false);
-    const [devPanel, setDevPanel] = useState<"" | "diagnostics" | "session">("");
+    const [devPanel, setDevPanel] = useState<"" | "diagnostics" | "session" | "setup">("");
     const [showDevModal, setShowDevModal] = useState(false);
     const [activeTab, setActiveTab] = useState<"insights" | "chat">("insights");
     const [insightsCustomPrompt, setInsightsCustomPrompt] = useState("");
@@ -348,6 +363,49 @@ function App(props: AppProps) {
     const [historyBusy, setHistoryBusy] = useState(false);
     const [historyError, setHistoryError] = useState("");
     const [historyIncludeAll, setHistoryIncludeAll] = useState(false);
+    const setupPanelVisible = props.settings.showSetupAccess && devPanel === "setup";
+
+    // Setup panel state lifted to App so it survives tab switches inside the
+    // Developer Tools modal (Diagnostics ↔ Session Log ↔ Setup). Otherwise the
+    // SetupPanel would unmount on every tab change and lose any in-progress
+    // edits the user hadn't yet applied.
+    const [setupIsEditing, setSetupIsEditing] = useState(false);
+    const [setupDraft, setSetupDraft] = useState(() => ({
+        connectionMode: props.settings.connectionMode,
+        apiBaseUrl: props.settings.apiBaseUrl,
+        assistantProfile: props.settings.assistantProfile,
+        host: props.settings.host,
+        spaceId: props.settings.spaceId,
+        warehouseId: props.settings.warehouseId,
+        token: props.settings.token,
+        proxyKey: props.settings.proxyKey
+    }));
+    // When NOT editing, keep draft in sync with the persisted settings so the
+    // summary view always shows the latest applied values after PBI's
+    // persistProperties round-trip propagates back through props.
+    useEffect(() => {
+        if (setupIsEditing) return;
+        setSetupDraft({
+            connectionMode: props.settings.connectionMode,
+            apiBaseUrl: props.settings.apiBaseUrl,
+            assistantProfile: props.settings.assistantProfile,
+            host: props.settings.host,
+            spaceId: props.settings.spaceId,
+            warehouseId: props.settings.warehouseId,
+            token: props.settings.token,
+            proxyKey: props.settings.proxyKey
+        });
+    }, [
+        setupIsEditing,
+        props.settings.connectionMode,
+        props.settings.apiBaseUrl,
+        props.settings.assistantProfile,
+        props.settings.host,
+        props.settings.spaceId,
+        props.settings.warehouseId,
+        props.settings.token,
+        props.settings.proxyKey
+    ]);
 
     // Confidence scoring — async, fires after answer renders
     const [confidenceLog, setConfidenceLog] = useState<ConfidenceResult[]>([]);
@@ -403,6 +461,25 @@ function App(props: AppProps) {
         }, 1000);
         return () => window.clearInterval(id);
     }, [insightsBusy, activeSpaceKey]);
+
+    // Drive the unified <ProgressIndicator> from the existing per-stage
+    // status array. State machine: idle/pending → "pending", running →
+    // "active", done → "done", error → "failed". Friendly text comes from
+    // describeInsightsStage so we never show raw HEADLINE/KPI strings.
+    const insightsProgressSteps = useMemo<ProgressStep[]>(() => {
+        return stageStatuses.map((status, i) => {
+            const title = pendingStageTitles[i] ?? `Stage ${i + 1}`;
+            const friendly = describeInsightsStage(title);
+            const state: StepState =
+                status === "running" ? "active" :
+                status === "done"    ? "done"   :
+                status === "error"   ? "failed" : "pending";
+            return { id: `insights-${i}`, label: friendly.label, icon: friendly.icon, state };
+        });
+    }, [stageStatuses, pendingStageTitles]);
+    const insightsAllDone = stageStatuses.length > 0 && stageStatuses.every(s => s === "done" || s === "error");
+    const insightsAnyError = stageStatuses.some(s => s === "error");
+
     const insightsFiredRef = useRef<Record<string, boolean>>({});
     const computeInsightsCacheKey = useCallback((spaceKey: SpaceKey): string => {
         const space = activeSpaces.find(s => s.key === spaceKey);
@@ -701,7 +778,7 @@ function App(props: AppProps) {
                     routeLabel: response.route?.routeLabel
                 }).then(() => {
                     if (showHistory) void loadHistory();
-                }).catch(() => logSession("WARN", "Chat history could not be saved."));
+                }).catch(() => logSession("WARN", "Chat history could not be saved. This usually means the 'dwd_ai_chat_history' table is missing or unreachable in your Databricks SQL workspace."));
             }
 
             // Fire confidence evaluation async — answer already rendered, this never blocks
@@ -1047,7 +1124,7 @@ function App(props: AppProps) {
     //
     // `overridePrompt` (chip or custom prompt) collapses to a single Stage 1
     // call — the chips don't follow the fixed section structure.
-    const runInsights = useCallback((overridePrompt?: string) => {
+    const runInsights = useCallback((overridePrompt?: string, overrideTitle?: string) => {
         const client = activeClient;
         const spaceKey = activeSpaceKey;
         if (!client || !isConfigured) return;
@@ -1068,7 +1145,13 @@ function App(props: AppProps) {
         const prompts: string[] = hasOverride
             ? [buildInsightsPrompt(props.context, overridePrompt, roleMode)]
             : stagePrompts.stages;
-        const titles: string[] = hasOverride ? ["RESPONSE"] : stagePrompts.titles;
+        // For chip / custom-prompt overrides, use the chip's friendly label as
+        // the stage title so the unified ProgressIndicator can show
+        // "Comparing periods…" instead of a generic "Response". progressVocab
+        // maps common chip phrases to friendly icon + verb forms.
+        const titles: string[] = hasOverride
+            ? [overrideTitle?.trim() || "Custom request"]
+            : stagePrompts.titles;
 
         // Initialise per-stage status. Stage 0 starts "running", the rest
         // "pending" so skeleton cards render immediately.
@@ -1306,8 +1389,9 @@ function App(props: AppProps) {
                         // title duplicates that host title. Default to no internal title so
                         // the host title stands alone; settings.headerTitle/Subtitle remain
                         // as optional overrides for reports that hide the host title.
-                        const title = (props.settings.headerTitle || "").trim();
-                        const subtitle = (props.settings.headerSubtitle || "").trim();
+                        const title = (props.settings.headerTitle || "").trim() || "UniBridge AI";
+                        const subtitle = (props.settings.headerSubtitle || "").trim() || (activeSpace?.label === "Primary" ? "" : activeSpace?.label);
+
                         if (!title && !subtitle) return null;
                         return (
                             <div className="gn-header-titles">
@@ -1486,7 +1570,7 @@ function App(props: AppProps) {
                                         onClick={() => {
                                             setInsightsActivePromptId(sug.id);
                                             setInsightsCustomPrompt("");
-                                            runInsights(sug.prompt);
+                                            runInsights(sug.prompt, sug.label);
                                         }}
                                     >
                                         {sug.label}
@@ -1533,29 +1617,35 @@ function App(props: AppProps) {
                             </div>
                         </div>
                     )}
-                    {!insightsResult ? (
+                    {!insightsResult && !insightsBusy ? (
                         <div className="gn-insights-placeholder">
                             <span className="gn-insights-icon">✨</span>
                             <h3>AI Insights</h3>
-                            <p>{isConfigured ? "Generating insights..." : "Connect to Databricks to generate AI Insights."}</p>
+                            <p>{isConfigured ? "Generating insights…" : "Connect to Databricks to generate AI Insights."}</p>
                         </div>
-                    ) : insightsResult.status === "RUNNING" && !(insightsResult.content || "").trim() ? (
-                        // Full-screen loader ONLY when we have zero content yet
-                        // (i.e. stage 1 hasn't returned). Once stage 1 content
-                        // arrives we fall through to the completed branch which
-                        // renders real sections + skeleton cards for pending
-                        // later stages.
+                    ) : (!insightsResult || (insightsResult.status === "RUNNING" && !(insightsResult.content || "").trim())) ? (
+                        // No content yet — show the unified progress widget on
+                        // its own (IDEA-020 Phase 2). Once stage 1 content
+                        // arrives, the same widget continues to render at the
+                        // top of the content branch below, just above the
+                        // narrative cards.
                         <div className="gn-insights-loading">
-                            <span className="gn-insights-icon">✨</span>
-                            <h3>Generating AI Insights{insightsElapsed > 0 ? ` — ${insightsElapsed}s` : ""}</h3>
-                            <div className="gn-msg-body gn-msg-loading">
-                                <div className="gn-loading-header">
-                                    <span className="gn-spinner" />
-                                    <span className="gn-loading-status">
-                                        {insightsResult?.currentStatus || "Connecting to Genie…"}
-                                    </span>
-                                </div>
-                            </div>
+                            {stageStatuses.length > 0 ? (
+                                <ProgressIndicator
+                                    className="gn-insights-progress"
+                                    steps={insightsProgressSteps}
+                                    elapsedMs={insightsElapsed * 1000}
+                                    isComplete={false}
+                                    activeOverride={insightsResult?.currentStatus ? describeGenieStatus(insightsResult.currentStatus).label : undefined}
+                                />
+                            ) : (
+                                <ProgressIndicator
+                                    className="gn-insights-progress"
+                                    steps={[{ id: "warming", label: describeGenieStatus(insightsResult?.currentStatus || "PENDING").label, icon: describeGenieStatus(insightsResult?.currentStatus || "PENDING").icon, state: "active" }]}
+                                    elapsedMs={insightsElapsed * 1000}
+                                    isComplete={false}
+                                />
+                            )}
                         </div>
                     ) : insightsResult.status === "FAILED" ? (
                         <div className="gn-insights-placeholder">
@@ -1595,21 +1685,23 @@ function App(props: AppProps) {
                                         <pre className="gn-code" dangerouslySetInnerHTML={{ __html: highlightSql(insightsResult.sqlQuery) }} />
                                     ) : (
                                         <>
+                                            {/* Unified progress indicator (IDEA-020 Phase 2).
+                                                Replaces the old per-stage skeleton/error cards —
+                                                a single playful widget at the top tells the user
+                                                exactly what step is running and how long it's
+                                                been going. Collapses on completion with a
+                                                "View steps" toggle so the timeline can be
+                                                re-expanded for review. */}
+                                            {stageStatuses.length > 0 && (
+                                                <ProgressIndicator
+                                                    className="gn-insights-progress"
+                                                    steps={insightsProgressSteps}
+                                                    elapsedMs={insightsElapsed * 1000}
+                                                    isComplete={!insightsBusy && insightsAllDone}
+                                                    isFailed={insightsAnyError && !insightsBusy && insightsAllDone}
+                                                />
+                                            )}
                                             {renderInsightsSections(insightsResult.content || "")}
-                                            {/* Progressive skeleton / error cards for stages that
-                                                haven't completed yet. One card per pending/running/
-                                                error stage, titled from pendingStageTitles so the
-                                                skeleton matches the prompt structure. */}
-                                            {stageStatuses.map((status, i) => {
-                                                const title = pendingStageTitles[i] ?? `STAGE ${i + 1}`;
-                                                if (status === "running" || status === "pending") {
-                                                    return <React.Fragment key={`sk-${i}`}>{renderStageSkeleton(title)}</React.Fragment>;
-                                                }
-                                                if (status === "error") {
-                                                    return <React.Fragment key={`se-${i}`}>{renderStageError(title)}</React.Fragment>;
-                                                }
-                                                return null;
-                                            })}
                                         </>
                                     )}
                                 </div>
@@ -1630,7 +1722,7 @@ function App(props: AppProps) {
                                         const trimmed = insightsCustomPrompt.trim();
                                         if (!trimmed || insightsBusy) return;
                                         setInsightsActivePromptId(null);
-                                        runInsights(trimmed);
+                                        runInsights(trimmed, "Custom request");
                                     }}
                                 >
                                     <input
@@ -1984,7 +2076,7 @@ function App(props: AppProps) {
 
             {showDevModal && (
                 <div className="gn-modal-overlay" onClick={() => setShowDevModal(false)}>
-                    <div className="gn-modal" onClick={e => e.stopPropagation()}>
+                    <div className={`gn-modal${setupPanelVisible ? " gn-modal--setup" : ""}`} onClick={e => e.stopPropagation()}>
                         <div className="gn-modal-header">
                             <span className="gn-modal-title">Developer Tools</span>
                             <button className="gn-modal-close" onClick={() => setShowDevModal(false)}>✕</button>
@@ -2004,6 +2096,15 @@ function App(props: AppProps) {
                                 <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M2 2h12v1H2V2zm0 3h12v1H2V5zm0 3h9v1H2V8zm0 3h10v1H2v-1z"/></svg>
                                 Session Log ({sessionLogRef.current.length})
                             </button>
+                            {props.settings.showSetupAccess && (
+                                <button
+                                    className={`gn-dev-btn${devPanel === "setup" ? " gn-dev-btn--active" : ""}`}
+                                    onClick={() => setDevPanel(prev => prev === "setup" ? "" : "setup")}
+                                >
+                                    <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M7 1h2l.35 1.65c.36.12.7.26 1.02.43l1.42-.91 1.42 1.42-.91 1.42c.17.32.31.66.43 1.02L14.38 6v2l-1.65.35c-.12.36-.26.7-.43 1.02l.91 1.42-1.42 1.42-1.42-.91c-.32.17-.66.31-1.02.43L9 13.38H7l-.35-1.65a5.5 5.5 0 0 1-1.02-.43l-1.42.91-1.42-1.42.91-1.42a5.5 5.5 0 0 1-.43-1.02L1.62 8V6l1.65-.35c.12-.36.26-.7.43-1.02l-.91-1.42 1.42-1.42 1.42.91c.32-.17.66-.31 1.02-.43L7 1zm1 4a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></svg>
+                                    Setup
+                                </button>
+                            )}
                         </div>
                         <div className="gn-modal-body">
                             {devPanel === "diagnostics" && (
@@ -2022,11 +2123,503 @@ function App(props: AppProps) {
                                     <pre className="gn-dev-pre">{sessionLogRef.current.join("\n") || "No entries yet."}</pre>
                                 </>
                             )}
-                            {!devPanel && <p className="gn-modal-hint">Select Diagnostics or Session Log above.</p>}
+                            {setupPanelVisible && (
+                                <SetupPanel
+                                    settings={props.settings}
+                                    status={computeConnectionStatus(props.settings, props.configIssues, props.configWarnings)}
+                                    host={props.host}
+                                    isEditing={setupIsEditing}
+                                    setIsEditing={setSetupIsEditing}
+                                    draft={setupDraft}
+                                    setDraft={setSetupDraft}
+                                />
+                            )}
+                            {(!devPanel || (devPanel === "setup" && !props.settings.showSetupAccess)) && (
+                                <p className="gn-modal-hint">
+                                    Select Diagnostics, Session Log{props.settings.showSetupAccess ? ", or Setup" : ""} above.
+                                </p>
+                            )}
                         </div>
                     </div>
                 </div>
             )}
+        </div>
+    );
+}
+
+type SetupDraft = {
+    connectionMode: GenieVisualSettings["connectionMode"];
+    apiBaseUrl: string;
+    assistantProfile: string;
+    host: string;
+    spaceId: string;
+    warehouseId: string;
+    token: string;
+    proxyKey: string;
+};
+
+function SetupPanel(props: {
+    settings: GenieVisualSettings;
+    status: ReturnType<typeof computeConnectionStatus>;
+    host: IVisualHost;
+    isEditing: boolean;
+    setIsEditing: (v: boolean) => void;
+    draft: SetupDraft;
+    setDraft: React.Dispatch<React.SetStateAction<SetupDraft>>;
+}) {
+    const { isEditing, setIsEditing, draft, setDraft } = props;
+
+    const [profiles, setProfiles] = useState<AssistantProfileMetadata[]>([]);
+    const [isFetchingProfiles, setIsFetchingProfiles] = useState(false);
+    const [fetchError, setFetchError] = useState<string | null>(null);
+    const [healthCheck, setHealthCheck] = useState<{ kind: "idle" | "running" | "ok" | "error"; label: string }>({ kind: "idle", label: "" });
+    const [testQuestion, setTestQuestion] = useState<{ kind: "idle" | "running" | "ok" | "error"; label: string }>({ kind: "idle", label: "" });
+
+    const [revealToken, setRevealToken] = useState(false);
+
+    useEffect(() => {
+        if (!isEditing || draft.connectionMode === "direct" || draft.connectionMode === "supervisor") {
+            setProfiles([]);
+            return;
+        }
+
+        const fetchProfiles = async () => {
+            setIsFetchingProfiles(true);
+            setFetchError(null);
+            try {
+                const client = new GenieClient({
+                    connectionMode: draft.connectionMode,
+                    apiBaseUrl: draft.apiBaseUrl,
+                    host: draft.host,
+                    token: draft.token,
+                    proxyKey: draft.proxyKey
+                });
+                const list = await client.getProfiles();
+                setProfiles(list);
+            } catch (err: any) {
+                console.error("Failed to fetch profiles", err);
+                setFetchError(err?.message || "Connection failed");
+            } finally {
+                setIsFetchingProfiles(false);
+            }
+        };
+
+        const timer = setTimeout(fetchProfiles, 800); // debounce
+        return () => clearTimeout(timer);
+    }, [isEditing, draft.connectionMode, draft.apiBaseUrl, draft.proxyKey, draft.host, draft.token]);
+
+    const masked = (value: string, visibleStart = 4, visibleEnd = 4) => {
+        const trimmed = (value || "").trim();
+        if (!trimmed) return "Not set";
+        if (trimmed.length <= visibleStart + visibleEnd) return "Set";
+        return `${trimmed.slice(0, visibleStart)}...${trimmed.slice(-visibleEnd)}`;
+    };
+
+    const handleApply = () => {
+        props.host.persistProperties({
+            merge: [{
+                objectName: "genieSettings",
+                selector: null,
+                properties: draft
+            }]
+        });
+        setIsEditing(false);
+    };
+
+    const runConnectivityCheck = async () => {
+        setHealthCheck({ kind: "running", label: "Checking connection..." });
+        const client = new GenieClient(props.settings);
+        const res = await client.testConnection();
+        setHealthCheck({ kind: res.ok ? "ok" : "error", label: res.detail });
+    };
+
+    const runTestQuestion = async () => {
+        setTestQuestion({ kind: "running", label: "Running a lightweight validation question..." });
+        const client = new GenieClient(props.settings);
+        const res = await client.testQuestion();
+        setTestQuestion({ kind: res.ok ? "ok" : "error", label: res.detail });
+    };
+
+    if (isEditing) {
+        return (
+            <SetupEditFlow
+                draft={draft}
+                setDraft={setDraft}
+                profiles={profiles}
+                isFetchingProfiles={isFetchingProfiles}
+                fetchError={fetchError}
+                revealToken={revealToken}
+                setRevealToken={setRevealToken}
+                onCancel={() => setIsEditing(false)}
+                onApply={handleApply}
+                runConnectivityCheck={runConnectivityCheck}
+                runTestQuestion={runTestQuestion}
+                healthCheck={healthCheck}
+                testQuestion={testQuestion}
+            />
+        );
+    }
+
+    return (
+        <div className="gn-setup-panel">
+            <div className="gn-setup-hero">
+                <div>
+                    <span className="gn-setup-kicker">Author setup</span>
+                    <h3>Connection Summary</h3>
+                    <p>Operational Genie settings have moved from the Power BI format pane into this setup flow. Click Edit to update the connection configuration.</p>
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "8px" }}>
+                    <span className={`gn-setup-status gn-setup-status--${props.status.level}`}>{props.status.label}</span>
+                    <button className="gn-btn gn-btn--outline" onClick={() => setIsEditing(true)}>Edit Configuration</button>
+                </div>
+            </div>
+
+            <div className="gn-setup-summary" aria-label="Current setup summary">
+                <div><span>Mode</span><strong>{props.status.modeLabel}</strong></div>
+                <div><span>Proxy URL</span><strong>{props.settings.apiBaseUrl || "Not set"}</strong></div>
+                <div><span>Profile</span><strong>{props.settings.assistantProfile || "default"}</strong></div>
+                <div><span>Workspace</span><strong>{masked(props.settings.host, 12, 10)}</strong></div>
+                <div><span>Space ID</span><strong>{masked(props.settings.spaceId, 6, 6)}</strong></div>
+                <div><span>Warehouse</span><strong>{masked(props.settings.warehouseId, 5, 5)}</strong></div>
+            </div>
+
+            <div className="gn-setup-note">
+                <strong>Connection Health</strong><br/>
+                <div className="gn-setup-check-actions">
+                    <button
+                        className="gn-btn gn-btn--compact"
+                        disabled={healthCheck.kind === "running"}
+                        onClick={runConnectivityCheck}
+                    >
+                        {healthCheck.kind === "running" ? "Checking..." : "Run Connectivity Check"}
+                    </button>
+                    <button
+                        className="gn-btn gn-btn--compact gn-btn--primary"
+                        disabled={testQuestion.kind === "running"}
+                        onClick={runTestQuestion}
+                    >
+                        {testQuestion.kind === "running" ? "Testing..." : "Test Question"}
+                    </button>
+                </div>
+                {healthCheck.kind !== "idle" && (
+                    <div className={`gn-setup-check-result gn-setup-check-result--${healthCheck.kind}`}>
+                        <strong>Connectivity:</strong> {healthCheck.label}
+                    </div>
+                )}
+                {testQuestion.kind !== "idle" && (
+                    <div className={`gn-setup-check-result gn-setup-check-result--${testQuestion.kind}`}>
+                        <strong>Test question:</strong> {testQuestion.label}
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// SetupEditFlow — process-driven 4-step Setup edit form.
+//
+//   Step 1 · Transport   (parent)        — How does this visual reach the backend?
+//   Step 2 · Backend     (child of 1)    — What sits on the other end?
+//   Step 3 · Details     (child of 1+2)  — Only fields the chosen pair needs
+//   Step 4 · Validate    (terminal)      — Connectivity check + Test question
+//
+// The on-disk shape is still `connectionMode` (a single enum). Encode/decode
+// in connectionMatrix.ts maps between (transport, backend) and the enum so
+// existing PBIP files keep working unchanged. Apply Changes is gated on the
+// chosen pair being supported by the validity matrix.
+// ────────────────────────────────────────────────────────────────────────────
+
+type CheckResult = { kind: "idle" | "running" | "ok" | "error"; label: string };
+
+function SetupEditFlow(props: {
+    draft: SetupDraft;
+    setDraft: React.Dispatch<React.SetStateAction<SetupDraft>>;
+    profiles: AssistantProfileMetadata[];
+    isFetchingProfiles: boolean;
+    fetchError: string | null;
+    revealToken: boolean;
+    setRevealToken: (v: boolean) => void;
+    onCancel: () => void;
+    onApply: () => void;
+    runConnectivityCheck: () => void;
+    runTestQuestion: () => void;
+    healthCheck: CheckResult;
+    testQuestion: CheckResult;
+}) {
+    const { draft, setDraft, profiles, isFetchingProfiles, fetchError, revealToken, setRevealToken } = props;
+    const view = decodeConnection(draft.connectionMode);
+    const transport = view.transport;
+    const backend = view.backend;
+    const fields = requiredConnectionFields(transport, backend);
+    const pairSupport = isConnectionPairSupported(transport, backend);
+    const fieldByName = new Map(fields.map(f => [f.name, f]));
+
+    const updatePair = (next: { transport?: Transport; backend?: Backend }) => {
+        const t = next.transport ?? transport;
+        let b = next.backend ?? backend;
+        // If the user picked a Transport that doesn't support the current
+        // Backend, snap Backend back to "genie-single" — the only universally
+        // supported choice. Avoids leaving the form in an invalid state the
+        // user has to fix manually.
+        if (next.transport && !isConnectionPairSupported(t, b).ok) {
+            b = "genie-single";
+        }
+        setDraft(prev => ({ ...prev, connectionMode: encodeConnection(t, b) }));
+    };
+
+    const setField = (name: keyof SetupDraft, value: string) => {
+        setDraft(prev => ({ ...prev, [name]: value }));
+    };
+
+    return (
+        <div className="gn-setup-panel gn-setup-flow">
+            <div className="gn-setup-hero">
+                <div>
+                    <span className="gn-setup-kicker">Edit configuration</span>
+                    <h3>Configure connection — guided flow</h3>
+                    <p>Walk through each step below. The form reveals only the fields the chosen pair needs. Apply Changes writes to this visual instance — Save the report to persist for other viewers.</p>
+                </div>
+            </div>
+
+            {/* Step 1 — Transport */}
+            <section className="gn-setup-step">
+                <header className="gn-setup-step-header">
+                    <span className="gn-setup-step-number">1</span>
+                    <div>
+                        <h4>Transport</h4>
+                        <p>How does this visual reach the AI backend?</p>
+                    </div>
+                </header>
+                <div className="gn-setup-cards" role="radiogroup" aria-label="Transport">
+                    {TRANSPORTS.map(t => {
+                        const meta = TRANSPORT_LABELS[t];
+                        const selected = transport === t;
+                        return (
+                            <button
+                                key={t}
+                                type="button"
+                                role="radio"
+                                aria-checked={selected}
+                                className={`gn-setup-card${selected ? " gn-setup-card--selected" : ""}`}
+                                onClick={() => updatePair({ transport: t })}
+                            >
+                                <span className="gn-setup-card-title">{meta.label}{t === "proxy" && <span className="gn-setup-card-badge">Recommended</span>}</span>
+                                <span className="gn-setup-card-hint">{meta.hint}</span>
+                            </button>
+                        );
+                    })}
+                </div>
+            </section>
+
+            {/* Step 2 — Backend (child of Transport) */}
+            <section className="gn-setup-step">
+                <header className="gn-setup-step-header">
+                    <span className="gn-setup-step-number">2</span>
+                    <div>
+                        <h4>Backend</h4>
+                        <p>What sits on the other end of the chosen Transport?</p>
+                    </div>
+                </header>
+                <div className="gn-setup-cards" role="radiogroup" aria-label="Backend">
+                    {BACKENDS.map(b => {
+                        const meta = BACKEND_LABELS[b];
+                        const support = isConnectionPairSupported(transport, b);
+                        const selected = backend === b;
+                        return (
+                            <button
+                                key={b}
+                                type="button"
+                                role="radio"
+                                aria-checked={selected}
+                                disabled={!support.ok}
+                                className={`gn-setup-card${selected ? " gn-setup-card--selected" : ""}${!support.ok ? " gn-setup-card--disabled" : ""}`}
+                                onClick={() => support.ok && updatePair({ backend: b })}
+                                title={support.ok ? undefined : support.reason}
+                            >
+                                <span className="gn-setup-card-title">{meta.label}</span>
+                                <span className="gn-setup-card-hint">{support.ok ? meta.hint : support.reason}</span>
+                            </button>
+                        );
+                    })}
+                </div>
+            </section>
+
+            {/* Step 3 — Details (child of Transport + Backend) */}
+            <section className="gn-setup-step">
+                <header className="gn-setup-step-header">
+                    <span className="gn-setup-step-number">3</span>
+                    <div>
+                        <h4>Connection details</h4>
+                        <p>Fill in the fields the chosen pair needs. Required fields are marked with <span className="gn-setup-required">*</span>.</p>
+                    </div>
+                </header>
+                <div className="gn-setup-form">
+                    {fieldByName.has("apiBaseUrl") && (
+                        <div className="gn-setup-field">
+                            <label>Proxy URL{fieldByName.get("apiBaseUrl")!.required && <span className="gn-setup-required"> *</span>}</label>
+                            <input
+                                type="text"
+                                value={draft.apiBaseUrl}
+                                onChange={e => setField("apiBaseUrl", e.target.value)}
+                                placeholder={"http" + "://127.0.0.1:8787"}
+                            />
+                            <span className="gn-setup-field-hint">Where the UniBridge AI Proxy is listening. Local default is <code>127.0.0.1:8787</code>.</span>
+                        </div>
+                    )}
+
+                    {fieldByName.has("host") && (
+                        <div className="gn-setup-field">
+                            <label>Databricks Workspace URL{fieldByName.get("host")!.required && <span className="gn-setup-required"> *</span>}</label>
+                            <input
+                                type="text"
+                                value={draft.host}
+                                onChange={e => setField("host", e.target.value)}
+                                placeholder="https://adb-123.4.azuredatabricks.net"
+                            />
+                            <span className="gn-setup-field-hint">Full HTTPS URL of your Databricks workspace, no trailing slash.</span>
+                        </div>
+                    )}
+
+                    {fieldByName.has("assistantProfile") && (
+                        <div className="gn-setup-field">
+                            <label>Assistant Profile{fieldByName.get("assistantProfile")!.required && <span className="gn-setup-required"> *</span>}</label>
+                            {profiles.length > 0 ? (
+                                <select
+                                    value={draft.assistantProfile}
+                                    onChange={e => setField("assistantProfile", e.target.value)}
+                                >
+                                    <option value="">Select a profile…</option>
+                                    {profiles.map(p => (
+                                        <option key={p.name} value={p.name}>{p.name}{p.description ? ` (${p.description})` : ""}</option>
+                                    ))}
+                                </select>
+                            ) : (
+                                <input
+                                    type="text"
+                                    value={draft.assistantProfile}
+                                    onChange={e => setField("assistantProfile", e.target.value)}
+                                    placeholder="default"
+                                />
+                            )}
+                            {isFetchingProfiles && <span className="gn-setup-field-hint">Discovering profiles from the proxy…</span>}
+                            {fetchError && <span className="gn-setup-field-hint" style={{ color: "var(--gn-error)" }}>{fetchError}</span>}
+                            {!isFetchingProfiles && !fetchError && profiles.length === 0 && (
+                                <span className="gn-setup-field-hint">Profile name from the proxy's <code>config.json</code>.</span>
+                            )}
+                            {profiles.length > 0 && (
+                                <span className="gn-setup-field-hint">Found {profiles.length} profiles on the proxy.</span>
+                            )}
+                        </div>
+                    )}
+
+                    {fieldByName.has("spaceId") && (
+                        <div className="gn-setup-field">
+                            <label>Genie Space ID{fieldByName.get("spaceId")!.required && <span className="gn-setup-required"> *</span>}</label>
+                            <input
+                                type="text"
+                                value={draft.spaceId}
+                                onChange={e => setField("spaceId", e.target.value)}
+                                placeholder="01f1••••••••••••••••••••••••••••"
+                            />
+                        </div>
+                    )}
+
+                    {fieldByName.has("token") && (
+                        <div className="gn-setup-field">
+                            <label>Databricks Access Token (PAT){fieldByName.get("token")!.required && <span className="gn-setup-required"> *</span>}</label>
+                            <div style={{ display: "flex", gap: "8px" }}>
+                                <input
+                                    type={revealToken ? "text" : "password"}
+                                    value={draft.token}
+                                    onChange={e => setField("token", e.target.value)}
+                                    style={{ flex: 1 }}
+                                    placeholder="dapi••••••••••••••••••••••••••••"
+                                />
+                                <button type="button" className="gn-btn gn-btn--compact" onClick={() => setRevealToken(!revealToken)}>
+                                    {revealToken ? "Hide" : "Reveal"}
+                                </button>
+                            </div>
+                            <span className="gn-setup-field-hint">⚠ The PAT is stored in the .pbix file in this transport. Use Proxy for production.</span>
+                        </div>
+                    )}
+
+                    {fieldByName.has("warehouseId") && (
+                        <div className="gn-setup-field">
+                            <label>SQL Warehouse ID{fieldByName.get("warehouseId")!.required && <span className="gn-setup-required"> *</span>}</label>
+                            <input
+                                type="text"
+                                value={draft.warehouseId}
+                                onChange={e => setField("warehouseId", e.target.value)}
+                                placeholder="6510da50329f1e85"
+                            />
+                            <span className="gn-setup-field-hint">Optional. Pre-warms your SQL warehouse so first questions don't pay cold-start latency.</span>
+                        </div>
+                    )}
+
+                    {fieldByName.has("proxyKey") && (
+                        <div className="gn-setup-field">
+                            <label>Proxy Shared Secret{fieldByName.get("proxyKey")!.required && <span className="gn-setup-required"> *</span>}</label>
+                            <input
+                                type={revealToken ? "text" : "password"}
+                                value={draft.proxyKey}
+                                onChange={e => setField("proxyKey", e.target.value)}
+                                placeholder="(leave blank for local proxy)"
+                            />
+                            <span className="gn-setup-field-hint">Optional. Sent as <code>X-Genie-Key</code> when the proxy enforces an API key.</span>
+                        </div>
+                    )}
+                </div>
+            </section>
+
+            {/* Step 4 — Validate */}
+            <section className="gn-setup-step">
+                <header className="gn-setup-step-header">
+                    <span className="gn-setup-step-number">4</span>
+                    <div>
+                        <h4>Validate</h4>
+                        <p>Run a quick check before saving. Apply Changes first to validate the new values.</p>
+                    </div>
+                </header>
+                <div className="gn-setup-check-actions">
+                    <button
+                        className="gn-btn gn-btn--compact"
+                        disabled={props.healthCheck.kind === "running"}
+                        onClick={props.runConnectivityCheck}
+                    >
+                        {props.healthCheck.kind === "running" ? "Checking…" : "Run Connectivity Check"}
+                    </button>
+                    <button
+                        className="gn-btn gn-btn--compact gn-btn--primary"
+                        disabled={props.testQuestion.kind === "running"}
+                        onClick={props.runTestQuestion}
+                    >
+                        {props.testQuestion.kind === "running" ? "Testing…" : "Test Question"}
+                    </button>
+                </div>
+                {props.healthCheck.kind !== "idle" && (
+                    <div className={`gn-setup-check-result gn-setup-check-result--${props.healthCheck.kind}`}>
+                        <strong>Connectivity:</strong> {props.healthCheck.label}
+                    </div>
+                )}
+                {props.testQuestion.kind !== "idle" && (
+                    <div className={`gn-setup-check-result gn-setup-check-result--${props.testQuestion.kind}`}>
+                        <strong>Test question:</strong> {props.testQuestion.label}
+                    </div>
+                )}
+            </section>
+
+            <div className="gn-setup-actions">
+                <button className="gn-btn" onClick={props.onCancel}>Cancel</button>
+                <button
+                    className="gn-btn gn-btn--primary"
+                    onClick={props.onApply}
+                    disabled={!pairSupport.ok}
+                    title={pairSupport.ok ? undefined : pairSupport.reason}
+                >
+                    Apply Changes
+                </button>
+            </div>
         </div>
     );
 }
@@ -2045,7 +2638,7 @@ function WelcomeSection(props: {
     return (
         <div className="gn-welcome">
             <div className="gn-welcome-icon"><svg aria-hidden="true" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M3 3h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-4l-3 3v-3H3a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" fill="#fff"/><path d="M10 5l.9 2.1L13 8l-2.1.9L10 11l-.9-2.1L7 8l2.1-.9L10 5z" fill="currentColor"/></svg></div>
-            <h3>DwD AI Assistant for PBI</h3>
+            <h3>UniBridge AI for Power BI</h3>
             <p>{getRoleSubtitle(props.roleMode)}</p>
 
             {props.home.snapshot.length > 0 && (

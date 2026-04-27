@@ -1,0 +1,26 @@
+table DimRegionManager
+	lineageTag: a4385520-aaaf-454b-a7fd-061cc00f3760
+
+	column region
+		dataType: string
+		lineageTag: bf19ea17-dc44-4f3c-992a-23767d8d45e2
+		summarizeBy: none
+		sourceColumn: region
+
+	column manager_name
+		dataType: string
+		lineageTag: 7c4849f1-fda4-42e6-8ac4-56298e602589
+		summarizeBy: none
+		sourceColumn: manager_name
+
+	partition DimRegionManager = m
+		mode: import
+		source =
+				let
+					    Source = Databricks.Catalogs("dbc-f88d29ce-4aa2.cloud.databricks.com", "/sql/1.0/warehouses/6510da50329f1e85", null),
+					    workspace_Database = Source{[Name="workspace",Kind="Database"]}[Data],
+					    databrickspractice_Schema = workspace_Database{[Name="databrickspractice",Kind="Schema"]}[Data],
+					    View = databrickspractice_Schema{[Name="vw_smpl_dim_region_manager",Kind="View"]}[Data]
+					in
+					    View
+

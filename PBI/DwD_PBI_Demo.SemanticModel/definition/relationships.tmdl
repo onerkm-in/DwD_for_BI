@@ -1,0 +1,29 @@
+relationship rel_fct_customer
+	fromColumn: FactOrders.customer_id
+	toColumn: DimCustomer.customer_id
+
+relationship rel_fct_product
+	fromColumn: FactOrders.product_id
+	toColumn: DimProduct.product_id
+
+relationship rel_fct_geo
+	fromColumn: FactOrders.geo_key
+	toColumn: DimGeography.geo_key
+
+relationship rel_fct_shipmode
+	fromColumn: FactOrders.ship_mode
+	toColumn: DimShipMode.ship_mode
+
+relationship rel_fct_region_mgr
+	fromColumn: FactOrders.region
+	toColumn: DimRegionManager.region
+
+relationship rel_fct_orderdate
+	fromColumn: FactOrders.order_date
+	toColumn: DimDate.date_key
+
+relationship rel_fct_shipdate
+	isActive: false
+	fromColumn: FactOrders.ship_date
+	toColumn: DimDate.date_key
+

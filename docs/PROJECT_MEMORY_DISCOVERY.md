@@ -2,7 +2,7 @@
 
 This document serves as the persistent "memory" of the audit, discovery, and active fix phase. It consolidates all findings, root causes, user feedback, and **what has been resolved so far**.
 
-> **Last touched:** 2026-04-26 — Session 25 added LLM onboarding scripts (`scripts/llm_onboard.py` + `scripts/llm_wrapup.py`) with crash detection via `.dwd-session.state.json`. Session 24 closed BUG-012 (Direct mode revival) and IDEA-010 (Node engines + build.ps1 refusal). Session 23 closed BUG-003 / BUG-010 / BUG-011 and raised IDEA-008 / IDEA-009. See `HANDOVER.md` for technical detail and the Feedback Tracker for status.
+> **Last touched:** 2026-04-26 — Session 27 captured the agreed setup-screen direction (IDEA-012) and implemented the first opt-in shell: keep the Power BI format pane for Appearance + Header & Layout, expose setup access through the Connected/status capsule when enabled, and move operational Genie configuration into a polished in-visual Setup tab. Session 26 closed BUG-001 / BUG-006. Session 24 closed BUG-012 and IDEA-010. Session 23 closed BUG-003 / BUG-010 / BUG-011.
 
 ## 1. Technical Audit Summary
 
@@ -36,6 +36,12 @@ The guiding principle for the next phase is **Clean, Minimalist, and Data-Driven
 - **BUG-007**: Sync the internal header title/subtitle with the standard Power BI Title/Subtitle metadata.
 - **IDEA-006**: Replace static "Quick Start" and "Try Asking" buttons with dynamic `suggested_questions` from the Genie API.
 
+### Configuration UX
+- **IDEA-012**: Move operational Genie configuration out of the Power BI format pane and into an in-visual Setup tab. The format pane should keep visual presentation controls only: Appearance, Header & Layout, UI scale/compact mode, and a toggle to show setup access.
+- Setup access should be clutter-free: clicking the existing Connected / status capsule opens the Developer Tools modal; when enabled, the modal shows a Setup tab beside Diagnostics and Session Log.
+- PAT/token fields remain available because the report author is the developer/operator in this workflow. Mask secrets by default and add a reveal toggle. Treat this as author-visible secret storage, not a secure vault.
+- The proxy should expose safe profile discovery (profile names and non-secret metadata) so authors do not type blind profile keys. Never return proxy-side PATs from the proxy.
+
 ---
 
 ## 3. Current State of Workspace
@@ -54,17 +60,23 @@ The guiding principle for the next phase is **Clean, Minimalist, and Data-Driven
 4. ✅ **Direct Mode Revival** (BUG-012) — `genie.ts` now does true browser → Databricks Genie REST with PAT for dev / lower envs. BUG-003 fix mirrored client-side via `extractAnswerText`. Proxy-only features (feedback, history, supervisor, Phase 2 confidence) silently no-op. Status pill shows `Direct (dev only)` warn-level.
 5. ✅ **Node Version Sharpened** (IDEA-010) — `engines: ">=18 <23"` codified in `genieChatVisual/package.json`; `build.ps1` refuses Node 23+ with a clear message. CLAUDE.md tripwire wording corrected: Node 22 is NOT broken — that was an over-generalisation. Node 18–22 supported, Node 24+ broken.
 
+### Done in Session 26 (2026-04-26)
+6. ✅ **BUG-001 Copy Button** — Copy now enables whenever visible AI Insights content exists, even after a partial/failed run.
+7. ✅ **BUG-006 Stale Confidence** — Failed chat requests clear pending confidence state and suppress the stale indicator beside failed messages.
+
+### Captured in Session 27 planning (2026-04-26)
+8. 🟡 **IDEA-012 Setup Screen Migration** — Product direction agreed. First opt-in Setup tab shell implemented; operational form/editing still pending.
+
 ### Still pending (priority order)
-1. **BUG-001** Copy disabled even with content visible — one-line fix.
-2. **BUG-006** Stale confidence after FAILED — clear `confidenceLog`/`confidencePending`.
-3. **BUG-005** Trend pills missing light-theme styles.
-4. **BUG-004 + BUG-008 + IDEA-007** Bundled responsive header pass.
-5. **BUG-007 + IDEA-003 + IDEA-004** Header / landing cleanup.
-6. **IDEA-006** Dynamic suggestions from Genie home payload.
-7. **IDEA-008** Route Genie clarifiers to Chat follow-up suggestions.
-8. **IDEA-009** Configurable insights-cache TTL.
-9. **BUG-009** Chat history save failure — needs proxy logging first.
-10. **BUG-002** "Status 0" — environment / proxy startup; mitigated by IPv4/IPv6 dual-bind already in place.
+1. **IDEA-012** Move operational Genie settings to the in-visual Setup tab; keep Power BI format pane focused on appearance/layout.
+2. **BUG-005** Trend pills missing light-theme styles.
+3. **BUG-013** Supervisor fusion output leaks "Genie space" jargon — design discussion before code.
+4. **IDEA-011** Scale multi-space from 4 to up to 10 — design discussion before code.
+5. **IDEA-006** Dynamic suggestions from Genie home payload.
+6. **IDEA-008** Route Genie clarifiers to Chat follow-up suggestions.
+7. **IDEA-009** Configurable insights-cache TTL.
+8. **BUG-009** Chat history save failure — needs proxy logging first.
+9. **BUG-002** "Status 0" — environment / proxy startup; mitigated by IPv4/IPv6 dual-bind already in place.
 
 ### Live test pending (Session 24 deliverables)
 - **Direct mode end-to-end smoke** in PBI Desktop against a real Databricks workspace. Set `connectionMode = "direct"`, fill in `host` + `token` + `spaceId`, clear `apiBaseUrl`. Run AI Insights and Chat. Verify: BUG-003 fix applies (no system prompt in HEADLINE), polls hit `*.azuredatabricks.net` directly, status pill reads "Direct (dev only)" amber.
@@ -77,3 +89,5 @@ The guiding principle for the next phase is **Clean, Minimalist, and Data-Driven
 - **Node version constraint is enforced**: `genieChatVisual/package.json` declares `>=18 <23`. `build.ps1` refuses Node 23+. Don't loosen this without verifying pbiviz on the new major.
 - **AI Insights cache key includes `connectionMode`** — direct vs proxy don't cross-pollute. If a future change makes theme affect Genie output (it shouldn't), bump the cache prefix from `dwd-ai-insights:v1:` to `:v2:`.
 - **`stripClarifyingQuestions` only applies on the AI Insights path** (`visual.tsx` insights-stage intake). Chat tab still shows clarifying questions inline — intentional until IDEA-008 lands.
+- **Setup screen secrets are author-visible, not vaulted** — PAT/shared-secret fields may be shown in the in-visual setup form with password masking and reveal toggles. This is acceptable for report authors/developers in the current workflow, but production managed-service deployments should prefer proxy-side profiles and avoid echoing proxy-side tokens to the visual.
+- **Power BI format pane should become presentation-focused** — do not add new operational config there unless it is a migration bridge. Long-term, operational settings belong in the Setup tab.

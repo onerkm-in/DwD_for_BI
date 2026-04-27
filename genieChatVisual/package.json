@@ -1,6 +1,6 @@
 {
-  "name": "dwd-ai-assistant-for-pbi",
-  "description": "DwD AI Assistant for PBI — plug-and-play universal AI chat custom visual for Power BI",
+  "name": "unibridge-ai-for-pbi",
+  "description": "UniBridge AI for Power BI — plug-and-play universal AI bridge custom visual for Power BI",
   "version": "2.0.0.0",
   "private": true,
   "license": "MIT",

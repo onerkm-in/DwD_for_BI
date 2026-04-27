@@ -28,12 +28,13 @@ describe("VisualFormattingSettingsModel — Header & Layout group", () => {
         expect(groupNames).toContain("header");
     });
 
-    it("ships defaults: blank title/subtitle, normal scale, auto compact", () => {
+    it("ships defaults: blank title/subtitle, normal scale, auto compact, setup hidden", () => {
         const h = model.genieSettings.header;
         expect(h.headerTitle.value).toBe("");
         expect(h.headerSubtitle.value).toBe("");
         expect(h.uiScale.value?.value).toBe("normal");
         expect(h.compactMode.value?.value).toBe("auto");
+        expect(h.showSetupAccess.value).toBe(false);
     });
 });
 
@@ -45,6 +46,7 @@ describe("toGenieVisualSettings — header projection", () => {
         expect(out.headerSubtitle).toBe("");
         expect(out.uiScale).toBe<UiScale>("normal");
         expect(out.compactMode).toBe<CompactMode>("auto");
+        expect(out.showSetupAccess).toBe(false);
     });
 
     it("respects user-set header title and subtitle", () => {
@@ -63,6 +65,13 @@ describe("toGenieVisualSettings — header projection", () => {
         const out = toGenieVisualSettings(model);
         expect(out.uiScale).toBe<UiScale>("small");
         expect(out.compactMode).toBe<CompactMode>("on");
+    });
+
+    it("propagates setup access toggle", () => {
+        const model = new VisualFormattingSettingsModel();
+        model.genieSettings.header.showSetupAccess.value = true;
+        const out = toGenieVisualSettings(model);
+        expect(out.showSetupAccess).toBe(true);
     });
 
     it("falls back to safe defaults when an enum value is missing", () => {

@@ -15,6 +15,191 @@
 
 ---
 
+### Session 34 — 2026-04-27 — IDEA-020 Phase 1+2: unified progress widget + AI Insights wiring
+
+**Status**: Phases 1 + 2 of 5 shipped. AI Insights now uses the unified progress indicator. Chat (Phase 3), profile naming closeout for BUG-013 (Phase 4), and Supervisor NDJSON streaming (Phase 5) follow in next sessions.
+
+- `[NEW]` `genieChatVisual/src/progressVocab.ts` — single source of truth for all user-facing progress text. `describeGenieStatus(status)` maps raw poll enums (PENDING_WAREHOUSE, ASKING_AI, EXECUTING_QUERY, COMPLETED, FAILED, …) to friendly phrases + step-icon keys. `describeInsightsStage(title)` maps the 6 Insights stage titles to friendly phrases. `describeSupervisorStage(stage, helperCount)` plus `formatHelperRunLabel(displayName, dataDomain)` cover supervisor flows. `fmtElapsed(ms)` formats `m:ss`. **Defensive: never returns a label that contains the raw enum string or the phrase "Genie space"** — locked by tests.
+- `[NEW]` `genieChatVisual/src/progressIndicator.tsx` — pure presentational `<ProgressIndicator>` component. Layout: animated SVG glyph + active step label + `Step N of M · m:ss` + collapsible step list (✓ done · ▶ active · · pending) + thin sweep bar. Optional helper chips row (used by supervisor in Phase 5). Auto-collapses on completion with `▸ View steps` toggle to re-expand history. 9 distinct SVG glyphs (warming/thinking/querying/reading/writing/calling/fusing/done/failed) each with its own subtle `@keyframes` animation (spin / twinkle / pulse / wiggle / bob).
+- `[NEW]` `genieChatVisual/style/visual.less` — `.gn-progress` + state classes, `.gn-progress-step`, `.gn-progress-chip`, glyph-specific `@keyframes`. **All animations gated on `@media (prefers-reduced-motion: no-preference)`** — accessibility-first. The bar fill uses a hardcoded gradient fallback because `fade(@gn-accent, …)` cannot evaluate CSS-var-backed colour tokens (existing LESS tripwire — see `.gn-progress-bar-fill` comment).
+- `[NEW]` `genieChatVisual/tests/progressVocab.test.ts` — 26 vitest cases. Includes invariants: every Genie status maps to text without underscores or all-caps tokens; every supervisor-stage label is checked for absence of "Genie space" across all stage × helperCount combinations.
+- `[UPDATED]` `genieChatVisual/src/visual.tsx` — AI Insights flow now derives `insightsProgressSteps` from the existing `stageStatuses[]` + `pendingStageTitles[]` and passes them to a single `<ProgressIndicator>` at the top of the insights view. Replaces the per-stage skeleton/error cards (`renderStageSkeleton` / `renderStageError` are kept in place for potential reuse but no longer called from the insights path). Widget collapses on completion, expands again via the toggle.
+- `[DOCS]` `docs/FEEDBACK_TRACKER.md` — IDEA-020 logged with locked design + 5-phase plan + acceptance criteria. Phases 1+2 marked in flight.
+
+**Validation:** vitest **429/429** (was 403; +26 vocab cases) · tsc + lint clean · `.\build.ps1` PASS · `.pbiviz` **208 KB** (was 204.9). Redeployed to `PBI/DwD_PBI_Demo.Report/CustomVisuals/...`.
+
+**`[TRIPWIRE]` — All progress text MUST go through `progressVocab.ts`**
+Never render a raw Genie status, internal profile key, or stage enum to the user. Add new mappings to `describeGenieStatus` / `describeInsightsStage` / `describeSupervisorStage` and let the test invariants catch leaks. The whole point of this module is generic naming — bypassing it reintroduces BUG-013.
+
+**`[TRIPWIRE]` — LESS `fade()` / `lighten()` / `darken()` do NOT work on CSS-var-backed colour tokens**
+This bit us mid-session: `fade(@gn-accent, 60%)` fails with "Argument cannot be evaluated to a color" because `@gn-accent` resolves to `var(--gn-accent, …)` not a literal hex. Use a hardcoded RGB gradient or pre-compute the colour. Already existing tripwire in CLAUDE.md — `.gn-progress-bar-fill` is now an example to point at.
+
+**Phase 3+ plan**
+- Phase 3: Wire Chat tab. `waitForMessageWithProgress` already streams Genie status through a callback; map through `describeGenieStatus` into a 1-step `ProgressIndicator` with the live status as the active label.
+- Phase 4 (closes BUG-013): Add `displayName` and `dataDomain` to each profile in `proxy/config.json` + `config.example.json`. Surface through `GET /assistant/profiles`. Rewrite supervisor synthesis prompt to use these labels. **No tenant-specific label tables — generic only.**
+- Phase 5: Proxy NDJSON events `{type: "helper.start"|"helper.done"|"synthesis.start"|"synthesis.done"}`. Visual subscribes via XHR streaming, builds helper chips + step timeline. Flagship engagement moment.
+
+---
+
+### Session 33 — 2026-04-27 — IDEA-017 shipped: process-driven Setup flow + IDEA-018/019 sequenced
+
+**Status**: Code shipped, pending live-test. Setup edit form now walks the user through a 4-step parent → child flow (Transport → Backend → Details → Validate). Demo-page restructure plan locked as IDEA-018; cloud-AI demo pages deferred as IDEA-019.
+
+- `[NEW]` `genieChatVisual/src/connectionMatrix.ts` — `Transport` (`auto` · `proxy` · `direct` · `gateway`) + `Backend` (`genie-single` · `genie-supervisor` · `azure-openai` · `bedrock`) types. Pure helpers: `decode(connectionMode)` → pair, `encode(transport, backend)` → connectionMode, `isSupported(t, b)` validity matrix, `requiredFields(t, b)` form driver. Persistence still rides on the existing `connectionMode` enum so existing PBIP files load unchanged.
+- `[NEW]` `genieChatVisual/tests/connectionMatrix.test.ts` — 37 vitest cases: every `connectionMode` decodes; non-Genie backends always encode to their dedicated mode regardless of transport; encode/decode round-trips for every supported pair; validity matrix exhaustiveness (Genie single supported on every transport; Proxy supports every backend; the 9 blocked cells each carry a >10-char reason); `requiredFields` shape per pair; no duplicate field names.
+- `[NEW]` `genieChatVisual/src/visual.tsx` `SetupEditFlow` component — 4 numbered steps: Transport, Backend, Connection details, Validate. Backend cards disable with the matrix reason inline when the chosen Transport blocks them; switching Transport that orphans the current Backend snaps it back to `genie-single` to avoid invalid intermediate state. Step 3 reveals only `requiredFields(t, b)`; required fields marked with a red `*`. Apply Changes is `disabled` when the chosen pair fails `isSupported`.
+- `[REFACTORED]` `genieChatVisual/src/visual.tsx` `SetupPanel` — extracted the entire edit-mode flat form into the new `SetupEditFlow` component. Read-only summary view unchanged. App-level lifted state (`setupIsEditing` / `setupDraft`) from Session 32 still applies — flow + summary share the same draft.
+- `[NEW]` `genieChatVisual/style/visual.less` — `.gn-setup-flow`, `.gn-setup-step` (with vertical connector to next step), `.gn-setup-step-number` (numbered circle), `.gn-setup-cards` grid, `.gn-setup-card` radio-style cards with selected/disabled states, `.gn-setup-required` marker.
+- `[DOCS]` `docs/FEEDBACK_TRACKER.md` — IDEA-017 marked ✅ code shipped (live-test pending). New **IDEA-018 Per-mode demo pages in DwD_PBI_Demo (Databricks-first closeout)**: Proxy Single → Proxy Multi → Supervisor → Direct (blank-PAT) → Gateway (WIP). New **IDEA-019 Azure OpenAI + AWS Bedrock demo pages**, gated on IDEA-018 close + real cloud-AI creds.
+- `[DOCS]` `AGENDA.md` — Now slot is the live-test gate. Next queue is the Databricks-first sequence (IDEA-018 → IDEA-015 → IDEA-016 → IDEA-011 → header cleanup). New "After Databricks closeout — Cloud-AI backends" section pins IDEA-019.
+- `[OPS]` Validation: visual vitest **403/403** (was 366; +37 matrix cases) · proxy jest 62/62 · tsc + lint clean · `.\build.ps1` PASS · `.pbiviz` **204.9 KB** (was 202.4) · redeployed to `PBI/DwD_PBI_Demo.Report/CustomVisuals/...`.
+
+**`[TRIPWIRE]` — `connectionMode` is still the on-disk source of truth**
+The two-dimensional view (`Transport` + `Backend`) only exists inside the SetupEditFlow component. Downstream code in `genie.ts`, the proxy router, the status pill, the supervisor branch, and every `connectionMode === "..."` comparison continues to read the original enum. Do NOT add new `connectionMode` enum values without updating both `decode` (with a TS exhaustiveness `never` check) and the validity matrix in the same PR. Missing matrix entries silently fall through to "Unsupported combination."
+
+**`[TRIPWIRE]` — Switching Transport snaps Backend to `genie-single` if the pair becomes unsupported**
+This is intentional UX — leaving the form in an invalid state would force the user to fix Backend before Apply unlocks. If you ever add a backend that should survive a Transport flip, special-case it in `SetupEditFlow.updatePair`.
+
+**Live-test plan (gate before IDEA-018 demo restructure)**
+1. Open `PBI/DwD_PBI_Demo.pbip` in PBI Desktop.
+2. Click the Connected/status capsule → Setup tab.
+3. In Edit mode, walk Step 1 → 4: change Transport, watch Backend cards enable/disable; pick valid pairs; watch Step 3 fields reveal exactly the right inputs; pick `(Direct, Bedrock)` → confirm Apply is disabled with tooltip reason.
+4. Apply a valid (Proxy, Genie single) configuration; switch to Diagnostics; back to Setup; verify summary shows the applied values.
+5. Save the PBIP; close; reopen; verify the values persist into the new session.
+6. If anything fails, capture screenshot + Session Log and file under BUG-NNN.
+
+---
+
+### Session 32b — 2026-04-27 — Supervisor label clarity + IDEA-017 logged
+
+**Status**: Label tweak shipped. Full Connection Mode redesign captured as IDEA-017 — design + plan locked, implementation deferred.
+
+- `[UPDATED]` `genieChatVisual/src/settings.ts`, `genieChatVisual/capabilities.json`, `genieChatVisual/src/visual.tsx` (SetupPanel select) — supervisor connection-mode label now reads "Genie Supervisor Agent (multi-space) via UniBridge AI Proxy" so authors can see at a glance that supervisor mode requires the proxy. Other labels unchanged.
+- `[DOCS]` `docs/FEEDBACK_TRACKER.md` — added **IDEA-017 Split Connection Mode into Transport + Backend**. Captures the design (two stacked dropdowns: Transport · Backend), validity matrix, encode/decode persistence strategy that keeps the existing `connectionMode` enum on disk (no .pbix migration), step-by-step implementation plan, out-of-scope items, tradeoffs, and acceptance criteria.
+- `[DOCS]` `AGENDA.md` — IDEA-017 added at queue position 2 (after the live UniBridge Setup test, before IDEA-015/016).
+- `[OPS]` `.\build.ps1` PASS · `.pbiviz` 202.4 KB · vitest 366/366 · tsc + lint clean. Redeployed to `PBI/DwD_PBI_Demo.Report/CustomVisuals/...`.
+
+**Why log a plan instead of building it**
+Rajesh asked for the form to be more intuitive after seeing the long compound labels in the live PBI test, and asked specifically to "log the draft and plan for the solve" rather than implement immediately. The redesign touches the primary Setup form and the matrix needs review before it's coded — exactly the case for a written plan with tradeoffs first.
+
+---
+
+### Session 32 — 2026-04-27 — Setup persistence: hidden-but-walked groups + lifted draft
+
+**Status**: Complete. Live-test bug found: switching Dev Tools tabs (Setup → Session Log → back) was erasing the Setup configuration even after Apply. Two fixes were needed.
+
+**Root cause (real one — found on the second pass):**
+Session 28 commented operational groups out of `GenieSettingsCard.groups[]` to declutter the format pane. But the Power BI formatting service only walks groups present in `groups[]` when populating values from the dataView. So `host.persistProperties({ objectName: "genieSettings", ... })` was correctly writing values, but on the next `update()` cycle `populateFormattingSettingsModel` skipped Connection / MultiSpace / Supervisor / Security / Instructions / AIInsights / KnowledgeBase / Developer entirely. Result: persisted values were silently discarded on every read, and the Setup summary always reverted to defaults ("Direct / default / Not set").
+
+**Fix A — settings model (BUG-014 root cause)**
+- `[FIX]` `genieChatVisual/src/settings.ts` — restored ALL operational groups in `GenieSettingsCard.groups[]`. Added `visible = false` to `ConnectionGroup`, `MultiSpaceGroup`, `SupervisorGroup`, `SecurityGroup`, `InstructionsGroup`, `InsightsGroup`, `KnowledgeBaseGroup`, `DeveloperGroup`. The format pane still only shows Appearance + Header (because all other groups now self-hide), but the formatting service walks them all so persistence round-trips correctly.
+
+**Fix B — panel state (UX safety net)**
+- `[FIX]` `genieChatVisual/src/visual.tsx` — `SetupPanel`'s `isEditing` and `draft` were in component-local `useState`. The Dev-Tools modal renders one panel at a time and unmounts the others, so each tab switch destroyed in-progress edits. Lifted `setupIsEditing` + `setupDraft` to `App` and pass them down as props. Added a `useEffect` that re-syncs `setupDraft` from `props.settings` only when not editing, so the summary stays current after persist propagation but never clobbers an active edit. Introduced `SetupDraft` type alias.
+
+- `[OPS]` `.\build.ps1` PASS · `.pbiviz` 202.4 KB · vitest 366/366 · tsc + lint clean. Redeployed `package.json` + `resources/*.pbiviz.json` into `PBI/DwD_PBI_Demo.Report/CustomVisuals/...`.
+
+**`[TRIPWIRE]` — Format-pane visibility ≠ formatting-model membership**
+To hide a group from the Power BI format pane, set `visible = false` on the group class. **Do NOT remove the group from `GenieSettingsCard.groups[]`** — that prevents `populateFormattingSettingsModel` from walking it, which silently breaks persistence for every property in that group. `host.persistProperties` will appear to succeed but the next render reads back default values. This bit us once; don't let it bite again.
+
+**`[TRIPWIRE]` — Stateful sub-panels inside the Dev-Tools modal must lift to App**
+The Developer Tools modal renders one of `diagnostics | session | setup` at a time and unmounts the others. Any local component state in those panels is destroyed on tab switch. If a future panel needs to preserve in-progress user input, lift its state to `App` (or a higher persistence layer) and pass it down. Do NOT keep edit drafts in panel-local `useState`.
+
+---
+
+### Session 32a — 2026-04-27 — Setup draft survives Dev-Tools tab switches (superseded by Session 32)
+
+**Status**: First pass. Lifted SetupPanel state to App; tested live — values still gone on return to Setup. The deeper formatting-model bug was found in the second pass (Session 32 above). Kept here for context.
+
+- `[FIX]` `genieChatVisual/src/visual.tsx` — `SetupPanel` previously held `isEditing` and `draft` in local `useState`. Each Dev-Tools tab switch unmounted the panel and re-initialized `draft` from `props.settings`, so any unapplied edits — and even applied ones, before PBI's `persistProperties` round-trip propagated back through `update()` — appeared blank on re-entry.
+  - Lifted `setupIsEditing` and `setupDraft` into the `App` component so they survive Dev-Tools tab switches and modal close/reopen within the same render lifecycle.
+  - Added a `useEffect` in `App` that re-syncs `setupDraft` from `props.settings` only when **not editing**, so the read-only summary always reflects the latest persisted values without clobbering an active edit.
+  - `SetupPanel` is now a controlled component: receives `isEditing`, `setIsEditing`, `draft`, `setDraft` as props. Internal state is limited to UI-only concerns (profile fetch, validation results, reveal-token).
+  - Introduced `SetupDraft` type alias for the lifted shape.
+- `[OPS]` `.\build.ps1` PASS · `.pbiviz` 202.4 KB · vitest 366/366 · tsc + lint clean. Redeployed `package.json` + `resources/*.pbiviz.json` into `PBI/DwD_PBI_Demo.Report/CustomVisuals/...`.
+
+**`[TRIPWIRE]` — Stateful sub-panels inside the Dev-Tools modal must lift to App**
+The Developer Tools modal renders one of `diagnostics | session | setup` at a time and unmounts the others. Any local component state in those panels is destroyed on tab switch. If a future panel needs to preserve in-progress user input, lift its state to `App` (or a higher persistence layer) and pass it down. Do NOT keep edit drafts in panel-local `useState`.
+
+---
+
+### Session 31 — 2026-04-27 — UniBridge AI naming + low-code proxy setup direction
+
+**Status**: In progress / user testing. User is validating the renamed PBIP visual and Setup flow in Power BI Desktop.
+
+- `[UPDATED]` User-facing product naming set adopted:
+  - Product: **UniBridge AI**
+  - Visual display name: **UniBridge AI for Power BI**
+  - Repo/internal shorthand: **UniBridge AI for PBI**
+  - Proxy: **UniBridge AI Proxy**
+  - Supervisor: **UniBridge AI Supervisor**
+  - Setup tab: **Setup**
+  - Insights tab: **AI Insights**
+- `[UPDATED]` `genieChatVisual/pbiviz.json`, `genieChatVisual/package.json`, visual labels, proxy package/banner text, and PBIP embedded visual bundle now use UniBridge AI naming on user-facing surfaces. Compatibility IDs such as visual GUID and `visual.name` were left alone.
+- `[UPDATED]` PBIP demo visual instances were populated for testing:
+  - `dwd_genie_single`: proxy mode, profile `sales`, Setup enabled.
+  - `dwd_genie_multi`: proxy mode, primary `sales`, additional profiles `customer`, `ops`, `hse`, Setup enabled.
+  - `dwd_supervisor`: supervisor mode, profile `supervisor`, Setup enabled.
+  - PAT / Space ID / Warehouse ID / Proxy Key intentionally blank in PBIP because proxy profiles own those server-side.
+- `[NEW]` `proxy/server.js` — added safe `GET /assistant/profiles` discovery endpoint for Setup. It returns profile name, host label, and masked space ID; never returns tokens.
+- `[DOCS]` `AGENDA.md` + `docs/FEEDBACK_TRACKER.md` — captured:
+  - **IDEA-015** Guided Proxy Setup in UniBridge Setup.
+  - **IDEA-016** Lean Proxy + Dynamic Profile Registry for low-code/no-code onboarding.
+
+**Validation:** visual vitest 366/366, proxy jest 62/62, typecheck PASS, lint PASS, `.\build.ps1` PASS (`.pbiviz` 202.3 KB). UniBridge AI Proxy restarted and health checked at `http://127.0.0.1:8787`.
+
+**`[TRIPWIRE]` — Setup persistence**
+Setup `Apply Changes` uses `host.persistProperties({ merge: [{ objectName: "genieSettings", selector: null, properties: draft }] })`, so edited Setup values persist in the same Power BI visual settings object as format-pane settings after the report is saved. Current Setup edits only the connection subset: connection mode, proxy URL, profile, host, space ID, warehouse ID, token, proxy key.
+
+**`[TRIPWIRE]` — Product architecture direction**
+Keep UniBridge AI Proxy lean. New projects/backends should be onboarded through dynamic profiles/registry, not proxy code edits. Long-term target: visual selects profiles; proxy routes and owns secrets; admin/registry manages profile metadata.
+
+---
+
+### Session 30 — 2026-04-27 — IDEA-014 Setup validation test question
+
+**Status**: Complete. SetupPanel now has an end-to-end validation action that starts a real Genie question and waits for completion, separate from the lighter connectivity check.
+
+- `[NEW]` `genieChatVisual/src/genie.ts` — added `GenieClient.testQuestion()`. Default prompt asks Genie to run `SELECT 1 AS dwd_validation_check`; the method reuses existing mode-specific paths (`startConversation` + `waitForMessageWithProgress`) so Proxy, Supervisor, and Direct mode all exercise the same transport as real questions.
+- `[UPDATED]` `genieChatVisual/src/visual.tsx` — SetupPanel's Connection Health area now has **Run Connectivity Check** and **Test Question** buttons. Results render inline with running/success/error state instead of browser alerts.
+- `[UPDATED]` `genieChatVisual/style/visual.less` — added compact button and inline validation-result styles. Replaced `lighten(@gn-accent, 5%)` in primary-button hover with CSS-token-safe styling because LESS cannot evaluate CSS-var-backed color tokens.
+- `[UPDATED]` `genieChatVisual/tests/genie.test.ts` — added 4 tests for `testQuestion`: proxy start/poll, direct REST start/poll, failed terminal status, and missing proxy URL refusal.
+- `[DOCS]` Updated `AGENDA.md` and `docs/FEEDBACK_TRACKER.md`: IDEA-014 marked shipped; BUG-013 moved into the active Now slot.
+
+**Validation:** visual vitest 366/366, typecheck PASS, lint PASS, `.\build.ps1` PASS (`.pbiviz` 202.1 KB). Proxy jest not run this session; no proxy code changed.
+
+**`[TRIPWIRE]` — Setup "Test Question" is intentionally a real Genie conversation**
+This is not a SQL Statement Execution API shortcut. It validates the current assistant route end-to-end by creating a conversation and polling the message, so it may create a small conversation artifact in the target Genie space and take normal warehouse/Genie latency.
+
+---
+
+### Session 27 — 2026-04-26 — Setup-screen configuration direction + first UI shell
+
+**Status**: First slice implemented on branch `feature/setup-screen-config`. Setup access is opt-in and currently read-only.
+
+- `[DOCS]` Captured IDEA-012 in `docs/FEEDBACK_TRACKER.md`: move operational Genie configuration out of the Power BI format pane and into an in-visual Setup tab.
+- `[DOCS]` Updated `AGENDA.md`: IDEA-012 is now the top next item; Power BI format pane should retain only Appearance / Header & Layout plus setup-access toggle.
+- `[DOCS]` Updated `docs/PROJECT_MEMORY_DISCOVERY.md`: corrected stale BUG-001 / BUG-006 pending entries and added the agreed configuration UX direction.
+- `[OPS]` Took a timestamped workspace backup before implementation: `D:\Working_Folder\Projects\_backups\DwD_AI_Assistant_for_PBI_20260426_235144`. Backup excludes bulky dependency/runtime folders (`.git`, `node_modules`, `.venv`, `.tmp`, `.databricks-app-build`) and includes `_git-status.txt`, `_working-tree.diff`, and `_git-log.txt`.
+- `[UPDATED]` Product direction:
+  - Use the existing Connected / status capsule as the clutter-free entry point.
+  - Add a format-pane toggle such as "Show Setup in Status Panel".
+  - When enabled, the Developer Tools modal shows a Setup tab beside Diagnostics and Session Log.
+  - The Setup tab should hold connection mode, proxy URL, workspace host, proxy profile, Genie space ID, warehouse ID, PAT, shared secret, supervisor options, multi-space bindings, security posture, history/feedback/confidence/insights controls, validation, and review.
+  - PAT/token fields remain available to report authors/developers, masked by default with an eye/reveal toggle. This is author-visible secret storage, not a vault.
+  - Proxy profile selection should be discoverable from safe proxy metadata (`/profiles` or expanded `/health`), without ever echoing proxy-side PATs to the visual.
+- `[NEW]` `genieChatVisual/capabilities.json` + `genieChatVisual/src/settings.ts` — added Header & Layout toggle `showSetupAccess` / "Show Setup in Status Panel", default OFF.
+- `[NEW]` `genieChatVisual/src/visual.tsx` — Developer Tools modal now shows a gated Setup tab when `showSetupAccess` is enabled. The first slice is a read-only setup shell with current connection summary and planned steps: Connection, Credentials, Proxy Profiles, Validate.
+- `[NEW]` `genieChatVisual/style/visual.less` — polished light/dark styles for the Setup shell.
+- `[UPDATED]` `genieChatVisual/tests/settings.test.ts` — pins default hidden setup access and projection of the toggle into flat visual settings.
+
+**`[TRIPWIRE]` — Format pane is for presentation, Setup tab is for operation**
+Future operational settings should not be added to the Power BI format pane by default. Keep Appearance, Header & Layout, UI scale/compact mode, and setup visibility in the format pane; route connection/runtime/admin configuration through the in-visual Setup experience.
+
+**Tests:** settings vitest 8/8, full visual vitest 362/362, lint PASS, typecheck PASS, `.\build.ps1` PASS (`.pbiviz` 200.2 KB). Packaged visual copied into `PBI/DwD_PBI_Demo.Report/CustomVisuals/...` for sandbox validation.
+
+---
+
 ### Session 26 — 2026-04-26 — BUG-001 + BUG-006 fixes
 
 **Status**: Complete. Two small UX fixes plus a baseline snapshot of pre-existing uncommitted work and an ad-hoc Databricks view redeploy.

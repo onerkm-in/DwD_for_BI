@@ -1,16 +1,16 @@
 {
   "visual": {
     "name": "dwdForBI",
-    "displayName": "DwD AI Assistant for PBI",
+    "displayName": "UniBridge AI for Power BI",
     "guid": "genieChatVisual87799D3556EA4890BCBE3FF9F9A095F5",
     "visualClassName": "Visual",
     "version": "2.0.0.0",
-    "description": "Plug-and-play universal AI chat custom visual for Power BI — connects to Databricks Genie, Azure OpenAI, AWS Bedrock, and Microsoft Fabric MCP.",
-    "supportUrl": "https://github.com/onerkm-in/DwD_for_BI",
-    "gitHubUrl": "https://github.com/onerkm-in/DwD_for_BI"
+    "description": "Plug-and-play universal AI bridge for Power BI — connects to Databricks Genie, Azure OpenAI, AWS Bedrock, and Microsoft Fabric MCP.",
+    "supportUrl": "https://github.com/onerkm-in/UniBridge-AI-for-PBI",
+    "gitHubUrl": "https://github.com/onerkm-in/UniBridge-AI-for-PBI"
   },
   "apiVersion": "5.3.0",
-  "author": { "name": "DwD AI Assistant for PBI", "email": "onerkm@gmail.com" },
+  "author": { "name": "UniBridge AI", "email": "onerkm@gmail.com" },
   "assets": { "icon": "assets/icon.png" },
   "externalJS": null,
   "style": "style/visual.less",

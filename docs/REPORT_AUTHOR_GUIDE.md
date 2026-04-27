@@ -1,6 +1,6 @@
 # Genie for Power BI — Report Author Guide
 
-> Last updated: 2026-04-20
+> Last updated: 2026-04-26
 
 ## What's New (April 2026)
 
@@ -20,6 +20,7 @@
 - **Custom chart tooltip** — compact HTML tooltip replacing native browser tooltip
 - **X-axis label rotation** — -35° rotation for readability on dense charts
 - **Proxy query enrichment** — proxy automatically fetches and inlines query result data
+- **Planned setup experience** — operational Genie settings are moving toward an in-visual Setup tab, with the Power BI format pane reserved for appearance and header/layout controls
 
 ---
 
@@ -52,6 +53,22 @@ Efficient context and prompt construction directly impact Genie’s performance,
 1. Add the **Genie for Power BI** visual to your report canvas
 2. Configure the Databricks connection in the format pane (Workspace URL, proxy or token)
 3. Optionally bind **Dimensions**, **Measures**, and **User Role** to enrich the assistant's context
+
+---
+
+## Configuration UX Direction
+
+The current visual exposes operational settings in Power BI's format pane. This is functional, but it becomes cluttered as connection modes, proxy profiles, supervisor options, multi-space bindings, security posture, and feature flags grow.
+
+The planned product direction is:
+
+- **Power BI format pane**: keep presentation controls only, such as Appearance, Header & Layout, report-theme behaviour, UI scale, compact mode, and a toggle to show setup access.
+- **In-visual Setup tab**: move operational configuration here. The Setup tab will live inside the existing status/developer modal and appear only when setup access is enabled.
+- **Status capsule entry point**: clicking the Connected / Supervisor status capsule should open Diagnostics, Session Log, and Setup. This avoids adding another always-visible header icon.
+- **Author-visible secrets**: PAT and shared-secret fields remain available for developers/report authors. They should be masked by default and support a reveal toggle. Production managed-service deployments should prefer proxy-side profiles and avoid returning proxy-side tokens to the visual.
+- **Proxy profile discovery**: instead of typing blind profile keys, report authors should be able to select safe profile metadata exposed by the proxy, such as profile name, host domain, warehouse ID, and masked space ID.
+
+Until this migration lands, use the existing **Genie Settings** groups in the Power BI format pane.
 
 ---
 

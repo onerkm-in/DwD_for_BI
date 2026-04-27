@@ -1,0 +1,32 @@
+table DimCustomer
+	lineageTag: cb8c8d86-243e-4ad3-aff8-3a91236b47b4
+
+	column customer_id
+		dataType: string
+		lineageTag: 925f1b56-bcba-4d0c-bbc9-2e947c5bc99e
+		summarizeBy: none
+		sourceColumn: customer_id
+
+	column customer_name
+		dataType: string
+		lineageTag: a1768307-3474-466a-b3c7-8dd409e29b64
+		summarizeBy: none
+		sourceColumn: customer_name
+
+	column segment
+		dataType: string
+		lineageTag: 0e4f428d-a813-4ba5-8f50-29ebddf499fd
+		summarizeBy: none
+		sourceColumn: segment
+
+	partition DimCustomer = m
+		mode: import
+		source =
+				let
+					    Source = Databricks.Catalogs("dbc-f88d29ce-4aa2.cloud.databricks.com", "/sql/1.0/warehouses/6510da50329f1e85", null),
+					    workspace_Database = Source{[Name="workspace",Kind="Database"]}[Data],
+					    databrickspractice_Schema = workspace_Database{[Name="databrickspractice",Kind="Schema"]}[Data],
+					    View = databrickspractice_Schema{[Name="vw_smpl_dim_customer",Kind="View"]}[Data]
+					in
+					    View
+

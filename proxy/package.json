@@ -1,7 +1,7 @@
 {
-    "name": "genie-proxy",
+    "name": "unibridge-ai-proxy",
     "version": "1.0.0",
-    "description": "Dynamic CORS proxy for Databricks Genie Power BI custom visual",
+    "description": "UniBridge AI Proxy for routing Power BI questions to Databricks Genie, supervisor agents, Azure OpenAI, and AWS Bedrock",
     "main": "server.js",
     "scripts": {
         "start": "node server.js",

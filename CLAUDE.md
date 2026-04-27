@@ -66,6 +66,9 @@ After `.\build.ps1` completes, deploy to both PBIP sandboxes by extracting the `
 
 ## Tripwires
 
+**Operational setup belongs in the in-visual Setup tab**
+The agreed direction is to keep the Power BI format pane focused on presentation: Appearance, Header & Layout, UI scale/compact mode, and a setup-access toggle. Connection/runtime/admin settings should move to a Setup tab inside the existing status/developer modal, opened from the Connected/status capsule when enabled.
+
 **Node 18–22 supported; Node 24+ crashes pbiviz**
 `powerbi-visuals-tools` 7.x declares `engines.node: ">=18.0.0"` and crashes on Node 24+ at `WebPackWrap.configureAPIVersion`. Node 18, 20, and 22 all work; Node 22 is **not** broken (earlier claims were over-generalisations). Project pin: Node 20.19.1 portable at `C:\Users\rajes\AppData\Local\node20`. `genieChatVisual/package.json` declares `"engines": { "node": ">=18 <23" }` and `build.ps1` refuses Node 23+ outright.
 

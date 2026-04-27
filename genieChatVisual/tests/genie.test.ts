@@ -223,6 +223,85 @@ describe('testConnection — supervisor mode', () => {
     });
 });
 
+describe('testQuestion', () => {
+    let mock: ReturnType<typeof makeMockXHR>;
+
+    beforeEach(() => { mock = makeMockXHR(); vi.stubGlobal('XMLHttpRequest', mock.MockXHR); });
+    afterEach(() => { vi.unstubAllGlobals(); });
+
+    it('runs a proxy start-and-poll validation question', async () => {
+        const client = makeProxyClient({ assistantProfile: 'analytics' });
+        const promise = client.testQuestion();
+
+        let instance = mock.getInstance();
+        expect(instance.method).toBe('POST');
+        expect(instance.url).toContain('/assistant/conversations/start');
+        expect(instance.headers['X-Assistant-Profile']).toBe('analytics');
+        expect(JSON.parse(instance.body!).content).toContain('SELECT 1');
+
+        mock.trigger(200, { conversation_id: 'conv-test', message_id: 'msg-test' });
+        await Promise.resolve();
+        await Promise.resolve();
+
+        instance = mock.getInstance();
+        expect(instance.method).toBe('GET');
+        expect(instance.url).toContain('/assistant/conversations/conv-test/messages/msg-test');
+
+        mock.trigger(200, { id: 'msg-test', status: 'COMPLETED', sqlQuery: 'SELECT 1 AS dwd_validation_check' });
+        const result = await promise;
+        expect(result.ok).toBe(true);
+        expect(result.detail).toContain('Test question completed');
+    });
+
+    it('runs a direct validation question through Databricks REST', async () => {
+        const client = makeDirectClient();
+        const promise = client.testQuestion();
+
+        let instance = mock.getInstance();
+        expect(instance.method).toBe('POST');
+        expect(instance.url).toBe('https://workspace.azuredatabricks.net/api/2.0/genie/spaces/space-direct-xyz/start-conversation');
+        expect(instance.headers['Authorization']).toBe('Bearer dapi-direct-token');
+        expect(JSON.parse(instance.body!)).toEqual({
+            content: 'Run this validation query and return the single result: SELECT 1 AS dwd_validation_check.'
+        });
+
+        mock.trigger(200, { conversation_id: 'conv-direct', message_id: 'msg-direct' });
+        await Promise.resolve();
+        await Promise.resolve();
+
+        instance = mock.getInstance();
+        expect(instance.url).toBe('https://workspace.azuredatabricks.net/api/2.0/genie/spaces/space-direct-xyz/conversations/conv-direct/messages/msg-direct');
+
+        mock.trigger(200, {
+            id: 'msg-direct',
+            status: 'COMPLETED',
+            attachments: [{ text: { content: 'Validation returned 1.' } }]
+        });
+        const result = await promise;
+        expect(result.ok).toBe(true);
+    });
+
+    it('returns ok:false when the validation question fails', async () => {
+        const client = makeProxyClient();
+        const promise = client.testQuestion();
+        mock.trigger(200, { conversation_id: 'conv-test', message_id: 'msg-test' });
+        await Promise.resolve();
+        await Promise.resolve();
+        mock.trigger(200, { id: 'msg-test', status: 'FAILED', error: 'Warehouse unavailable' });
+        const result = await promise;
+        expect(result.ok).toBe(false);
+        expect(result.detail).toContain('Warehouse unavailable');
+    });
+
+    it('refuses proxy validation without an API Base URL', async () => {
+        const client = makeProxyClient({ apiBaseUrl: '' });
+        const result = await client.testQuestion();
+        expect(result.ok).toBe(false);
+        expect(result.detail).toMatch(/proxy API Base URL/i);
+        expect(mock.getInstance()).toBeNull();
+    });
+});
+
 // ── startConversation — proxy mode ────────────────────────────────────────────
 
 describe('startConversation — proxy mode', () => {

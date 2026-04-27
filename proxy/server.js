@@ -48,7 +48,7 @@ function envConfig() {
             type: 'supervisor-local',
             host,
             token: profile.token,
-            agentName: process.env.SUPERVISOR_AGENT_NAME || 'DwD Supervisor',
+            agentName: process.env.SUPERVISOR_AGENT_NAME || 'UniBridge AI Supervisor',
             synthesisEndpoint: process.env.SUPERVISOR_SYNTHESIS_ENDPOINT || 'databricks-gpt-5-4',
             spaces: (process.env.SUPERVISOR_SPACES || 'sales,customer,ops,hse')
                 .split(',')
@@ -75,7 +75,7 @@ function mergeConfigWithEnvironment(config) {
             type: 'supervisor-local',
             host: process.env.DATABRICKS_HOST || fallbackProfile.host || '',
             token: process.env.DATABRICKS_TOKEN || process.env.DATABRICKS_PAT || fallbackProfile.token || '',
-            agentName: process.env.SUPERVISOR_AGENT_NAME || 'DwD Supervisor',
+            agentName: process.env.SUPERVISOR_AGENT_NAME || 'UniBridge AI Supervisor',
             synthesisEndpoint: process.env.SUPERVISOR_SYNTHESIS_ENDPOINT || 'databricks-gpt-5-4',
             spaces: (process.env.SUPERVISOR_SPACES || 'sales,customer,ops,hse')
                 .split(',')
@@ -480,6 +480,26 @@ app.get('/assistant/capabilities', (req, res) => {
     const resolved = resolveProfile({}, req.query, req.headers);
     if (!resolved) return res.status(404).json({ error: 'No matching profile configured. Check config.json.' });
     res.json({ assistantProfile: req.query.assistantProfile || 'default', spaceId: resolved.profile.spaceId, ok: true });
+});
+
+// Safe profile discovery for the in-visual Setup screen. Never returns tokens
+// or secrets from config.json; only names and lightly masked routing hints.
+app.get('/assistant/profiles', (_req, res) => {
+    const c = cfg();
+    const profiles = Object.entries(c.profiles ?? {}).map(([name, profile]) => {
+        const host = String(profile.host || '').replace(/^https?:\/\//, '').replace(/\/$/, '');
+        const spaceId = String(profile.spaceId || '');
+        return {
+            name,
+            description: profile.type === 'supervisor-local'
+                ? 'Genie Supervisor Agent'
+                : host || undefined,
+            spaceId: spaceId
+                ? `${spaceId.slice(0, 6)}...${spaceId.slice(-6)}`
+                : undefined,
+        };
+    });
+    res.json(profiles);
 });
 
 // ── Home (welcome screen snapshot) ───────────────────────────────────────────
@@ -1265,18 +1285,17 @@ const SPACE_SCHEMAS = {
                      'quantity','discount','ship_mode','manager_name'],
         salesColumn: 'sales',
         profitColumn: 'profit',
-        grain: 'order line-item (flat denorm)',
+        grain: 'order line-item',
     },
 };
-
 function domainHint(profileName) {
-    return SPACE_SCHEMAS[profileName]?.domain || 'General Genie space';
+    return SPACE_SCHEMAS[profileName]?.domain || 'General Data Source';
 }
 
 function buildSchemaContext(spaceResults) {
     // Build a schema summary block per space so the LLM knows which columns
     // each space has, and critically that ops.actual_sales ≠ sales.sales.
-    const lines = ['## Space Schema Context (for mismatch detection)'];
+    const lines = ['## Data Source Schema Context (for mismatch detection)'];
     for (const r of spaceResults) {
         const schema = SPACE_SCHEMAS[r.profileName];
         if (!schema) continue;
@@ -1304,7 +1323,7 @@ async function synthesizeSupervisorAnswer(supervisorProfile, question, spaceResu
     }).join('\n\n');
 
     if (successful.length === 0) {
-        return `I could not get a completed answer from any configured Genie space.\n\n${sourceBlocks}`;
+        return `I could not get a completed answer from any configured data source.\n\n${sourceBlocks}`;
     }
 
     const schemaContext = buildSchemaContext(spaceResults);
@@ -1323,16 +1342,16 @@ async function synthesizeSupervisorAnswer(supervisorProfile, question, spaceResu
                     {
                         role: 'system',
                         content: [
-                            'You are DwD Supervisor, an enterprise BI supervisor agent.',
-                            'You synthesize answers from multiple Databricks Genie spaces into one unified, accurate response.',
+                            'You are UniBridge AI Supervisor, an enterprise BI supervisor agent.',
+                            'You synthesize answers from multiple data sources into one unified, accurate response.',
                             '',
                             'Rules:',
-                            '1. Use only the supplied space outputs — do not invent numbers.',
-                            '2. Lead with the unified answer. State which space(s) provided the data.',
-                            '3. If spaces report different values for the same metric, explicitly flag the discrepancy,',
-                            '   explain which column each space used (using the Schema Context), and recommend the most',
+                            '1. Use only the supplied source outputs — do not invent numbers.',
+                            '2. Lead with the unified answer. State which data source(s) provided the information.',
+                            '3. If sources report different values for the same metric, explicitly flag the discrepancy,',
+                            '   explain which column each source used (using the Schema Context), and recommend the most',
                             '   reliable source for that specific metric.',
-                            '4. If a space was unavailable, note it briefly — do not dwell on it.',
+                            '4. If a source was unavailable, note it briefly — do not dwell on it.',
                             '5. Never ask clarifying questions. State assumptions inline.',
                             '6. Highlight cross-domain insights (e.g. high sales + high churn risk) when present.',
                             '7. Keep the answer concise and business-facing (≤300 words unless depth is required).',
@@ -1723,7 +1742,7 @@ if (require.main === module) {
 
     if (runAsDatabricksApp) {
         http.createServer(app).listen(port, '0.0.0.0', () => {
-            console.log(`Genie for Power BI proxy running for Databricks Apps on 0.0.0.0:${port}`);
+            console.log(`UniBridge AI Proxy running for Databricks Apps on 0.0.0.0:${port}`);
             console.log(`Profiles → ${Object.keys(config.profiles ?? {}).join(', ')}`);
             console.log(`Config   → ${config.configSource || 'config.json'}`);
         });
@@ -1732,7 +1751,7 @@ if (require.main === module) {
         // Using 127.0.0.1 explicitly avoids the ~2s Windows localhost/IPv6 fallback
         // penalty that occurs when clients use the "localhost" hostname.
         http.createServer(app).listen(port, '127.0.0.1', () => {
-            console.log(`\nGenie for Power BI proxy  →  http://127.0.0.1:${port}`);
+            console.log(`\nUniBridge AI Proxy  →  http://127.0.0.1:${port}`);
             console.log(`Profiles     →  ${Object.keys(config.profiles ?? {}).join(', ')}`);
             console.log(`Auth         →  ${azureIdentity ? 'PAT + Azure Identity fallback' : 'PAT only (install @azure/identity for managed identity)'}`);
             console.log(`Health check →  http://127.0.0.1:${port}/health`);

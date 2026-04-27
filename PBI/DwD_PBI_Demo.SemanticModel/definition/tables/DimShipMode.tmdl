@@ -1,0 +1,28 @@
+table DimShipMode
+	lineageTag: d8394880-3abe-4113-9c55-2535c759c9c4
+
+	column ship_mode
+		dataType: string
+		lineageTag: 89fbad04-1177-42d7-ae8e-a0ad5086952f
+		summarizeBy: none
+		sourceColumn: ship_mode
+		sortByColumn: ship_mode_priority
+
+	column ship_mode_priority
+		dataType: int64
+		formatString: 0
+		lineageTag: 9d689af4-645f-41d8-a9d4-dc8286ec8046
+		summarizeBy: none
+		sourceColumn: ship_mode_priority
+
+	partition DimShipMode = m
+		mode: import
+		source =
+				let
+					    Source = Databricks.Catalogs("dbc-f88d29ce-4aa2.cloud.databricks.com", "/sql/1.0/warehouses/6510da50329f1e85", null),
+					    workspace_Database = Source{[Name="workspace",Kind="Database"]}[Data],
+					    databrickspractice_Schema = workspace_Database{[Name="databrickspractice",Kind="Schema"]}[Data],
+					    View = databrickspractice_Schema{[Name="vw_smpl_dim_ship_mode",Kind="View"]}[Data]
+					in
+					    View
+

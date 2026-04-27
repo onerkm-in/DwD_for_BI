@@ -47,12 +47,12 @@
                 },
                 "token": {
                     "displayName": "Access Token (Optional)",
-                    "description": "Direct and Gateway mode only. A Databricks Personal Access Token for browser-to-Databricks calls. Leave blank when the proxy handles authentication.",
+                    "description": "Databricks Genie Direct and Databricks AI Gateway modes only. A Databricks Personal Access Token for browser-to-Databricks calls. Leave blank when the proxy handles authentication.",
                     "type": { "text": true }
                 },
                 "spaceId": {
                     "displayName": "Genie Space ID (Optional)",
-                    "description": "Direct and Gateway mode only. The Genie room or space identifier for this report. In proxy mode the profile provides this automatically.",
+                    "description": "Databricks Genie Direct and Databricks AI Gateway modes only. The Genie Space identifier for this report. In proxy mode the profile provides this automatically.",
                     "type": { "text": true }
                 },
                 "warehouseId": {
@@ -135,24 +135,24 @@
                 },
                 "connectionMode": {
                     "displayName": "Connection Mode",
-                    "description": "Auto: proxy when API Base URL is set, else Direct. Proxy: route through proxy server (recommended). Direct: browser calls Genie REST (dev/demo). Gateway: Databricks AI Gateway. Azure OpenAI / AWS Bedrock: route through proxy to those backends.",
+                    "description": "Auto: proxy when Proxy URL is set, else Direct. Proxy: route through the UniBridge AI Proxy (recommended). Direct: browser calls Databricks Genie REST (dev/demo). Genie Supervisor Agent: proxy-hosted multi-space supervisor. Databricks AI Gateway: experimental MCP/Gateway route. Azure OpenAI / AWS Bedrock: route through the UniBridge AI Proxy.",
                     "type": { "enumeration": [
-                        { "value": "auto",         "displayName": "Auto  —  proxy if URL set, else direct" },
-                        { "value": "proxy",        "displayName": "Proxy  —  via proxy server  (recommended)" },
-                        { "value": "direct",       "displayName": "Direct  —  Genie REST  (dev / demo)" },
-                        { "value": "gateway",      "displayName": "Gateway  —  Databricks AI Gateway" },
-                        { "value": "azure-openai", "displayName": "Azure OpenAI  —  via proxy" },
-                        { "value": "bedrock",      "displayName": "AWS Bedrock  —  via proxy" },
-                        { "value": "supervisor",   "displayName": "Supervisor Agent  —  Mosaic AI orchestrator" }
+                        { "value": "auto",         "displayName": "Auto — use Proxy if configured, otherwise Direct" },
+                        { "value": "proxy",        "displayName": "Databricks Genie via UniBridge AI Proxy (recommended)" },
+                        { "value": "direct",       "displayName": "Databricks Genie Direct (dev/demo)" },
+                        { "value": "supervisor",   "displayName": "Genie Supervisor Agent (multi-space) via UniBridge AI Proxy" },
+                        { "value": "gateway",      "displayName": "Databricks AI Gateway (experimental)" },
+                        { "value": "azure-openai", "displayName": "Azure OpenAI via UniBridge AI Proxy" },
+                        { "value": "bedrock",      "displayName": "AWS Bedrock via UniBridge AI Proxy" }
                     ] }
                 },
                 "supervisorEndpoint": {
-                    "displayName": "Supervisor Agent Endpoint",
+                    "displayName": "Genie Supervisor Agent Endpoint",
                     "description": "Supervisor mode only. Databricks Mosaic AI serving endpoint URL.",
                     "type": { "text": true }
                 },
                 "supervisorAgentName": {
-                    "displayName": "Supervisor Agent Name",
+                    "displayName": "Genie Supervisor Agent Name",
                     "description": "Optional display label for the supervisor shown in the visual header.",
                     "type": { "text": true }
                 },
@@ -224,6 +224,11 @@
                         { "value": "on",   "displayName": "On  —  always compact" },
                         { "value": "off",  "displayName": "Off  —  never compact" }
                     ] }
+                },
+                "showSetupAccess": {
+                    "displayName": "Show Setup in Status Panel",
+                    "description": "When enabled, the Connected / status capsule opens a Setup tab inside Developer Tools for author/admin configuration. Keep disabled for clutter-free consumer reports.",
+                    "type": { "bool": true }
                 }
             }
         },

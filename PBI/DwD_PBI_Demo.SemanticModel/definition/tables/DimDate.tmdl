@@ -1,0 +1,93 @@
+table DimDate
+	lineageTag: 4405b745-85f2-42dc-b67c-1cf103cf7383
+	dataCategory: Time
+
+	column date_key
+		dataType: dateTime
+		isKey
+		formatString: yyyy-mm-dd
+		lineageTag: cd838b29-df4c-46f4-a021-2ea76baed758
+		summarizeBy: none
+		sourceColumn: date_key
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column year
+		dataType: int64
+		formatString: 0
+		lineageTag: eebb7d79-47f3-4380-978b-099c1b919a6e
+		summarizeBy: none
+		sourceColumn: year
+
+	column quarter
+		dataType: int64
+		formatString: 0
+		lineageTag: 8562e7cf-faa0-4757-9477-8015d4d8aa38
+		summarizeBy: none
+		sourceColumn: quarter
+
+	column year_quarter
+		dataType: string
+		lineageTag: cb858214-43b2-4974-b08d-4a4d34384d0f
+		summarizeBy: none
+		sourceColumn: year_quarter
+
+	column month
+		dataType: int64
+		formatString: 0
+		lineageTag: 8b5a69a4-2429-4740-9f7e-213f653ea2e0
+		summarizeBy: none
+		sourceColumn: month
+
+	column month_name
+		dataType: string
+		lineageTag: a099f1a2-3161-4dc2-9081-aac3bcb59ecb
+		summarizeBy: none
+		sourceColumn: month_name
+		sortByColumn: month
+
+	column year_month
+		dataType: string
+		lineageTag: 50d08aab-feb6-4159-bf8c-6de92a6fbf37
+		summarizeBy: none
+		sourceColumn: year_month
+
+	column day
+		dataType: int64
+		formatString: 0
+		lineageTag: a6470d0c-5296-4487-bb0a-5b956c538ade
+		summarizeBy: none
+		sourceColumn: day
+
+	column day_of_week
+		dataType: int64
+		formatString: 0
+		lineageTag: c755a363-dfa0-4ec6-b146-7a7e894f235d
+		summarizeBy: none
+		sourceColumn: day_of_week
+
+	column day_name
+		dataType: string
+		lineageTag: 584e73fe-f8fa-4668-b5d2-c635e00291ac
+		summarizeBy: none
+		sourceColumn: day_name
+		sortByColumn: day_of_week
+
+	column is_weekend
+		dataType: boolean
+		formatString: """TRUE"";""TRUE"";""FALSE"""
+		lineageTag: 32adb49c-15dd-42aa-baed-dd8647d1e961
+		summarizeBy: none
+		sourceColumn: is_weekend
+
+	partition DimDate = m
+		mode: import
+		source =
+				let
+					    Source = Databricks.Catalogs("dbc-f88d29ce-4aa2.cloud.databricks.com", "/sql/1.0/warehouses/6510da50329f1e85", null),
+					    workspace_Database = Source{[Name="workspace",Kind="Database"]}[Data],
+					    databrickspractice_Schema = workspace_Database{[Name="databrickspractice",Kind="Schema"]}[Data],
+					    View = databrickspractice_Schema{[Name="vw_smpl_dim_date",Kind="View"]}[Data]
+					in
+					    View
+

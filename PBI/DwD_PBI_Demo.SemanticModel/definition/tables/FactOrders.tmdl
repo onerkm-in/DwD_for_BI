@@ -1,0 +1,119 @@
+table FactOrders
+	lineageTag: 9c4e3d8d-1d0e-4c70-8240-8bcb0d8521a4
+
+	column row_id
+		dataType: int64
+		isKey
+		formatString: 0
+		lineageTag: 647e9036-67ab-4295-a844-9825b324e65f
+		summarizeBy: none
+		sourceColumn: row_id
+
+	column order_id
+		dataType: string
+		lineageTag: 04b25b37-709e-401e-9181-6de61ba2cbb7
+		summarizeBy: none
+		sourceColumn: order_id
+
+	column order_date
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		lineageTag: 57b9de10-ff32-4bdd-b2ac-5f616d063041
+		summarizeBy: none
+		sourceColumn: order_date
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column ship_date
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		lineageTag: 24421e53-83af-4030-9518-8dc01fc3c34a
+		summarizeBy: none
+		sourceColumn: ship_date
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column days_to_ship
+		dataType: int64
+		formatString: 0
+		lineageTag: 27e8c59b-ce86-4566-8525-1598ee518417
+		summarizeBy: average
+		sourceColumn: days_to_ship
+
+	column customer_id
+		dataType: string
+		lineageTag: 695f687d-bfdc-4fe0-b9d3-1fbb5f903439
+		summarizeBy: none
+		sourceColumn: customer_id
+
+	column product_id
+		dataType: string
+		lineageTag: ba905340-89b0-4809-9b87-9b272ecf9221
+		summarizeBy: none
+		sourceColumn: product_id
+
+	column geo_key
+		dataType: string
+		isHidden
+		lineageTag: 7907083e-b13e-46cd-af88-e7c78efc1603
+		summarizeBy: none
+		sourceColumn: geo_key
+
+	column region
+		dataType: string
+		lineageTag: 9a7087cf-5451-449a-bc67-1381f2b9bef1
+		summarizeBy: none
+		sourceColumn: region
+
+	column ship_mode
+		dataType: string
+		lineageTag: f63b74dd-2410-4d2d-8d02-32909ce993d2
+		summarizeBy: none
+		sourceColumn: ship_mode
+
+	column sales
+		dataType: double
+		formatString: \$#,0.00;(\$#,0.00);\$#,0.00
+		lineageTag: f9aec689-2bcf-40fc-974d-c250b1fc38b5
+		summarizeBy: sum
+		sourceColumn: sales
+
+	column quantity
+		dataType: int64
+		formatString: 0
+		lineageTag: f8d17e59-1441-4fc2-8853-9e76371a13c1
+		summarizeBy: sum
+		sourceColumn: quantity
+
+	column discount
+		dataType: double
+		formatString: 0.00%;-0.00%;0.00%
+		lineageTag: 9b2d2452-ab23-4478-a63c-8344e91c3e4a
+		summarizeBy: average
+		sourceColumn: discount
+
+	column profit
+		dataType: double
+		formatString: \$#,0.00;(\$#,0.00);\$#,0.00
+		lineageTag: 68b98f86-3056-4c4a-884b-bb5fc714b8b9
+		summarizeBy: sum
+		sourceColumn: profit
+
+	column is_returned
+		dataType: boolean
+		formatString: """TRUE"";""TRUE"";""FALSE"""
+		lineageTag: 0a532870-140a-426e-856e-1e97fc2567c7
+		summarizeBy: none
+		sourceColumn: is_returned
+
+	partition FactOrders = m
+		mode: import
+		source =
+				let
+					    Source = Databricks.Catalogs("dbc-f88d29ce-4aa2.cloud.databricks.com", "/sql/1.0/warehouses/6510da50329f1e85", null),
+					    workspace_Database = Source{[Name="workspace",Kind="Database"]}[Data],
+					    databrickspractice_Schema = workspace_Database{[Name="databrickspractice",Kind="Schema"]}[Data],
+					    View = databrickspractice_Schema{[Name="vw_smpl_fct_orders",Kind="View"]}[Data]
+					in
+					    View
+

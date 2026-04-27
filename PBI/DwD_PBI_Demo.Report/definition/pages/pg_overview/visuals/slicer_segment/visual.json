@@ -1,0 +1,36 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.8.0/schema.json",
+  "name": "slicer_segment",
+  "position": {
+    "x": 808,
+    "y": 572,
+    "z": 0,
+    "height": 140,
+    "width": 460
+  },
+  "visual": {
+    "visualType": "slicer",
+    "query": {
+      "queryState": {
+        "Values": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "DimCustomer"
+                    }
+                  },
+                  "Property": "segment"
+                }
+              },
+              "queryRef": "DimCustomer.segment",
+              "active": true
+            }
+          ]
+        }
+      }
+    }
+  }
+}
