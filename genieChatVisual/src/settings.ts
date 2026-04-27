@@ -85,6 +85,8 @@ export interface GenieVisualSettings {
     supervisorAutoFusion: boolean;
     // Multi-space
     multiSpaceEnabled: boolean;
+    /** Number of additional helper slots to expose (IDEA-011). 1-9. */
+    multiSpaceCount: number;
     space2Label: string;
     space2AssistantProfile: string;
     space2SpaceId: string;
@@ -100,6 +102,36 @@ export interface GenieVisualSettings {
     space4SpaceId: string;
     space4Host: string;
     space4Token: string;
+    space5Label: string;
+    space5AssistantProfile: string;
+    space5SpaceId: string;
+    space5Host: string;
+    space5Token: string;
+    space6Label: string;
+    space6AssistantProfile: string;
+    space6SpaceId: string;
+    space6Host: string;
+    space6Token: string;
+    space7Label: string;
+    space7AssistantProfile: string;
+    space7SpaceId: string;
+    space7Host: string;
+    space7Token: string;
+    space8Label: string;
+    space8AssistantProfile: string;
+    space8SpaceId: string;
+    space8Host: string;
+    space8Token: string;
+    space9Label: string;
+    space9AssistantProfile: string;
+    space9SpaceId: string;
+    space9Host: string;
+    space9Token: string;
+    space10Label: string;
+    space10AssistantProfile: string;
+    space10SpaceId: string;
+    space10Host: string;
+    space10Token: string;
     // Header & layout (Phase A wiring; rendering hooks land in Phase B/C)
     headerTitle: string;
     headerSubtitle: string;
@@ -610,7 +642,7 @@ class DeveloperGroup extends FormattingSettingsGroup {
 class MultiSpaceGroup extends FormattingSettingsGroup {
     name = "multiSpace";
     displayName = "🔗 1b · Additional Spaces";
-    description = "Connect to up to 3 additional Genie Spaces. Set a Label to activate each space — it appears as a tab in the visual header. All spaces share the same Connection Mode and Proxy URL. Leave Host and Token blank to inherit from the primary connection.";
+    description = "Connect to up to 9 additional Genie Spaces (10 total counting the primary). Set a Label to activate each space — it appears as a tab in the visual header. All spaces share the same Connection Mode and Proxy URL. Leave Host and Token blank to inherit from the primary connection.";
     visible = false;
 
     multiSpaceEnabled = new formattingSettings.ToggleSwitch({
@@ -618,6 +650,29 @@ class MultiSpaceGroup extends FormattingSettingsGroup {
         displayName: "Enable Multiple Spaces",
         description: "When ON, a space selector appears in the visual header. Each space maintains completely independent conversation history. Turn OFF to restore single-space mode without losing settings.",
         value: false
+    });
+
+    // IDEA-011: count picker for additional helper slots. The primary
+    // space is always present; this drives how many extras are revealed
+    // by the in-visual Setup form. Values above the configured count are
+    // ignored at runtime even if their fields are populated, so toggling
+    // the count down doesn't lose configured slot data.
+    multiSpaceCount = new formattingSettings.ItemDropdown({
+        name: "multiSpaceCount",
+        displayName: "Additional Spaces (count)",
+        description: "How many additional Genie Spaces to expose (1-9, primary excluded). The Setup form reveals only the matching number of slots so authors aren't overwhelmed with empty fields. Defaults to 3 for compatibility with existing reports.",
+        items: [
+            { value: "1", displayName: "1 additional" },
+            { value: "2", displayName: "2 additional" },
+            { value: "3", displayName: "3 additional" },
+            { value: "4", displayName: "4 additional" },
+            { value: "5", displayName: "5 additional" },
+            { value: "6", displayName: "6 additional" },
+            { value: "7", displayName: "7 additional" },
+            { value: "8", displayName: "8 additional" },
+            { value: "9", displayName: "9 additional" }
+        ],
+        value: { value: "3", displayName: "3 additional" }
     });
 
     // ── Space 2 ──
@@ -731,11 +786,59 @@ class MultiSpaceGroup extends FormattingSettingsGroup {
         value: ""
     });
 
+    // ── Spaces 5-9 (IDEA-011 picker slots) ──
+    // The slots beyond Space 4 follow the same shape. Names are stable so
+    // the format-pane storage round-trips even if a future change reduces
+    // the on-screen count. visible: false on the group keeps these out of
+    // the format pane (operational settings live in Setup).
+    space5Label = new formattingSettings.TextInput({ name: "space5Label", displayName: "Space 5 · Label", description: "Short display name. Leave blank to disable Space 5.", placeholder: "e.g. Compliance", value: "" });
+    space5AssistantProfile = new formattingSettings.TextInput({ name: "space5AssistantProfile", displayName: "Space 5 · Proxy Profile", description: "Proxy profile name. Leave blank for the default.", placeholder: "default", value: "" });
+    space5SpaceId = new formattingSettings.TextInput({ name: "space5SpaceId", displayName: "Space 5 · Genie Space ID", description: "Direct/Gateway only.", placeholder: "01f1••••••••••••••••••••••••••••", value: "" });
+    space5Host = new formattingSettings.TextInput({ name: "space5Host", displayName: "Space 5 · Workspace URL  (optional)", description: "Inherits primary if blank.", placeholder: "(inherits primary)", value: "" });
+    space5Token = new formattingSettings.TextInput({ name: "space5Token", displayName: "Space 5 · Access Token  (optional)", description: "Inherits primary if blank. Direct mode only.", placeholder: "(inherits primary)", value: "" });
+
+    space6Label = new formattingSettings.TextInput({ name: "space6Label", displayName: "Space 6 · Label", description: "Short display name. Leave blank to disable Space 6.", placeholder: "e.g. Marketing", value: "" });
+    space6AssistantProfile = new formattingSettings.TextInput({ name: "space6AssistantProfile", displayName: "Space 6 · Proxy Profile", description: "Proxy profile name. Leave blank for the default.", placeholder: "default", value: "" });
+    space6SpaceId = new formattingSettings.TextInput({ name: "space6SpaceId", displayName: "Space 6 · Genie Space ID", description: "Direct/Gateway only.", placeholder: "01f1••••••••••••••••••••••••••••", value: "" });
+    space6Host = new formattingSettings.TextInput({ name: "space6Host", displayName: "Space 6 · Workspace URL  (optional)", description: "Inherits primary if blank.", placeholder: "(inherits primary)", value: "" });
+    space6Token = new formattingSettings.TextInput({ name: "space6Token", displayName: "Space 6 · Access Token  (optional)", description: "Inherits primary if blank. Direct mode only.", placeholder: "(inherits primary)", value: "" });
+
+    space7Label = new formattingSettings.TextInput({ name: "space7Label", displayName: "Space 7 · Label", description: "Short display name. Leave blank to disable Space 7.", placeholder: "e.g. Logistics", value: "" });
+    space7AssistantProfile = new formattingSettings.TextInput({ name: "space7AssistantProfile", displayName: "Space 7 · Proxy Profile", description: "Proxy profile name. Leave blank for the default.", placeholder: "default", value: "" });
+    space7SpaceId = new formattingSettings.TextInput({ name: "space7SpaceId", displayName: "Space 7 · Genie Space ID", description: "Direct/Gateway only.", placeholder: "01f1••••••••••••••••••••••••••••", value: "" });
+    space7Host = new formattingSettings.TextInput({ name: "space7Host", displayName: "Space 7 · Workspace URL  (optional)", description: "Inherits primary if blank.", placeholder: "(inherits primary)", value: "" });
+    space7Token = new formattingSettings.TextInput({ name: "space7Token", displayName: "Space 7 · Access Token  (optional)", description: "Inherits primary if blank. Direct mode only.", placeholder: "(inherits primary)", value: "" });
+
+    space8Label = new formattingSettings.TextInput({ name: "space8Label", displayName: "Space 8 · Label", description: "Short display name. Leave blank to disable Space 8.", placeholder: "e.g. Quality", value: "" });
+    space8AssistantProfile = new formattingSettings.TextInput({ name: "space8AssistantProfile", displayName: "Space 8 · Proxy Profile", description: "Proxy profile name. Leave blank for the default.", placeholder: "default", value: "" });
+    space8SpaceId = new formattingSettings.TextInput({ name: "space8SpaceId", displayName: "Space 8 · Genie Space ID", description: "Direct/Gateway only.", placeholder: "01f1••••••••••••••••••••••••••••", value: "" });
+    space8Host = new formattingSettings.TextInput({ name: "space8Host", displayName: "Space 8 · Workspace URL  (optional)", description: "Inherits primary if blank.", placeholder: "(inherits primary)", value: "" });
+    space8Token = new formattingSettings.TextInput({ name: "space8Token", displayName: "Space 8 · Access Token  (optional)", description: "Inherits primary if blank. Direct mode only.", placeholder: "(inherits primary)", value: "" });
+
+    space9Label = new formattingSettings.TextInput({ name: "space9Label", displayName: "Space 9 · Label", description: "Short display name. Leave blank to disable Space 9.", placeholder: "e.g. R&D", value: "" });
+    space9AssistantProfile = new formattingSettings.TextInput({ name: "space9AssistantProfile", displayName: "Space 9 · Proxy Profile", description: "Proxy profile name. Leave blank for the default.", placeholder: "default", value: "" });
+    space9SpaceId = new formattingSettings.TextInput({ name: "space9SpaceId", displayName: "Space 9 · Genie Space ID", description: "Direct/Gateway only.", placeholder: "01f1••••••••••••••••••••••••••••", value: "" });
+    space9Host = new formattingSettings.TextInput({ name: "space9Host", displayName: "Space 9 · Workspace URL  (optional)", description: "Inherits primary if blank.", placeholder: "(inherits primary)", value: "" });
+    space9Token = new formattingSettings.TextInput({ name: "space9Token", displayName: "Space 9 · Access Token  (optional)", description: "Inherits primary if blank. Direct mode only.", placeholder: "(inherits primary)", value: "" });
+
+    space10Label = new formattingSettings.TextInput({ name: "space10Label", displayName: "Space 10 · Label", description: "Short display name. Leave blank to disable Space 10.", placeholder: "e.g. Strategy", value: "" });
+    space10AssistantProfile = new formattingSettings.TextInput({ name: "space10AssistantProfile", displayName: "Space 10 · Proxy Profile", description: "Proxy profile name. Leave blank for the default.", placeholder: "default", value: "" });
+    space10SpaceId = new formattingSettings.TextInput({ name: "space10SpaceId", displayName: "Space 10 · Genie Space ID", description: "Direct/Gateway only.", placeholder: "01f1••••••••••••••••••••••••••••", value: "" });
+    space10Host = new formattingSettings.TextInput({ name: "space10Host", displayName: "Space 10 · Workspace URL  (optional)", description: "Inherits primary if blank.", placeholder: "(inherits primary)", value: "" });
+    space10Token = new formattingSettings.TextInput({ name: "space10Token", displayName: "Space 10 · Access Token  (optional)", description: "Inherits primary if blank. Direct mode only.", placeholder: "(inherits primary)", value: "" });
+
     slices = [
         this.multiSpaceEnabled,
+        this.multiSpaceCount,
         this.space2Label, this.space2AssistantProfile, this.space2SpaceId, this.space2Host, this.space2Token,
         this.space3Label, this.space3AssistantProfile, this.space3SpaceId, this.space3Host, this.space3Token,
-        this.space4Label, this.space4AssistantProfile, this.space4SpaceId, this.space4Host, this.space4Token
+        this.space4Label, this.space4AssistantProfile, this.space4SpaceId, this.space4Host, this.space4Token,
+        this.space5Label, this.space5AssistantProfile, this.space5SpaceId, this.space5Host, this.space5Token,
+        this.space6Label, this.space6AssistantProfile, this.space6SpaceId, this.space6Host, this.space6Token,
+        this.space7Label, this.space7AssistantProfile, this.space7SpaceId, this.space7Host, this.space7Token,
+        this.space8Label, this.space8AssistantProfile, this.space8SpaceId, this.space8Host, this.space8Token,
+        this.space9Label, this.space9AssistantProfile, this.space9SpaceId, this.space9Host, this.space9Token,
+        this.space10Label, this.space10AssistantProfile, this.space10SpaceId, this.space10Host, this.space10Token
     ];
 }
 
@@ -830,6 +933,7 @@ export function toGenieVisualSettings(model: VisualFormattingSettingsModel): Gen
         supervisorAutoFusion:  g.supervisor.supervisorAutoFusion.value,
         // Multi-space
         multiSpaceEnabled:     g.multiSpace.multiSpaceEnabled.value,
+        multiSpaceCount:       Math.min(9, Math.max(1, parseInt(String(g.multiSpace.multiSpaceCount.value?.value ?? "3"), 10) || 3)),
         space2Label:           g.multiSpace.space2Label.value,
         space2AssistantProfile:g.multiSpace.space2AssistantProfile.value,
         space2SpaceId:         g.multiSpace.space2SpaceId.value,
@@ -845,6 +949,36 @@ export function toGenieVisualSettings(model: VisualFormattingSettingsModel): Gen
         space4SpaceId:         g.multiSpace.space4SpaceId.value,
         space4Host:            g.multiSpace.space4Host.value,
         space4Token:           g.multiSpace.space4Token.value,
+        space5Label:           g.multiSpace.space5Label.value,
+        space5AssistantProfile:g.multiSpace.space5AssistantProfile.value,
+        space5SpaceId:         g.multiSpace.space5SpaceId.value,
+        space5Host:            g.multiSpace.space5Host.value,
+        space5Token:           g.multiSpace.space5Token.value,
+        space6Label:           g.multiSpace.space6Label.value,
+        space6AssistantProfile:g.multiSpace.space6AssistantProfile.value,
+        space6SpaceId:         g.multiSpace.space6SpaceId.value,
+        space6Host:            g.multiSpace.space6Host.value,
+        space6Token:           g.multiSpace.space6Token.value,
+        space7Label:           g.multiSpace.space7Label.value,
+        space7AssistantProfile:g.multiSpace.space7AssistantProfile.value,
+        space7SpaceId:         g.multiSpace.space7SpaceId.value,
+        space7Host:            g.multiSpace.space7Host.value,
+        space7Token:           g.multiSpace.space7Token.value,
+        space8Label:           g.multiSpace.space8Label.value,
+        space8AssistantProfile:g.multiSpace.space8AssistantProfile.value,
+        space8SpaceId:         g.multiSpace.space8SpaceId.value,
+        space8Host:            g.multiSpace.space8Host.value,
+        space8Token:           g.multiSpace.space8Token.value,
+        space9Label:           g.multiSpace.space9Label.value,
+        space9AssistantProfile:g.multiSpace.space9AssistantProfile.value,
+        space9SpaceId:         g.multiSpace.space9SpaceId.value,
+        space9Host:            g.multiSpace.space9Host.value,
+        space9Token:           g.multiSpace.space9Token.value,
+        space10Label:           g.multiSpace.space10Label.value,
+        space10AssistantProfile:g.multiSpace.space10AssistantProfile.value,
+        space10SpaceId:         g.multiSpace.space10SpaceId.value,
+        space10Host:            g.multiSpace.space10Host.value,
+        space10Token:           g.multiSpace.space10Token.value,
         // Header & layout
         headerTitle:           g.header.headerTitle.value,
         headerSubtitle:        g.header.headerSubtitle.value,

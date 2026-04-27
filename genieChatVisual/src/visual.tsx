@@ -123,7 +123,7 @@ type StageStatus = "idle" | "pending" | "running" | "done" | "error";
 
 // ─── Multi-space types & utility ──────────────────────────────────────────────
 
-type SpaceKey = "space1" | "space2" | "space3" | "space4";
+type SpaceKey = "space1" | "space2" | "space3" | "space4" | "space5" | "space6" | "space7" | "space8" | "space9" | "space10";
 
 interface ActiveSpaceConfig {
     key: SpaceKey;
@@ -157,11 +157,25 @@ function buildActiveSpaces(settings: GenieVisualSettings, roleMode: UserMode): A
     const spaces: ActiveSpaceConfig[] = [{ key: "space1", label: "Primary", genieConfig: base }];
     if (!settings.multiSpaceEnabled) return spaces;
 
-    const extras: { key: SpaceKey; label: string; profile: string; spaceId: string; host: string; token: string }[] = [
-        { key: "space2", label: settings.space2Label, profile: settings.space2AssistantProfile, spaceId: settings.space2SpaceId, host: settings.space2Host, token: settings.space2Token },
-        { key: "space3", label: settings.space3Label, profile: settings.space3AssistantProfile, spaceId: settings.space3SpaceId, host: settings.space3Host, token: settings.space3Token },
-        { key: "space4", label: settings.space4Label, profile: settings.space4AssistantProfile, spaceId: settings.space4SpaceId, host: settings.space4Host, token: settings.space4Token },
+    // IDEA-011: 9 additional slots are persisted on disk but only the
+    // first `multiSpaceCount` slots are honoured at runtime. Slots beyond
+    // the count are effectively dormant — even if their fields are
+    // populated they don't appear as tabs or get queried by the
+    // supervisor. Toggling the count up or down doesn't lose the
+    // persisted slot data.
+    const allExtras: { key: SpaceKey; label: string; profile: string; spaceId: string; host: string; token: string }[] = [
+        { key: "space2",  label: settings.space2Label,  profile: settings.space2AssistantProfile,  spaceId: settings.space2SpaceId,  host: settings.space2Host,  token: settings.space2Token },
+        { key: "space3",  label: settings.space3Label,  profile: settings.space3AssistantProfile,  spaceId: settings.space3SpaceId,  host: settings.space3Host,  token: settings.space3Token },
+        { key: "space4",  label: settings.space4Label,  profile: settings.space4AssistantProfile,  spaceId: settings.space4SpaceId,  host: settings.space4Host,  token: settings.space4Token },
+        { key: "space5",  label: settings.space5Label,  profile: settings.space5AssistantProfile,  spaceId: settings.space5SpaceId,  host: settings.space5Host,  token: settings.space5Token },
+        { key: "space6",  label: settings.space6Label,  profile: settings.space6AssistantProfile,  spaceId: settings.space6SpaceId,  host: settings.space6Host,  token: settings.space6Token },
+        { key: "space7",  label: settings.space7Label,  profile: settings.space7AssistantProfile,  spaceId: settings.space7SpaceId,  host: settings.space7Host,  token: settings.space7Token },
+        { key: "space8",  label: settings.space8Label,  profile: settings.space8AssistantProfile,  spaceId: settings.space8SpaceId,  host: settings.space8Host,  token: settings.space8Token },
+        { key: "space9",  label: settings.space9Label,  profile: settings.space9AssistantProfile,  spaceId: settings.space9SpaceId,  host: settings.space9Host,  token: settings.space9Token },
+        { key: "space10", label: settings.space10Label, profile: settings.space10AssistantProfile, spaceId: settings.space10SpaceId, host: settings.space10Host, token: settings.space10Token },
     ];
+    const cap = Math.min(9, Math.max(1, settings.multiSpaceCount || 3));
+    const extras = allExtras.slice(0, cap);
     for (const s of extras) {
         if (!s.label.trim()) continue;
         spaces.push({
@@ -1522,6 +1536,16 @@ function App(props: AppProps) {
         props.settings.space4SpaceId,
         props.settings.space4Host,
         props.settings.space4Token,
+        // IDEA-011 — additional slot fields. Listing each Label is enough
+        // for cache-bust detection in practice; the other per-slot fields
+        // change less often. We include all five for safety.
+        props.settings.multiSpaceCount,
+        props.settings.space5Label, props.settings.space5AssistantProfile, props.settings.space5SpaceId, props.settings.space5Host, props.settings.space5Token,
+        props.settings.space6Label, props.settings.space6AssistantProfile, props.settings.space6SpaceId, props.settings.space6Host, props.settings.space6Token,
+        props.settings.space7Label, props.settings.space7AssistantProfile, props.settings.space7SpaceId, props.settings.space7Host, props.settings.space7Token,
+        props.settings.space8Label, props.settings.space8AssistantProfile, props.settings.space8SpaceId, props.settings.space8Host, props.settings.space8Token,
+        props.settings.space9Label, props.settings.space9AssistantProfile, props.settings.space9SpaceId, props.settings.space9Host, props.settings.space9Token,
+        props.settings.space10Label, props.settings.space10AssistantProfile, props.settings.space10SpaceId, props.settings.space10Host, props.settings.space10Token,
         props.settings.insightsPrompt
     ]);
 
