@@ -3152,6 +3152,32 @@
     }
 }
 
+// Multi-space slot list — each slot a fieldset card with 5 fields.
+.gn-setup-multispace-slots {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.gn-setup-multispace-slot {
+    border: 1px solid @gn-border-subtle;
+    border-radius: @gn-radius-sm;
+    padding: 10px 12px 12px;
+    margin: 0;
+    background: @gn-surface;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+
+    > legend {
+        padding: 0 6px;
+        font-size: 12px;
+        font-weight: 600;
+        color: @gn-accent;
+        margin-left: 4px;
+    }
+}
+
 // ── Process-driven Setup edit flow (IDEA-017) ─────────────────────────────
 // Step-numbered parent → child layout. Each step has a circular index, a
 // title + subtitle, and a body of cards or inputs. Steps stack vertically
