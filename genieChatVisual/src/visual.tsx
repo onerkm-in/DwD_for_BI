@@ -44,6 +44,7 @@ import {
 } from "./connectionMatrix";
 import { ProgressIndicator } from "./progressIndicator";
 import { describeGenieStatus, describeInsightsStage, formatHelperRunLabel, HelperChipView, inferIconFromLabel, ProgressStep, StepState } from "./progressVocab";
+import { SetupDraft, setupDraftFromSettings } from "./setupDraft";
 import {
     ALL_FILTER_VALUE,
     AREA_PROMPTS,
@@ -2516,120 +2517,9 @@ function App(props: AppProps) {
     );
 }
 
-type SetupDraft = {
-    // Step 1-3 — Connection
-    connectionMode: GenieVisualSettings["connectionMode"];
-    apiBaseUrl: string;
-    assistantProfile: string;
-    host: string;
-    spaceId: string;
-    warehouseId: string;
-    token: string;
-    proxyKey: string;
-    // Step 5A — AI Behaviour
-    genieFields: string;
-    domainGuidance: string;
-    sendContextToGenie: boolean;
-    insightsPrompt: string;
-    insightsCacheTtlMinutes: number;
-    refreshInsights: boolean;
-    // Step 5B — Knowledge Base
-    kbEnabled: boolean;
-    kbChartRules: boolean;
-    kbStatRules: boolean;
-    kbReportingRules: boolean;
-    // Step 5C — Security & access
-    authMode: GenieVisualSettings["authMode"];
-    ucRowFiltersEnforced: boolean;
-    ucColumnMasksEnforced: boolean;
-    // Step 5D — Multi-space
-    multiSpaceEnabled: boolean;
-    multiSpaceCount: number;
-    space2Label: string; space2AssistantProfile: string; space2SpaceId: string; space2Host: string; space2Token: string;
-    space3Label: string; space3AssistantProfile: string; space3SpaceId: string; space3Host: string; space3Token: string;
-    space4Label: string; space4AssistantProfile: string; space4SpaceId: string; space4Host: string; space4Token: string;
-    space5Label: string; space5AssistantProfile: string; space5SpaceId: string; space5Host: string; space5Token: string;
-    space6Label: string; space6AssistantProfile: string; space6SpaceId: string; space6Host: string; space6Token: string;
-    space7Label: string; space7AssistantProfile: string; space7SpaceId: string; space7Host: string; space7Token: string;
-    space8Label: string; space8AssistantProfile: string; space8SpaceId: string; space8Host: string; space8Token: string;
-    space9Label: string; space9AssistantProfile: string; space9SpaceId: string; space9Host: string; space9Token: string;
-    space10Label: string; space10AssistantProfile: string; space10SpaceId: string; space10Host: string; space10Token: string;
-    // Step 5E — Supervisor
-    supervisorEndpoint: string;
-    supervisorAgentName: string;
-    supervisorSynthesisProfile: string;
-    supervisorAutoFusion: boolean;
-    supervisorSynthesisPrompt: string;
-    // Step 5F — Header & Display
-    headerTitle: string;
-    headerSubtitle: string;
-    uiScale: GenieVisualSettings["uiScale"];
-    compactMode: GenieVisualSettings["compactMode"];
-    showSetupAccess: boolean;
-    // Step 5G — Developer surface
-    devMode: boolean;
-    showSql: boolean;
-    showTrace: boolean;
-    showGuidedFilters: boolean;
-    allowReportActions: boolean;
-};
-
-// Build a fully-populated SetupDraft from the persisted settings. Keeps
-// the App-level init and the useEffect re-sync in lockstep — if a new
-// field is added to SetupDraft, it must also be added here, otherwise
-// the field will silently default to undefined and Power BI will store
-// it as a blank.
-function setupDraftFromSettings(s: GenieVisualSettings): SetupDraft {
-    return {
-        connectionMode: s.connectionMode,
-        apiBaseUrl: s.apiBaseUrl,
-        assistantProfile: s.assistantProfile,
-        host: s.host,
-        spaceId: s.spaceId,
-        warehouseId: s.warehouseId,
-        token: s.token,
-        proxyKey: s.proxyKey,
-        genieFields: s.genieFields,
-        domainGuidance: s.domainGuidance,
-        sendContextToGenie: s.sendContextToGenie,
-        insightsPrompt: s.insightsPrompt,
-        insightsCacheTtlMinutes: s.insightsCacheTtlMinutes,
-        refreshInsights: s.refreshInsights,
-        kbEnabled: s.kbEnabled,
-        kbChartRules: s.kbChartRules,
-        kbStatRules: s.kbStatRules,
-        kbReportingRules: s.kbReportingRules,
-        authMode: s.authMode,
-        ucRowFiltersEnforced: s.ucRowFiltersEnforced,
-        ucColumnMasksEnforced: s.ucColumnMasksEnforced,
-        multiSpaceEnabled: s.multiSpaceEnabled,
-        multiSpaceCount: s.multiSpaceCount,
-        space2Label: s.space2Label, space2AssistantProfile: s.space2AssistantProfile, space2SpaceId: s.space2SpaceId, space2Host: s.space2Host, space2Token: s.space2Token,
-        space3Label: s.space3Label, space3AssistantProfile: s.space3AssistantProfile, space3SpaceId: s.space3SpaceId, space3Host: s.space3Host, space3Token: s.space3Token,
-        space4Label: s.space4Label, space4AssistantProfile: s.space4AssistantProfile, space4SpaceId: s.space4SpaceId, space4Host: s.space4Host, space4Token: s.space4Token,
-        space5Label: s.space5Label, space5AssistantProfile: s.space5AssistantProfile, space5SpaceId: s.space5SpaceId, space5Host: s.space5Host, space5Token: s.space5Token,
-        space6Label: s.space6Label, space6AssistantProfile: s.space6AssistantProfile, space6SpaceId: s.space6SpaceId, space6Host: s.space6Host, space6Token: s.space6Token,
-        space7Label: s.space7Label, space7AssistantProfile: s.space7AssistantProfile, space7SpaceId: s.space7SpaceId, space7Host: s.space7Host, space7Token: s.space7Token,
-        space8Label: s.space8Label, space8AssistantProfile: s.space8AssistantProfile, space8SpaceId: s.space8SpaceId, space8Host: s.space8Host, space8Token: s.space8Token,
-        space9Label: s.space9Label, space9AssistantProfile: s.space9AssistantProfile, space9SpaceId: s.space9SpaceId, space9Host: s.space9Host, space9Token: s.space9Token,
-        space10Label: s.space10Label, space10AssistantProfile: s.space10AssistantProfile, space10SpaceId: s.space10SpaceId, space10Host: s.space10Host, space10Token: s.space10Token,
-        supervisorEndpoint: s.supervisorEndpoint,
-        supervisorAgentName: s.supervisorAgentName,
-        supervisorSynthesisProfile: s.supervisorSynthesisProfile,
-        supervisorAutoFusion: s.supervisorAutoFusion,
-        supervisorSynthesisPrompt: s.supervisorSynthesisPrompt,
-        headerTitle: s.headerTitle,
-        headerSubtitle: s.headerSubtitle,
-        uiScale: s.uiScale,
-        compactMode: s.compactMode,
-        showSetupAccess: s.showSetupAccess,
-        devMode: s.devMode,
-        showSql: s.showSql,
-        showTrace: s.showTrace,
-        showGuidedFilters: s.showGuidedFilters,
-        allowReportActions: s.allowReportActions,
-    };
-}
+// SetupDraft + setupDraftFromSettings live in ./setupDraft so unit tests can
+// import them without pulling in the React tree. Re-exported here as a no-op
+// import so existing references inside this module keep working.
 
 function SetupPanel(props: {
     settings: GenieVisualSettings;
