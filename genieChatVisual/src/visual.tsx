@@ -107,7 +107,7 @@ import {
     pruneUnavailableFilters,
     setActiveFormatRules,
     STATIC_ACTIONS,
-    stripClarifyingQuestions,
+    extractAndStripClarifiers,
     titleCase,
     validateAssignedFields,
 } from "./visualHelpers";
@@ -362,10 +362,16 @@ function App(props: AppProps) {
     const [insightsBusyMap,      setInsightsBusyMap]      = useState<Record<string, boolean>>({});
     const [stageStatusesMap,     setStageStatusesMap]     = useState<Record<string, StageStatus[]>>({});
     const [insightsGeneratedAtMap, setInsightsGeneratedAtMap] = useState<Record<string, number | null>>({});
+    // IDEA-008: clarifying follow-up questions extracted from Insights stage
+    // content. Accumulated across stages, deduplicated, and rendered as a
+    // chip strip at the bottom of the Insights view + injected into the
+    // Chat tab's compose suggestion area when the user clicks one.
+    const [insightsFollowUps, setInsightsFollowUps] = useState<Record<string, string[]>>({});
     const insightsResult    = insightsResultMap[activeSpaceKey]    ?? null;
     const insightsBusy      = insightsBusyMap[activeSpaceKey]      ?? false;
     const stageStatuses     = stageStatusesMap[activeSpaceKey]     ?? [];
     const insightsGeneratedAt = insightsGeneratedAtMap[activeSpaceKey] ?? null;
+    const activeFollowUps   = insightsFollowUps[activeSpaceKey]    ?? [];
 
     const appliedFiltersRef = useRef<Record<string, IFilter>>({});
     const chatRef = useRef<HTMLDivElement | null>(null);
@@ -889,18 +895,42 @@ function App(props: AppProps) {
 
             setSpaceMessages(spaceKey, previous => previous.map(message => {
                 if (message.id !== pendingId) return message;
-                const enrichedActions = (response.suggestedActions?.length)
+                const baseActions = (response.suggestedActions?.length)
                     ? response.suggestedActions
                     : isClarifyingQuestion(response)
                         ? extractClarifyingActions(response.content || "", trimmed)
                         : undefined;
+                // IDEA-008: also surface trailing clarifiers from a non-pure
+                // answer ("Sales were X. Would you like to compare across
+                // regions?") as clickable chips. Append to whatever Genie or
+                // the pure-clarifier path produced. Capped at 4 chips so the
+                // suggestion strip stays compact.
+                const trailingClarifiers = extractAndStripClarifiers(response.content || "").clarifiers
+                    .slice(0, 4)
+                    .map((q, i) => ({
+                        id: `trailing-clarify-${i}`,
+                        label: q.length > 60 ? q.slice(0, 57) + "…" : q,
+                        kind: "ask" as const,
+                        prompt: q,
+                        intent: "summary" as AssistantIntent
+                    }));
+                const merged = [...(baseActions ?? []), ...trailingClarifiers];
+                // Deduplicate by lowercased prompt so a Genie-supplied action
+                // doesn't get repeated as a trailing clarifier chip.
+                const seen = new Set<string>();
+                const enrichedActions = merged.filter(a => {
+                    const k = (a.prompt || a.label || "").toLowerCase().replace(/\s+/g, " ");
+                    if (seen.has(k)) return false;
+                    seen.add(k);
+                    return true;
+                });
                 return {
                     ...response,
                     id: response.id || pendingId,
                     role: "assistant" as MessageRole,
                     viewMode: getDefaultViewMode(response, canShowSql, canShowTrace),
                     sourceQuestion: trimmed,
-                    suggestedActions: enrichedActions ?? response.suggestedActions
+                    suggestedActions: enrichedActions.length ? enrichedActions : response.suggestedActions
                 };
             }));
             if (viewerUserKey) {
@@ -1301,6 +1331,10 @@ function App(props: AppProps) {
         const initialStatuses: StageStatus[] = prompts.map((_, i) => i === 0 ? "running" : "pending");
         setSpaceStageStatuses(spaceKey, initialStatuses);
         setPendingStageTitles(titles);
+        // Reset accumulated follow-ups for this space so a fresh run starts
+        // with an empty chip strip (clarifiers from a previous run shouldn't
+        // bleed through). IDEA-008.
+        setInsightsFollowUps(prev => ({ ...prev, [spaceKey]: [] }));
 
         // Local mirror of stage statuses so the error handler can find the
         // running stage without waiting for React state to flush.
@@ -1356,7 +1390,26 @@ function App(props: AppProps) {
                     });
                 }
             );
-            contentParts[index] = stripClarifyingQuestions((response.content ?? "").trim());
+            // IDEA-008: extract clarifiers from each stage's content and
+            // route them to the chat follow-up suggestion strip instead of
+            // dropping them. The narrative cards still render the cleaned
+            // content; the questions land below as clickable chips.
+            {
+                const sc = extractAndStripClarifiers((response.content ?? "").trim());
+                contentParts[index] = sc.cleaned;
+                if (sc.clarifiers.length > 0) {
+                    setInsightsFollowUps(prevMap => {
+                        const prevList = prevMap[spaceKey] ?? [];
+                        const seen = new Set(prevList.map(q => q.toLowerCase().replace(/\s+/g, " ")));
+                        const merged = [...prevList];
+                        for (const q of sc.clarifiers) {
+                            const k = q.toLowerCase().replace(/\s+/g, " ");
+                            if (!seen.has(k)) { seen.add(k); merged.push(q); }
+                        }
+                        return { ...prevMap, [spaceKey]: merged };
+                    });
+                }
+            }
             lastResponse = response;
             const assembled = joinParts();
             setSpaceInsightsResult(spaceKey, prev => ({
@@ -1882,6 +1935,31 @@ function App(props: AppProps) {
                                     )}
                                 </div>
                             </div>
+                            {/* IDEA-008: clarifying follow-ups extracted from
+                                Insights stages. Click a chip → switch to
+                                Chat tab and submit the question as the next
+                                user message. Empty when Genie didn't surface
+                                any clarifiers, so the strip shows only when
+                                there's something useful to offer. */}
+                            {activeFollowUps.length > 0 && (
+                                <div className="gn-insights-followups">
+                                    <span className="gn-insights-followups-label">💬 Continue in Chat:</span>
+                                    {activeFollowUps.slice(0, 6).map((q, i) => (
+                                        <button
+                                            key={`fu-${i}`}
+                                            type="button"
+                                            className="gn-pill gn-pill--compact"
+                                            title={q}
+                                            onClick={() => {
+                                                setActiveTab("chat");
+                                                void runAssistant(q, "summary");
+                                            }}
+                                        >
+                                            {q.length > 80 ? q.slice(0, 77) + "…" : q}
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
                             <div className="gn-insights-actions">
                                 <button className="gn-pill" onClick={() => setActiveTab("chat")}>
                                     💬 Ask a follow-up

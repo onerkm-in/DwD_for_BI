@@ -80,6 +80,7 @@ import {
     MAX_QUESTION_CHARS,
     isCalendarYear,
     stripClarifyingQuestions,
+    extractAndStripClarifiers,
     type FormatRule,
     type ChartSeriesPoint,
     type ChartRange,
@@ -491,6 +492,55 @@ describe('stripClarifyingQuestions', () => {
     it('preserves table rows even when they have a trailing "?"', () => {
         const input = '| KPI | Value? |\n|-----|--------|\n| Sales | 100 |';
         expect(stripClarifyingQuestions(input)).toBe(input);
+    });
+});
+
+describe('extractAndStripClarifiers (IDEA-008)', () => {
+    it('returns the same cleaned text as stripClarifyingQuestions plus the extracted clarifiers', () => {
+        const input = [
+            'SITUATION: Sales declined 12%.',
+            '',
+            'Would you like to compare across regions?',
+            '',
+            'IMPLICATION: Margin compressed.'
+        ].join('\n');
+        const r = extractAndStripClarifiers(input);
+        expect(r.cleaned).toContain('SITUATION');
+        expect(r.cleaned).toContain('IMPLICATION');
+        expect(r.cleaned).not.toMatch(/Would you like/i);
+        expect(r.clarifiers).toEqual(['Would you like to compare across regions?']);
+    });
+
+    it('deduplicates the same clarifier appearing twice across stages', () => {
+        const input = [
+            'Would you like to see this by category or by region?',
+            'Some narrative.',
+            'Would you like to see this by category or by region?'
+        ].join('\n');
+        const r = extractAndStripClarifiers(input);
+        expect(r.clarifiers.length).toBe(1);
+    });
+
+    it('returns empty arrays + original cleaned content when no clarifiers present', () => {
+        const r = extractAndStripClarifiers('SITUATION: Sales are on-track.');
+        expect(r.clarifiers).toEqual([]);
+        expect(r.cleaned).toBe('SITUATION: Sales are on-track.');
+    });
+
+    it('handles null / empty input gracefully', () => {
+        expect(extractAndStripClarifiers('')).toEqual({ cleaned: '', clarifiers: [] });
+        expect(extractAndStripClarifiers(null as unknown as string)).toEqual({ cleaned: '', clarifiers: [] });
+    });
+
+    it('extracts multiple distinct clarifier variants', () => {
+        const input = [
+            'Should I include the prior year comparison?',
+            'Some content.',
+            'Are you interested in segment-level detail?',
+            'Do you want me to surface only the riskiest line items?'
+        ].join('\n');
+        const r = extractAndStripClarifiers(input);
+        expect(r.clarifiers.length).toBe(3);
     });
 });
 

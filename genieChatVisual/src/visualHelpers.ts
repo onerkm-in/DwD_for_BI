@@ -960,11 +960,47 @@ export function buildGenieRequest(
 // Only applied to insights-stage content; the chat path is untouched.
 const CLARIFIER_OPENERS = /^(?:Would you (?:like|prefer)|Do you (?:want|prefer)|Should I|Are you interested|Shall I|Can I)\b.*\?\s*$/i;
 
-export function stripClarifyingQuestions(content: string): string {
-    if (!content) return content;
+/**
+ * Extract clarifying questions from content while returning the cleaned
+ * narrative. IDEA-008: questions previously dropped by stripClarifyingQuestions
+ * are now routed to the Chat follow-up suggestion strip instead of being
+ * thrown away.
+ */
+export function extractAndStripClarifiers(content: string): { cleaned: string; clarifiers: string[] } {
+    if (!content) return { cleaned: content || "", clarifiers: [] };
     const lines = content.split(/\r?\n/);
-    const kept = lines.filter(line => !CLARIFIER_OPENERS.test(line.trim()));
-    return kept.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+    const kept: string[] = [];
+    const found: string[] = [];
+    for (const line of lines) {
+        const trimmed = line.trim();
+        if (trimmed && CLARIFIER_OPENERS.test(trimmed)) {
+            found.push(trimmed);
+        } else {
+            kept.push(line);
+        }
+    }
+    // Deduplicate while preserving order — multi-stage Insights runs often
+    // restate the same clarifier twice.
+    const seen = new Set<string>();
+    const clarifiers: string[] = [];
+    for (const q of found) {
+        const key = q.toLowerCase().replace(/\s+/g, " ");
+        if (seen.has(key)) continue;
+        seen.add(key);
+        clarifiers.push(q);
+    }
+    return {
+        cleaned: kept.join("\n").replace(/\n{3,}/g, "\n\n").trim(),
+        clarifiers
+    };
+}
+
+export function stripClarifyingQuestions(content: string): string {
+    // Preserve original null/empty passthrough so existing callers see the
+    // same return value as before the IDEA-008 extraction refactor.
+    if (content == null) return content as unknown as string;
+    if (content === "") return "";
+    return extractAndStripClarifiers(content).cleaned;
 }
 
 /* ── Message views ───────────────────────────────────────────────── */

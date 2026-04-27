@@ -34,7 +34,7 @@
 ---
 
 ## 🔵 Backlog — captured but not yet sequenced
-(Most of this section migrated to the per-issue tracker as items shipped. Remaining IDEA-006 / IDEA-008 / IDEA-009 / BUG-009 are the only open backlog items below.)
+(Most of this section migrated to the per-issue tracker as items shipped. Remaining IDEA-009 / BUG-009 are the only open backlog items below; IDEA-006 + IDEA-008 closed in Session 42.)
 
 - **BUG-013** — Supervisor fusion output leaks "Genie space" jargon and internal profile keys ("as reported by the sales Genie space", "ops and hse Genie spaces were unavailable…"). Generic-only fix: rewrite supervisor synthesis prompt + strip the phrase "Genie space" from all KB / proxy / rule strings, anonymise source-block headings. **No tenant-specific label tables.** Brainstorm citation policy (single voice vs neutral source attribution vs persona toggle) before any code. Detail in FEEDBACK_TRACKER.
 - **IDEA-015** — Guided Proxy Setup in visual Setup page. Separate Connection vs Proxy vs Backend Profile vs Advanced so report authors can configure UniBridge AI Proxy cleanly without editing JSON.
@@ -53,6 +53,7 @@
 
 | Session | Date | What |
 |---|---|---|
+| 42 | 2026-04-27 | **IDEA-008 + IDEA-006 ✅ shipped** — clarifying questions stripped from Insights narrative are now routed to a "💬 Continue in Chat" chip strip + Chat answers extract trailing clarifiers as clickable suggested actions. `/assistant/home` surfaces per-profile `suggestedQuestions` from config.json. visual vitest 469/469. |
 | 41 | 2026-04-27 | **IDEA-016 phase 2** — generic env-var profile loader (`PROXY_PROFILE_<NAME>_<FIELD>` convention). Layers per-field with config.json profiles (env wins). 7 new jest cases. proxy jest 77/77. |
 | 40 | 2026-04-27 | **"Address everything" sweep — Waves 1-5** — IDEA-015 follow-ups (authMode in /health, draft-driven test buttons, "how to start proxy" help), IDEA-004 simplified landing (hero removed), IDEA-011 multi-space picker (1-9 additional, 10 total), IDEA-016 read-through `profileRegistry` scaffolding, Gateway MCP gap doc. Visual vitest 464/464 · proxy jest 70/70. |
 | 39 | 2026-04-27 | **BUG-002 ✅ FIXED + IDEA-015 partial** — `GenieClient.checkProxyHealth` + auto-running ProxyStatusBanner at the top of Setup (green/red/amber/neutral). Authors see "Proxy offline" the moment it happens. vitest 464/464. |
@@ -89,9 +90,9 @@ See [auto-memory `roadmap_architecture.md`](C:\Users\rajes\.claude\projects\d--W
 
 ## 📋 Test counts (last green)
 
-- vitest: **464/464**
-- proxy jest: **77/77** (70 + 7 env-profile loader)
+- vitest: **469/469** (+5 IDEA-008 cases)
+- proxy jest: **77/77**
 - tsc / eslint: clean
-- `.\build.ps1`: PASS — `.pbiviz` 212.3 KB
+- `.\build.ps1`: PASS — `.pbiviz` 212.8 KB
 
-_Last updated: Session 41 — IDEA-016 phase 2 env-var profile loader; Gateway parked (2026-04-27)_
+_Last updated: Session 42 — IDEA-008 + IDEA-006 (clarifier follow-ups + curated suggestions) (2026-04-27)_

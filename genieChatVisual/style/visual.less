@@ -3493,6 +3493,28 @@
     letter-spacing: 0.03em;
     margin-right: 4px;
 }
+
+// IDEA-008 — clarifier follow-ups extracted from Insights stages.
+// Same shape as .gn-insights-suggestions but distinct colour to read as
+// a "Continue in Chat" affordance rather than a "tweak the summary"
+// affordance.
+.gn-insights-followups {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 12px;
+    padding: 10px 12px;
+    border: 1px dashed @gn-border-subtle;
+    border-radius: @gn-radius-sm;
+    background: @gn-accent-subtle;
+}
+.gn-insights-followups-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: @gn-text-muted;
+    margin-right: 4px;
+}
 .gn-insights-meta {
     display: flex;
     align-items: center;

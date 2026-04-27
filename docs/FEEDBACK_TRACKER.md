@@ -414,10 +414,20 @@ The visual currently includes an internal "Filters" section that renders dropdow
 ### IDEA-006 — Replace Static "Quick Start/Try Asking" with Dynamic Questions
 | Field | Detail |
 |---|---|
-| **Component** | `src/visual.tsx` → `WelcomeSection` |
+| **Component** | `proxy/server.js` `/assistant/home` · `proxy/config.example.json` per-profile field |
 | **Reported** | 2026-04-25 |
+| **Resolved** | 2026-04-27 (Session 42) |
 | **Type** | 🚀 Feature Exploration |
-| **Status** | 🔵 Pending |
+| **Status** | ✅ Shipped (config-driven phase) — Genie API discovery deferred |
+
+**Resolution (2026-04-27, Session 42)**
+- Profiles in `proxy/config.json` may now declare an optional `suggestedQuestions: ["…", "…"]` array (also exposable via env: `PROXY_PROFILE_<NAME>_SUGGESTED_QUESTIONS=comma,separated,list` — IDEA-016 phase 2 hook).
+- `/assistant/home` returns those as `suggestedActions` (kind: `ask`, prompt: the verbatim question, intent: `summary`). Up to 8 chips, sorted in declaration order.
+- The visual's existing `mergeHomePayload` already prefers remote `suggestedActions` over local `STATIC_ACTIONS`, so the change automatically flows into the WelcomeSection chip strip whenever a profile declares the field.
+- Authors curate space-specific starter questions per profile without code changes — no Databricks API call required.
+
+**Deferred (next phase if needed)**
+Discovering Genie's own `curated_questions` from `/api/2.0/genie/spaces/{spaceId}` requires a real Databricks REST call from the proxy. Not urgent — the config-driven path covers the headline use case (different starter questions per Genie space). Pick this up if author curation becomes a maintenance burden.
 
 **Description**  
 The static "Quick Start" and "Try Asking" sections on the Chat landing page are seen as less useful than dynamic, data-driven questions. The user suggests replacing these with proposed questions derived from the actual report data or retrieved directly from the Databricks Genie "Home" API.
@@ -523,10 +533,18 @@ Two-tier cache (`insightsCache.ts`) — module-level Map for instant in-session 
 ### IDEA-008 — Route Genie Clarifying Questions to Chat Follow-ups
 | Field | Detail |
 |---|---|
-| **Component** | `genieChatVisual/src/visual.tsx` (Chat follow-ups) + `stripClarifyingQuestions` returns the stripped lines |
+| **Component** | `genieChatVisual/src/visualHelpers.ts` `extractAndStripClarifiers` · `genieChatVisual/src/visual.tsx` (Insights follow-up chip strip + Chat trailing-clarifier extraction) |
 | **Reported** | 2026-04-26 |
+| **Resolved** | 2026-04-27 (Session 42) |
 | **Type** | 🚀 Feature Enhancement |
-| **Status** | 🔵 Pending |
+| **Status** | ✅ Shipped |
+
+**Resolution (2026-04-27, Session 42)**
+- New `extractAndStripClarifiers(content) → { cleaned, clarifiers }` companion to `stripClarifyingQuestions`. Returns the cleaned narrative AND the deduplicated list of extracted clarifier lines.
+- Insights flow: each stage's content is run through the new helper; clarifiers accumulate per active space in a new `insightsFollowUps` App-level state. Reset on every new run.
+- Insights view footer: a "💬 Continue in Chat" chip strip renders the accumulated clarifiers (capped at 6 visible). Clicking a chip switches to the Chat tab and submits the question as the user's next message.
+- Chat path: trailing clarifiers in any answer (not just pure-clarifier responses) are extracted and appended to the message's `suggestedActions`, capped at 4 chips, deduplicated against any Genie-supplied actions. They render below the answer through the existing `MessageCard` chip pattern.
+- 5 new vitest cases under `extractAndStripClarifiers (IDEA-008)`. `stripClarifyingQuestions` API is preserved (null/empty passthrough kept) so all earlier tests still pass.
 
 **Description**
 Currently `stripClarifyingQuestions` (BUG-010 fix) drops Genie's clarifying questions on the floor for AI Insights. They are useful signal — the user wanted them moved to the Chat tab's follow-up suggestions area instead of being lost. Tracked separately so we can implement once a clearer Chat follow-up surface is designed.

@@ -108,7 +108,9 @@ const ENV_PROFILE_FIELDS = {
     SYNTHESIS_ENDPOINT: 'synthesisEndpoint',
     SYNTHESISENDPOINT: 'synthesisEndpoint',
     SPACES: 'spaces',
-    TYPE: 'type'
+    TYPE: 'type',
+    SUGGESTED_QUESTIONS: 'suggestedQuestions',
+    SUGGESTEDQUESTIONS: 'suggestedQuestions'
 };
 
 function loadEnvProfiles(env = process.env) {
@@ -130,8 +132,8 @@ function loadEnvProfiles(env = process.env) {
         const value = env[key];
         if (value == null || value === '') continue;
         if (!out[profileName]) out[profileName] = {};
-        if (fieldName === 'spaces') {
-            out[profileName].spaces = String(value).split(',').map(s => s.trim()).filter(Boolean);
+        if (fieldName === 'spaces' || fieldName === 'suggestedQuestions') {
+            out[profileName][fieldName] = String(value).split(',').map(s => s.trim()).filter(Boolean);
         } else {
             out[profileName][fieldName] = String(value);
         }
@@ -645,14 +647,35 @@ function titleCaseProfileKey(name) {
 }
 
 // ── Home (welcome screen snapshot) ───────────────────────────────────────────
+// IDEA-006: profiles can declare a `suggestedQuestions: ["...", "..."]`
+// array in config.json (or via the env-var loader as
+// PROXY_PROFILE_<NAME>_SUGGESTED_QUESTIONS, comma-separated). When present,
+// they're surfaced here as `suggestedActions` so the visual's Welcome
+// pane / Try-Asking strip shows space-specific starter questions instead
+// of the generic static set.
 app.post('/assistant/home', (req, res) => {
     const resolved = resolveProfile(req.body, {}, req.headers);
+    const curated = resolved?.profile?.suggestedQuestions;
+    let suggestedActions = [];
+    if (Array.isArray(curated) && curated.length > 0) {
+        suggestedActions = curated
+            .map(q => typeof q === 'string' ? q.trim() : '')
+            .filter(Boolean)
+            .slice(0, 8)
+            .map((q, i) => ({
+                id: `curated-${i}`,
+                label: q.length > 60 ? q.slice(0, 57) + '…' : q,
+                kind: 'ask',
+                prompt: q,
+                intent: 'summary'
+            }));
+    }
     res.json({
         snapshot: [],
         risks: [],
         opportunities: [],
         changes: [],
-        suggestedActions: [],
+        suggestedActions,
         generatedBy: 'proxy',
         assistantProfile: resolved?.name || 'default'
     });

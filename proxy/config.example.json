@@ -16,10 +16,16 @@
             "spaceId": "SALES_SPACE_ID",
             "warehouseId": "",
             "displayName": "Sales helper",
-            "dataDomain": "sales data"
+            "dataDomain": "sales data",
+            "suggestedQuestions": [
+                "What were the top 3 categories by profit margin last quarter?",
+                "Which region declined most in revenue year-over-year?",
+                "Show me top 5 customers by total revenue."
+            ]
         },
         "_doc_displayName": "Optional. Friendly label shown in the visual's progress text and source attributions (e.g. 'Sales helper'). If omitted, falls back to a title-cased profile key.",
         "_doc_dataDomain":  "Optional. Short noun phrase for what this helper covers (e.g. 'sales data', 'customer & returns data'). Used in step text like 'Sales helper is checking sales data'. If omitted, falls back to 'the data'.",
+        "_doc_suggestedQuestions": "Optional. Per-profile starter questions surfaced as clickable chips on the visual's Welcome / Try-Asking strip (IDEA-006). Up to 8 strings. When present, replaces the generic static suggestions for this profile. Via env var: PROXY_PROFILE_<NAME>_SUGGESTED_QUESTIONS=comma,separated,list.",
         "_doc_envProfiles": "IDEA-016 phase 2 — profiles can ALSO be layered via environment variables using the convention PROXY_PROFILE_<NAME>_<FIELD> (e.g. PROXY_PROFILE_SALES_HOST, PROXY_PROFILE_SALES_TOKEN, PROXY_PROFILE_SALES_SPACE_ID, PROXY_PROFILE_SALES_DISPLAY_NAME). Env vars MERGE per-field with config.json profiles of the same name (env wins) and append new profiles that don't exist in config.json. Useful for containerised / Databricks Apps deployments where committing config.json isn't possible. Field map: HOST, TOKEN, SPACE_ID, WAREHOUSE_ID, PROXY_KEY, DISPLAY_NAME, DATA_DOMAIN, AGENT_NAME, SYNTHESIS_ENDPOINT, SPACES (comma-separated), TYPE."
     }
 }

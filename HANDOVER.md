@@ -15,6 +15,40 @@
 
 ---
 
+### Session 42 — 2026-04-27 — IDEA-008 + IDEA-006: clarifier follow-ups + curated suggestions
+
+**Status**: Both shipped. The dropped-clarifier UX described by the user — "show questions after rendering, push them to suggested questions in Chat / Ask follow-up" — now works end-to-end on both Insights and Chat surfaces. Curated starter questions per profile flow from `proxy/config.json` to the Welcome chip strip.
+
+- `[NEW]` `genieChatVisual/src/visualHelpers.ts` — `extractAndStripClarifiers(content) → { cleaned, clarifiers }`. The cleaned narrative is identical to `stripClarifyingQuestions`'s output; the clarifiers array carries the deduplicated extracted lines. `stripClarifyingQuestions` is now a thin wrapper that preserves the original null/empty passthrough so all earlier tests still pass.
+- `[UPDATED]` `genieChatVisual/src/visual.tsx` — Insights stage handler runs each `response.content` through `extractAndStripClarifiers` and accumulates the clarifiers into a new App-level `insightsFollowUps` map keyed by `activeSpaceKey`. Reset on every new run (and override / chip click) so a fresh question doesn't inherit chips from a previous answer.
+- `[NEW]` `genieChatVisual/src/visual.tsx` — Insights view footer renders a "💬 Continue in Chat" chip strip when `insightsFollowUps[activeSpaceKey]` has entries (max 6 visible). Clicking a chip switches to the Chat tab and submits the question via `runAssistant`.
+- `[UPDATED]` `genieChatVisual/src/visual.tsx` — Chat path's `runAssistant` completion handler now ALSO extracts trailing clarifiers from non-pure-clarifier answers and merges them into `suggestedActions` (capped at 4, deduplicated against any Genie-supplied actions). They render below the answer through the existing `MessageCard` chip pattern.
+- `[NEW]` `genieChatVisual/style/visual.less` — `.gn-insights-followups` and `.gn-insights-followups-label` styles. Dashed border + accent-tinted background to distinguish "Continue in Chat" affordance from the Adjust-Summary chip strip.
+- `[UPDATED]` `genieChatVisual/tests/visualHelpers.test.ts` — 5 new vitest cases under `extractAndStripClarifiers (IDEA-008)`: cleaned + clarifiers parity, deduplication across stages, no-clarifier passthrough, null/empty input, multiple distinct clarifier variants.
+- `[NEW]` `proxy/server.js` `/assistant/home` — IDEA-006 config-driven phase. Profiles in `config.json` may declare `suggestedQuestions: ["…", "…"]` (also exposable via env loader as `PROXY_PROFILE_<NAME>_SUGGESTED_QUESTIONS=comma,separated`). Up to 8 are returned as `suggestedActions` (kind: `ask`, prompt: verbatim question). The visual's existing `mergeHomePayload` already prefers remote `suggestedActions`, so the change flows automatically into the Welcome chip strip.
+- `[UPDATED]` `proxy/server.js` env-loader — `SUGGESTED_QUESTIONS` (and alias `SUGGESTEDQUESTIONS`) added to `ENV_PROFILE_FIELDS`. Comma-separated values split into the array form same shape as the file source.
+- `[UPDATED]` `proxy/config.example.json` — sales profile gains an example `suggestedQuestions` array; new `_doc_suggestedQuestions` documentation entry.
+- `[OPS]` Validation: visual vitest **469/469** (was 464; +5 IDEA-008 cases) · proxy jest 77/77 unchanged · tsc + eslint clean · `.\build.ps1` PASS · `.pbiviz` 212.8 KB. Redeployed.
+
+**`[TRIPWIRE]` — `stripClarifyingQuestions` preserves null/empty passthrough**
+The earlier API quirk (`stripClarifyingQuestions(null) === null`) is intentionally preserved by the new wrapper so callers depending on the falsy passthrough don't regress. Use `extractAndStripClarifiers` directly when you need both pieces.
+
+**`[TRIPWIRE]` — Insights follow-ups reset per run, not per chip click**
+Clicking a Continue-in-Chat chip submits the question to Chat but does NOT clear the chip strip. Re-running Insights (Apply / Refresh / chip override) is the only thing that resets `insightsFollowUps[spaceKey]`. This means a user can submit several follow-ups in sequence from the same Insights run — feature, not bug.
+
+**`[TRIPWIRE]` — Trailing-clarifier extraction in Chat is additive, not destructive**
+The chat narrative still shows the clarifier text (we don't strip from the chat content — that was an Insights-only behaviour). The chips are just an additional one-click affordance. Keeping it additive means a Genie answer that's purely a clarifier doesn't end up with empty narrative.
+
+**Live-test plan**
+1. Run AI Insights on a Genie space whose answers tend to include trailing "Would you like…?" lines.
+2. Confirm the narrative cards no longer contain those lines.
+3. Confirm a "💬 Continue in Chat" chip strip appears below the actions row.
+4. Click a chip — should switch to Chat and submit the question automatically.
+5. Switch to Chat, ask a question that returns an answer with a trailing clarifier — confirm the clarifier renders BOTH in the narrative AND as a clickable chip below the message.
+6. Configure `suggestedQuestions: [...]` on a profile in local `proxy/config.json`, restart the proxy, reload the visual on that profile — confirm the Welcome chip strip surfaces the curated questions.
+
+---
+
 ### Session 41 — 2026-04-27 — IDEA-016 phase 2: generic env-var profile loader · Gateway parked
 
 **Status**: Pluggable profile sources phase 2 shipped — operations can now layer profiles via environment variables in addition to `config.json`. Gateway MCP explicitly parked as low priority per user direction.
