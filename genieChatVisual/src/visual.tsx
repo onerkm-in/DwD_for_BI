@@ -3329,16 +3329,103 @@ function SetupEditFlow(props: {
                 </details>
 
                 <details className="gn-setup-advanced-section">
-                    <summary>B · Knowledge base <span className="gn-setup-advanced-summary-hint">org rules · chart rules · stat rules · reporting rules</span></summary>
+                    <summary>B · Knowledge base <span className="gn-setup-advanced-summary-hint">analytics intelligence · chart · stat · reporting standards</span></summary>
                     <div className="gn-setup-advanced-body">
-                        <span className="gn-setup-field-hint">Coming next commit (47.3). Fields: <code>kbEnabled</code>, <code>kbChartRules</code>, <code>kbStatRules</code>, <code>kbReportingRules</code>.</span>
+
+                        <div className="gn-setup-field gn-setup-field--toggle">
+                            <label>
+                                <input
+                                    type="checkbox"
+                                    checked={draft.kbEnabled}
+                                    onChange={e => setBool("kbEnabled", e.target.checked)}
+                                />
+                                <span>Enable analytics intelligence</span>
+                            </label>
+                            <span className="gn-setup-field-hint">Master toggle. When ON, the visual injects analytics best-practice rules (chart selection, statistical standards, reporting principles) into every Genie prompt. Turn OFF to send only your Domain Instructions + report context — useful when your guidance already covers these rules or you want to minimise token cost.</span>
+                        </div>
+
+                        <div className="gn-setup-field gn-setup-field--toggle">
+                            <label>
+                                <input
+                                    type="checkbox"
+                                    checked={draft.kbChartRules}
+                                    disabled={!draft.kbEnabled}
+                                    onChange={e => setBool("kbChartRules", e.target.checked)}
+                                />
+                                <span>Chart selection rules</span>
+                            </label>
+                            <span className="gn-setup-field-hint">Inject chart-type decision rules — which chart to use for comparison, composition, distribution, correlation, flow. Helps Genie recommend the right visualisation when asked. Requires <em>Enable analytics intelligence</em> ON.</span>
+                        </div>
+
+                        <div className="gn-setup-field gn-setup-field--toggle">
+                            <label>
+                                <input
+                                    type="checkbox"
+                                    checked={draft.kbStatRules}
+                                    disabled={!draft.kbEnabled}
+                                    onChange={e => setBool("kbStatRules", e.target.checked)}
+                                />
+                                <span>Statistical standards</span>
+                            </label>
+                            <span className="gn-setup-field-hint">Inject statistical best practices — mean vs median, outlier detection, YoY calculation, percentage-point vs %, moving averages. Reduces common data-communication errors. Requires master toggle ON.</span>
+                        </div>
+
+                        <div className="gn-setup-field gn-setup-field--toggle">
+                            <label>
+                                <input
+                                    type="checkbox"
+                                    checked={draft.kbReportingRules}
+                                    disabled={!draft.kbEnabled}
+                                    onChange={e => setBool("kbReportingRules", e.target.checked)}
+                                />
+                                <span>Reporting &amp; storytelling standards</span>
+                            </label>
+                            <span className="gn-setup-field-hint">Inject reporting principles — BLUF (bottom line up front), KPI context requirements, precision rules, annotation standards. Improves AI Insights structure and actionability. Requires master toggle ON.</span>
+                        </div>
+
                     </div>
                 </details>
 
                 <details className="gn-setup-advanced-section">
                     <summary>C · Security &amp; access <span className="gn-setup-advanced-summary-hint">auth mode · UC row filters · UC column masks</span></summary>
                     <div className="gn-setup-advanced-body">
-                        <span className="gn-setup-field-hint">Coming next commit (47.3). Fields: <code>authMode</code>, <code>ucRowFiltersEnforced</code>, <code>ucColumnMasksEnforced</code>.</span>
+
+                        <div className="gn-setup-field">
+                            <label>Authentication model</label>
+                            <select
+                                value={draft.authMode}
+                                onChange={e => setField("authMode", e.target.value)}
+                            >
+                                <option value="sharedPat">Shared PAT  —  single service identity (default)</option>
+                                <option value="oauthObo">OAuth on-behalf-of  —  per-viewer identity (proxy v2)</option>
+                            </select>
+                            <span className="gn-setup-field-hint"><strong>Shared PAT:</strong> one Databricks identity serves all report viewers — fastest to set up, suitable when all viewers should see the same data. <strong>OAuth OBO:</strong> each request carries the viewer's Power BI identity, Unity Catalog row filters and column masks apply per user. Requires a proxy configured for token exchange (see Report Author Guide).</span>
+                        </div>
+
+                        <div className="gn-setup-field gn-setup-field--toggle">
+                            <label>
+                                <input
+                                    type="checkbox"
+                                    checked={draft.ucRowFiltersEnforced}
+                                    onChange={e => setBool("ucRowFiltersEnforced", e.target.checked)}
+                                />
+                                <span>Unity Catalog row filters active</span>
+                            </label>
+                            <span className="gn-setup-field-hint">Turn ON when the Unity Catalog tables Genie reads have ROW FILTER functions applied (e.g. keyed on <code>current_user()</code>). Updates the header badge from <em>Scope-only</em> to <em>Row-filtered</em> and adds a per-user data-access hint to every Genie prompt. <strong>This is a declaration, not enforcement</strong> — actual access is governed by Unity Catalog.</span>
+                        </div>
+
+                        <div className="gn-setup-field gn-setup-field--toggle">
+                            <label>
+                                <input
+                                    type="checkbox"
+                                    checked={draft.ucColumnMasksEnforced}
+                                    onChange={e => setBool("ucColumnMasksEnforced", e.target.checked)}
+                                />
+                                <span>Unity Catalog column masks active</span>
+                            </label>
+                            <span className="gn-setup-field-hint">Turn ON when Unity Catalog column masks hide or redact restricted columns for non-privileged users. Updates the header badge and adds a column-governance hint to Genie prompts. Same caveat — this is a declaration, Unity Catalog still does the enforcement.</span>
+                        </div>
+
                     </div>
                 </details>
 
