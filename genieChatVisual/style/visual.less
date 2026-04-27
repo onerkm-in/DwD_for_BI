@@ -2997,7 +2997,7 @@
         letter-spacing: 0.02em;
     }
 
-    input, select {
+    input, select, textarea {
         width: 100%;
         padding: 8px 12px;
         border: 1px solid @gn-border;
@@ -3020,12 +3020,57 @@
             opacity: 0.7;
         }
     }
+
+    textarea {
+        resize: vertical;
+        min-height: 64px;
+        line-height: 1.45;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 12px;
+    }
 }
 
 .gn-setup-field-hint {
     font-size: 11px;
     color: @gn-text-muted;
     line-height: 1.4;
+
+    code {
+        background: @gn-bg;
+        padding: 1px 4px;
+        border-radius: 2px;
+        font-size: 10px;
+    }
+}
+
+.gn-setup-field-optional {
+    font-weight: 400;
+    color: @gn-text-muted;
+    font-size: 11px;
+    margin-left: 4px;
+}
+
+// Inline checkbox + label pair for boolean toggles inside the Advanced
+// section. Lays out the checkbox to the left of the label text, hint
+// flowing underneath at 11px muted.
+.gn-setup-field--toggle {
+    > label {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        cursor: pointer;
+        font-size: 13px;
+        color: @gn-text;
+        font-weight: 500;
+
+        > input[type="checkbox"] {
+            width: 16px;
+            height: 16px;
+            margin: 0;
+            cursor: pointer;
+            accent-color: @gn-accent;
+        }
+    }
 }
 
 .gn-setup-actions {

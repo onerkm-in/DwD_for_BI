@@ -2974,6 +2974,12 @@ function SetupEditFlow(props: {
     const setField = (name: keyof SetupDraft, value: string) => {
         setDraft(prev => ({ ...prev, [name]: value }));
     };
+    const setBool = (name: keyof SetupDraft, value: boolean) => {
+        setDraft(prev => ({ ...prev, [name]: value }));
+    };
+    const setNum = (name: keyof SetupDraft, value: number) => {
+        setDraft(prev => ({ ...prev, [name]: value }));
+    };
 
     return (
         <div className="gn-setup-panel gn-setup-flow">
@@ -3242,10 +3248,83 @@ function SetupEditFlow(props: {
                     </div>
                 </header>
 
-                <details className="gn-setup-advanced-section">
+                <details className="gn-setup-advanced-section" open>
                     <summary>A · AI behaviour <span className="gn-setup-advanced-summary-hint">domain guidance · AI Insights prompt · column hints · cache TTL</span></summary>
                     <div className="gn-setup-advanced-body">
-                        <span className="gn-setup-field-hint">Coming next commit (47.2). Fields: <code>genieFields</code>, <code>domainGuidance</code>, <code>sendContextToGenie</code>, <code>insightsPrompt</code>, <code>insightsCacheTtlMinutes</code>, <code>refreshInsights</code>.</span>
+
+                        <div className="gn-setup-field">
+                            <label>Genie Space Fields  <span className="gn-setup-field-optional">(optional)</span></label>
+                            <textarea
+                                rows={3}
+                                value={draft.genieFields}
+                                onChange={e => setField("genieFields", e.target.value)}
+                                placeholder="Country, Region, Sales, Profit, Quantity"
+                            />
+                            <span className="gn-setup-field-hint">Comma- or line-separated field names from your Genie metric view. The visual checks Power BI bindings against this list and shows an amber badge if they diverge. Leave blank to skip validation.</span>
+                        </div>
+
+                        <div className="gn-setup-field">
+                            <label>Domain-specific instructions  <span className="gn-setup-field-optional">(optional)</span></label>
+                            <textarea
+                                rows={8}
+                                value={draft.domainGuidance}
+                                onChange={e => setField("domainGuidance", e.target.value)}
+                                placeholder={"## Business Rules\n- Revenue = Net Sales after returns\n- Use FISCAL_YEAR not CALENDAR_YEAR\n\n## Formatting Standards\n| Range | Format | Example |\n|---|---|---|\n| < 1 000 | #,###.## | 567.89 |\n| ≥ 1 000 | #,### | 12 345 |"}
+                            />
+                            <span className="gn-setup-field-hint">Business rules, KPI definitions, and query hints sent to Genie on the first turn of each session. Supports a <code>## Formatting Standards</code> markdown table to control number formatting in charts and tables. Cap ~8 000 characters. For longer or report-spanning guidance, prefer the Genie Space's own General Instructions in Databricks.</span>
+                        </div>
+
+                        <div className="gn-setup-field gn-setup-field--toggle">
+                            <label>
+                                <input
+                                    type="checkbox"
+                                    checked={draft.sendContextToGenie}
+                                    onChange={e => setBool("sendContextToGenie", e.target.checked)}
+                                />
+                                <span>Send Power BI report context to Genie</span>
+                            </label>
+                            <span className="gn-setup-field-hint">ON: Power BI dimensions, measures, and active filter values are included in every Genie prompt — enables scope-aware answers. OFF: only the typed question + your Domain Instructions are sent. Turn OFF for stricter privacy.</span>
+                        </div>
+
+                        <div className="gn-setup-field">
+                            <label>Custom AI Insights prompt  <span className="gn-setup-field-optional">(optional)</span></label>
+                            <textarea
+                                rows={4}
+                                value={draft.insightsPrompt}
+                                onChange={e => setField("insightsPrompt", e.target.value)}
+                                placeholder="e.g. Summarise key KPIs, highlight trends, and flag any risks or anomalies."
+                            />
+                            <span className="gn-setup-field-hint">Override the auto-generated prompt for the AI Insights tab. Leave blank to let the visual build a default descriptive summary from bound fields.</span>
+                        </div>
+
+                        <div className="gn-setup-field">
+                            <label>AI Insights cache TTL</label>
+                            <select
+                                value={String(draft.insightsCacheTtlMinutes)}
+                                onChange={e => setNum("insightsCacheTtlMinutes", parseInt(e.target.value, 10))}
+                            >
+                                <option value="0">Disabled — always re-run</option>
+                                <option value="5">5 minutes</option>
+                                <option value="15">15 minutes</option>
+                                <option value="30">30 minutes  (default)</option>
+                                <option value="60">1 hour</option>
+                                <option value="120">2 hours</option>
+                            </select>
+                            <span className="gn-setup-field-hint">How long a generated Insights run is cached in memory + localStorage so page-switches don't re-trigger the 5-stage pipeline. Disable for fast-moving data; extend for stable scopes.</span>
+                        </div>
+
+                        <div className="gn-setup-field gn-setup-field--toggle">
+                            <label>
+                                <input
+                                    type="checkbox"
+                                    checked={draft.refreshInsights}
+                                    onChange={e => setBool("refreshInsights", e.target.checked)}
+                                />
+                                <span>↺ Manual refresh trigger</span>
+                            </label>
+                            <span className="gn-setup-field-hint">Flip this toggle (ON ↔ OFF) after changing any setting to re-run AI Insights immediately. Acts as a manual refresh — any state change re-fires the analysis with the current configuration.</span>
+                        </div>
+
                     </div>
                 </details>
 
