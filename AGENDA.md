@@ -8,7 +8,7 @@
 
 ## 🟢 Now — actively in flight
 
-- **Live-test pending in PBI Desktop** — IDEA-017 + BUG-014 + Session-46 changes. Open `PBI/DwD_PBI_Demo.pbip` → Setup capsule → Step 1→4 → change Transport, watch Backend gate, edit details, Apply, switch Dev-Tools tabs, save+reopen, confirm persistence. Also exercise: supervisor fan-out across all 4 helpers (verify partial-answer banner when one drops out), connection-mode swap (verify conversationMap resets cleanly), 5-min poll ceiling on a slow query.
+- **Live-test pending in PBI Desktop** — Session-47 Setup Step 5 (full operational field exposure) + Session-46 changes (generic-supervisor proxy, visual hardening, BUG-015) + IDEA-017 + BUG-014. Open `PBI/DwD_PBI_Demo.pbip` → Setup capsule → Edit Configuration → Step 5 → Section A → edit Domain instructions / AI Insights prompt → Apply → save+reopen → confirm round-trip. Also exercise: Section D multi-space slot count + per-slot labels, Section B knowledge-base master+sub toggle disable wiring, Section C auth-mode dropdown, Section E supervisor fields, Section F dev surface toggles.
 - **BUG-015 follow-up** — add a jest assertion that every cost-bearing route in `proxy/server.js` has both `rateLimitMiddleware` and `sharedKeyMiddleware` mounted. Prevents the same gap from recurring when a future backend (e.g. Vertex, Anthropic) lands.
 - **Optional polish** — add `displayName` + `dataDomain` per profile in local `proxy/config.json` (gitignored). Without it the proxy uses title-cased fallbacks (`hse → Hse`) which work but are suboptimal; with it labels read as `HSE helper`, `Customer & returns helper`, etc. Documented in `proxy/config.example.json`.
 
@@ -55,6 +55,7 @@
 
 | Session | Date | What |
 |---|---|---|
+| 47 | 2026-04-27 | **Setup tab Step 5 "Advanced configuration"** — full in-visual exposure of all 70 operational fields previously only settable via PBIP `visual.json` literal Values. Six collapsible sub-sections (A AI behaviour · B Knowledge base · C Security & access · D Multi-space (dynamic 1-9 slots) · E Supervisor · F Developer surface). Header/Display + Theme stay in format pane per the agreed direction. Built across 7 incremental commits (47.1 scaffold → 47.7 docs/redeploy) on `feature/setup-advanced-fields`. Visual vitest 492/492 unchanged. .pbiviz 215.4 → 221.1 KB. |
 | 46 | 2026-04-27 | **Generic-supervisor proxy + visual hardening + cost-route auth gap closed** — proxy stops baking demo profile names / schemas / history table into code (`schemaContext`, `syntheticIndicators`, `crossDomainNotes` now per-profile in config; `defaultSupervisorSpaces` falls back to all non-supervisor profiles); `<VisualErrorBoundary>` wraps `<App />` so render throws no longer blank the visual; `conversationMap` resets on connection-context change; `pruneInsightsCache()` on mount; 5-min poll ceiling + partial-answer banner; `cfg()` parse-fail fallback + 24h TTL on conversationMap; **BUG-015**: rate limiter + sharedKey middleware extended to `/supervisor` `/confidence` `/openai` `/bedrock` (previously open even with sharedKey set); supervisor stagger 350ms→800ms; `scrubInternalJargon` post-processor over BUG-013 prompt rules. visual vitest 492/492 · proxy jest 78/78. |
 | 45 | 2026-04-27 | **Chat respects chart-type intent** — `detectViewIntent` parses the user's question for explicit chart/view cues ("bar chart of sales by region", "pie of profit", "show as table"). When the requested view is available the chat answer renders directly in that view + chart type, skipping the auto-default. 18 new vitest cases. visual vitest 492/492. |
 | 44 | 2026-04-27 | **Progress widget polish** — auto-collapse on completion (failed runs stay expanded), 22 px circular chevron toggle (rotates 180° on toggle), `ProgressStep.subLabel` for live Genie sub-status in muted parens after the polished verb. New `scripts/Check-Credentials.ps1` to scan tracked PBI files for PAT-shaped strings before push. |
@@ -96,9 +97,9 @@ See [auto-memory `roadmap_architecture.md`](C:\Users\rajes\.claude\projects\d--W
 
 ## 📋 Test counts (last green)
 
-- vitest: **492/492** (unchanged through Session 46 — all changes covered by existing suites)
-- proxy jest: **78/78** (one fixture updated for the removed `DEFAULT_HISTORY_TABLE`)
-- tsc / eslint: clean
-- `.\build.ps1`: PASS — `.pbiviz` 214.8 KB
+- vitest: **492/492** (unchanged through Session 47 — Setup Step 5 is UI-only; covered by manual live-test, no new vitest cases yet)
+- proxy jest: **78/78** unchanged
+- tsc / eslint: clean across 7 incremental commits
+- `.\build.ps1`: PASS each commit — `.pbiviz` grew 215.4 → 221.1 KB (+5.7 KB for ~70 input controls)
 
-_Last updated: Session 46 — generic-supervisor proxy · visual hardening · BUG-015 cost-route auth gap (2026-04-27)_
+_Last updated: Session 47 — Setup tab Step 5 "Advanced configuration" full operational field exposure (2026-04-27)_

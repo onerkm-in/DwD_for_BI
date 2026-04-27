@@ -15,6 +15,65 @@
 
 ---
 
+### Session 47 — 2026-04-27 — Setup tab Step 5 "Advanced configuration" — full operational field exposure
+
+**Status**: Shipped. Until this session, the in-visual Setup tab covered only the 8 connection fields (Steps 1–4: Transport / Backend / Details / Validate). Every other persisted operational field — domain guidance, AI Insights prompt, knowledge-base toggles, security badges, multi-space slot config, supervisor agent config, dev-surface toggles — was effectively unreachable for an author who hadn't hand-edited the PBIP `visual.json`. Step 5 closes that gap by exposing **all 70 operational fields** across 5 collapsible sub-sections, while keeping presentation (header, theme, UI scale) in the Power BI format pane per the agreed direction.
+
+**Branch**: cut from Session 46 base (`42960a5`) onto a fresh `feature/setup-advanced-fields`. Built and committed in seven incremental commits (47.1 → 47.7) so each sub-section was validated end-to-end before the next went in.
+
+- `[NEW]` `genieChatVisual/src/visual.tsx` — `SetupDraft` type expanded from 8 fields to **83 fields** (all operational keys; theme + header/display kept in format pane). New helper `setupDraftFromSettings(s: GenieVisualSettings): SetupDraft` is the single source of truth for draft hydration — used by both the App-level `useState` initializer and the persisted-settings re-sync `useEffect`. Effect dependency simplified to a JSON-string signature so unrelated theme/header tweaks no longer re-run the full draft re-sync.
+- `[NEW]` `genieChatVisual/src/visual.tsx` — `SetupEditFlow` Step 5 "Advanced configuration" section. Each sub-section is a `<details>` accordion (native HTML, no extra state) with chevron rotation on open via CSS transform. Sub-sections:
+  - **A · AI behaviour** — `genieFields` (textarea, 3 rows), `domainGuidance` (textarea, 8 rows, monospace), `sendContextToGenie` (toggle), `insightsPrompt` (textarea, 4 rows), `insightsCacheTtlMinutes` (select 0/5/15/30/60/120), `refreshInsights` (toggle). Opens by default since this is the most-edited operational area.
+  - **B · Knowledge base** — `kbEnabled` (master toggle), `kbChartRules`, `kbStatRules`, `kbReportingRules`. Sub-toggles `disabled` when master is OFF — visually clear the rules have no effect without the master enabled.
+  - **C · Security & access** — `authMode` (select sharedPat/oauthObo), `ucRowFiltersEnforced`, `ucColumnMasksEnforced`. Hints emphasise "this is a declaration, not enforcement — Unity Catalog still does the enforcement" so authors don't confuse the badge for an access control.
+  - **D · Multi-space** — `multiSpaceEnabled` (master toggle), `multiSpaceCount` (select 1-9 additional). Per-slot fieldset card × `multiSpaceCount`, rendered only when the master is enabled. Each card has 5 fields (label, proxy profile, Genie Space ID, workspace URL, access token). Reducing the count hides the higher slots without losing their persisted values — bumping the count back up restores them.
+  - **E · Supervisor** — `supervisorEndpoint`, `supervisorAgentName`, `supervisorSynthesisProfile`, `supervisorAutoFusion`, `supervisorSynthesisPrompt` (textarea, 5 rows). Hints distinguish remote-agent endpoint vs local proxy-side cross-source fusion.
+  - **F · Developer surface** — `devMode`, `showSql`, `showTrace`, `showGuidedFilters`, `allowReportActions`. Each hint flags which connection modes the toggle has no effect under (e.g. `showSql` for cloud-AI backends, `showTrace` for direct mode).
+- `[REMOVED]` Step 5 sub-section H "Header & display" was scaffolded in 47.1 but pulled in 47.6. Per the CLAUDE.md tripwire ("operational config in the Setup tab; presentation in the format pane"), `headerTitle`, `headerSubtitle`, `uiScale`, `compactMode`, and `showSetupAccess` are exposed in the Power BI format pane Header & Layout group — duplicating them would have been pure duplicate UI. The 5 fields stay in `SetupDraft` so the Apply persistProperties payload doesn't silently null them out; they round-trip unchanged.
+- `[NEW]` `genieChatVisual/src/visual.tsx` — `setBool(name, value)` and `setNum(name, value)` helpers alongside the existing `setField(name, value)` for boolean / numeric draft updates. Type-safe via `keyof SetupDraft`.
+- `[NEW]` `genieChatVisual/style/visual.less` — accordion + form CSS:
+  - `.gn-setup-step--advanced` (column-flex container)
+  - `.gn-setup-advanced-section` `<details>` styling (pointer cursor, hidden native marker, custom `▸` chevron rotated 90° on `[open]`)
+  - `.gn-setup-advanced-summary-hint` (right-aligned 11px muted hint inside summary)
+  - `.gn-setup-advanced-body` (border-top, 12px gap)
+  - `.gn-setup-multispace-slots` + `.gn-setup-multispace-slot` (fieldset cards with accent-coloured legend)
+  - `.gn-setup-advanced-footnote` (dashed-border callout under Step 5 explaining where presentation settings live)
+  - `.gn-setup-field-optional` (light-grey "(optional)" marker after labels)
+  - `.gn-setup-field--toggle` (inline checkbox+label, 16×16 accent-coloured checkbox)
+  - Textarea baseline (resize-vertical, monospace 12px)
+
+**Power BI sandbox redeployed** — `PBI/DwD_PBI_Demo.Report/CustomVisuals/genieChatVisual87799D3556EA4890BCBE3FF9F9A095F5/resources/genieChatVisual87799D3556EA4890BCBE3FF9F9A095F5.pbiviz.json` updated from the new `.pbiviz` (221.1 KB).
+
+**Validation:** visual vitest **492/492** unchanged across all 6 commits · proxy jest 78/78 unchanged · tsc + lint clean every step · `.\build.ps1` PASS each commit · `.pbiviz` grew 215.4 → 221.1 KB across the section additions (+5.7 KB for ~70 input controls).
+
+**Live-test plan**
+1. Open `PBI/DwD_PBI_Demo.pbip` in Power BI Desktop.
+2. Click the Connected/Managed status capsule → Developer Tools → Setup tab.
+3. Click **Edit Configuration** → scroll to Step 5.
+4. Section A opens automatically — try editing **Domain instructions** with business rules + a Formatting Standards table, set **Custom AI Insights prompt**, change **AI Insights cache TTL** to 5 min.
+5. Click **Apply Changes** → save the report (Ctrl+S).
+6. Close + reopen the .pbip → confirm the Setup tab shows the same values you entered (round-trip).
+7. Switch to AI Insights tab → confirm the new prompt is what's running.
+8. Section D — turn ON multi-space, set count to 3, fill labels/spaceIds for slots 2–4, Apply, save, reopen, confirm the multi-space tab strip in the visual header shows the new labels.
+9. Sections B/C/E/F — exercise each toggle / dropdown to confirm persistence.
+
+**`[TRIPWIRE]` — `setupDraftFromSettings` is the single source of truth**
+If a new field is added to `SetupDraft`, it MUST also be added to `setupDraftFromSettings` and to the `setupDraft` initial-state references in `App`. Otherwise the field defaults to `undefined` and Power BI persists it as a blank — silently nulling out whatever was previously there. Never write a `useState(() => ({ ... }))` literal that diverges from the helper; both call sites should call the helper.
+
+**`[TRIPWIRE]` — Section F header/display fields stay in format pane**
+The 5 header/display fields are intentionally NOT in Step 5. The Power BI format pane Header & Layout group is their authoring surface. They DO live in `SetupDraft` (because Apply writes the entire draft) — removing them from the draft would mean a Setup-tab Apply silently nulls them. Keep them in the draft, NOT in the UI, and don't add a "Section H" UI without first deciding to remove them from the format pane.
+
+**`[TRIPWIRE]` — Multi-space slot count is bounded `[1, 9]`**
+The slot rendering uses `Math.min(Math.max(draft.multiSpaceCount, 1), 9)`. A bad persisted value (0, negative, > 9) is clamped at render time so we never crash on `Array.from({ length: -3 })`. Keep the clamp; don't trust the format-pane dropdown to be the only validator.
+
+**`[TRIPWIRE]` — `<details>` accordion uses native browser state**
+Section A is `open` by default; the rest start closed. The browser tracks open state per element — no React state, no localStorage. Authors editing one section don't have its state wiped by an unrelated re-render. Don't refactor to React-controlled `<details>` unless you also wire persistence; you'll regress UX.
+
+**`[TRIPWIRE]` — Boolean-cast on draft reads inside multi-space slots**
+The slot inputs read `String(draft[fns.label] ?? "")` because TypeScript widens `draft[keyof SetupDraft]` to `string | number | boolean`. The `?? ""` handles undefined; `String()` normalises primitives to the input value attribute. Don't drop the `String(...)` — passing a `boolean` to a text `<input value=...>` triggers a React warning.
+
+---
+
 ### Session 46 — 2026-04-27 — Generic-supervisor proxy · visual hardening · cost-route auth gap closed
 
 **Status**: Shipped. Three coherent themes landed in one branch — (1) the proxy stops baking the SuperStore demo's profile names / schemas / history table into the code, (2) the visual gains a render-error boundary + several runtime safety nets, (3) every cost-bearing proxy route (LLM / warehouse / supervisor / confidence / cloud-AI) is now behind the rate limiter and shared-key middleware that previously only covered `/assistant`, `/warehouse`, `/feedback`, `/history`.
