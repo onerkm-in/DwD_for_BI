@@ -1,0 +1,153 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.8.0/schema.json",
+  "name": "dwd_genie_direct",
+  "position": {
+    "x": 16,
+    "y": 96,
+    "z": 0,
+    "height": 580,
+    "width": 1252
+  },
+  "visual": {
+    "visualType": "genieChatVisual87799D3556EA4890BCBE3FF9F9A095F5",
+    "query": {
+      "queryState": {
+        "category": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": { "SourceRef": { "Entity": "DimGeography" } },
+                  "Property": "region"
+                }
+              },
+              "queryRef": "DimGeography.region"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": { "SourceRef": { "Entity": "DimProduct" } },
+                  "Property": "category"
+                }
+              },
+              "queryRef": "DimProduct.category"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": { "SourceRef": { "Entity": "DimCustomer" } },
+                  "Property": "segment"
+                }
+              },
+              "queryRef": "DimCustomer.segment"
+            }
+          ]
+        },
+        "measure": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": { "SourceRef": { "Entity": "_Measures" } },
+                  "Property": "Total Sales"
+                }
+              },
+              "queryRef": "_Measures.Total Sales"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": { "SourceRef": { "Entity": "_Measures" } },
+                  "Property": "Total Profit"
+                }
+              },
+              "queryRef": "_Measures.Total Profit"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": { "SourceRef": { "Entity": "_Measures" } },
+                  "Property": "Profit Margin"
+                }
+              },
+              "queryRef": "_Measures.Profit Margin"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": { "SourceRef": { "Entity": "_Measures" } },
+                  "Property": "Order Count"
+                }
+              },
+              "queryRef": "_Measures.Order Count"
+            }
+          ]
+        },
+        "userIdentity": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": { "SourceRef": { "Entity": "_Measures" } },
+                  "Property": "User Identity"
+                }
+              },
+              "queryRef": "_Measures.User Identity"
+            }
+          ]
+        },
+        "userRole": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": { "SourceRef": { "Entity": "_Measures" } },
+                  "Property": "User Role"
+                }
+              },
+              "queryRef": "_Measures.User Role"
+            }
+          ]
+        }
+      }
+    },
+    "objects": {
+      "genieSettings": [
+        {
+          "properties": {
+            "connectionMode":       { "expr": { "Literal": { "Value": "'direct'" } } },
+            "host":                 { "expr": { "Literal": { "Value": "''" } } },
+            "apiBaseUrl":           { "expr": { "Literal": { "Value": "''" } } },
+            "assistantProfile":     { "expr": { "Literal": { "Value": "''" } } },
+            "token":                { "expr": { "Literal": { "Value": "''" } } },
+            "spaceId":              { "expr": { "Literal": { "Value": "''" } } },
+            "warehouseId":          { "expr": { "Literal": { "Value": "''" } } },
+            "proxyKey":             { "expr": { "Literal": { "Value": "''" } } },
+            "authMode":             { "expr": { "Literal": { "Value": "'sharedPat'" } } },
+            "sendContextToGenie":   { "expr": { "Literal": { "Value": "true" } } },
+            "showSql":              { "expr": { "Literal": { "Value": "true" } } },
+            "showTrace":            { "expr": { "Literal": { "Value": "true" } } },
+            "showGuidedFilters":    { "expr": { "Literal": { "Value": "true" } } },
+            "allowReportActions":   { "expr": { "Literal": { "Value": "true" } } },
+            "devMode":              { "expr": { "Literal": { "Value": "true" } } },
+            "darkMode":             { "expr": { "Literal": { "Value": "false" } } },
+            "useReportTheme":       { "expr": { "Literal": { "Value": "true" } } },
+            "themeName":            { "expr": { "Literal": { "Value": "'default'" } } },
+            "kbEnabled":            { "expr": { "Literal": { "Value": "true" } } },
+            "kbChartRules":         { "expr": { "Literal": { "Value": "true" } } },
+            "kbStatRules":          { "expr": { "Literal": { "Value": "true" } } },
+            "kbReportingRules":     { "expr": { "Literal": { "Value": "true" } } },
+            "ucRowFiltersEnforced": { "expr": { "Literal": { "Value": "false" } } },
+            "ucColumnMasksEnforced":{ "expr": { "Literal": { "Value": "false" } } },
+            "showSetupAccess":      { "expr": { "Literal": { "Value": "true" } } },
+            "uiScale":              { "expr": { "Literal": { "Value": "'normal'" } } },
+            "compactMode":          { "expr": { "Literal": { "Value": "'auto'" } } },
+            "headerTitle":          { "expr": { "Literal": { "Value": "'Direct (dev/demo)'" } } },
+            "headerSubtitle":       { "expr": { "Literal": { "Value": "'Fill in PAT, Space ID, Warehouse via Setup'" } } },
+            "multiSpaceEnabled":    { "expr": { "Literal": { "Value": "false" } } }
+          }
+        }
+      ]
+    }
+  }
+}

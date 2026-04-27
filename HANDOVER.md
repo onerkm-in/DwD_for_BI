@@ -15,6 +15,35 @@
 
 ---
 
+### Session 38 — 2026-04-27 — IDEA-018 per-mode demo pages (Databricks-first)
+
+**Status**: 6 pages now live in `PBI/DwD_PBI_Demo.Report` — one per supported connection mode plus the existing Overview. Direct + Gateway pages ship with **blank credentials by design** so no PAT ever lands in source. Authors fill in via the new in-visual Setup tab.
+
+- `[NEW]` `pg_genie_direct/` — Direct mode page. Header banner reads: "Direct mode (dev/demo) — browser → Databricks Genie REST with PAT. Open Setup → fill in Workspace URL, PAT, Space ID, and (optional) SQL Warehouse ID. Never commit credentials. PBI Desktop only — Service/embed may fail CORS." New visual instance `dwd_genie_direct` with `connectionMode: "direct"`, blank `host` / `apiBaseUrl` / `token` / `spaceId` / `warehouseId`, `showSetupAccess: true`, and a `headerSubtitle` reminder to fill creds via Setup.
+- `[NEW]` `pg_genie_gateway/` — Gateway mode page (experimental / WIP). Header banner explains the mode is single-space MCP-only and references the pending `tools/call` schema reconciliation. New visual instance `dwd_genie_gateway` with `connectionMode: "gateway"`, blank credentials, `showSetupAccess: true`.
+- `[UPDATED]` Existing 4 page displayNames refreshed for clarity:
+  - `pg_genie_single`: "Genie — Single Space" → "Proxy · Single Space"
+  - `pg_genie_multi`: "Genie — Multi Space" → "Proxy · Multi-Space"
+  - `pg_supervisor`: "Supervisor Agent" → "Proxy · Supervisor"
+  - `pg_overview` unchanged.
+- `[UPDATED]` `pages.json` — `pageOrder` extended to 6 (`pg_overview`, `pg_genie_single`, `pg_genie_multi`, `pg_supervisor`, `pg_genie_direct`, `pg_genie_gateway`); `activePageName` reset to `pg_overview` so first-time openers land on the index page rather than the supervisor (which 60-second multi-space run isn't a great cold-open).
+- `[OPS]` JSON shape validated (`python json.load` on every page+visual file under the demo). Visual GUID kept as the existing custom-visual ID; field bindings on the new instances mirror `dwd_genie_single`.
+
+**`[TRIPWIRE]` — Direct + Gateway demo pages MUST commit blank credentials**
+The visual.json on disk for `dwd_genie_direct` and `dwd_genie_gateway` uses `''` for `host`, `token`, `spaceId`, `warehouseId`, and `apiBaseUrl`. Authors fill these in locally via the in-visual Setup tab; PBI persists them per-instance, but the values must NEVER be committed back. If you save the PBIP after filling creds, undo the credential fields before staging.
+
+**`[TRIPWIRE]` — `activePageName` is the cold-open page**
+Pointing it at `pg_supervisor` (as it was) means every fresh open kicks off a 60+ second 4-helper fan-out. `pg_overview` is the right cold-open. If you change this, weigh the cost of the auto-fire AI Insights run against first-impression load time.
+
+**Live-test plan (next)**
+Open `PBI/DwD_PBI_Demo.pbip`. Confirm:
+1. The 6 pages appear in the new order with the new display names.
+2. Direct + Gateway pages show their banner text (after Power BI Desktop refreshes the textbox).
+3. Direct + Gateway pages render the visual with Setup access available; `connectionMode` defaults to the right value.
+4. The 3 existing proxy pages continue to work as before (no regression from the displayName changes).
+
+---
+
 ### Session 37 — 2026-04-27 — Phase 4 + 5 live-verified end-to-end · BUG-013 + IDEA-020 closed
 
 **Status**: Both phases CLOSED. Local proxy restarted, full NDJSON streaming smoke against real Databricks Genie passed all invariants.

@@ -15,16 +15,11 @@
 
 ## 🟡 Next — Databricks-first closeout (in order)
 
-1. **IDEA-018** — Per-mode demo pages in `DwD_PBI_Demo`, Databricks-confirmed paths first:
-   - Page · Proxy · Single Space (reuse `dwd_genie_single`)
-   - Page · Proxy · Multi-Space (reuse `dwd_genie_multi`)
-   - Page · Proxy · Supervisor (reuse `dwd_supervisor`)
-   - Page · Direct (new instance, blank PAT, "fill in locally" callout)
-   - Page · Gateway (experimental / WIP — also drives the missing MCP `tools/call` schema work end-to-end)
-3. **IDEA-015** — Low-code / no-code Proxy Setup. Guided Proxy step in Setup: connect proxy, show health/config source/auth, refresh profiles, select profile, validate, test question.
-4. **IDEA-016** — Dynamic profile registry. Keep UniBridge AI Proxy lean: load profiles from pluggable config sources (`config.json`, env, Databricks SQL table / secret manager later) so new projects/backends onboard without code changes.
-5. **IDEA-011** — Multi-space count picker. Primary Genie space stays fixed; when Multi-space is enabled, authors choose 1-9 additional spaces (max 10 total) with a dropdown/stepper, then Setup reveals only the needed slots.
-6. **BUG-004 + BUG-008 + BUG-007** — Header cleanup reconciliation. Final audit of visual alignment and redundant titles after recent UI shifts.
+1. **IDEA-015** — Low-code / no-code Proxy Setup. Guided Proxy step in Setup: connect proxy, show health/config source/auth, refresh profiles, select profile, validate, test question.
+2. **IDEA-016** — Dynamic profile registry. Keep UniBridge AI Proxy lean: load profiles from pluggable config sources (`config.json`, env, Databricks SQL table / secret manager later) so new projects/backends onboard without code changes.
+3. **IDEA-011** — Multi-space count picker. Primary Genie space stays fixed; when Multi-space is enabled, authors choose 1-9 additional spaces (max 10 total) with a dropdown/stepper, then Setup reveals only the needed slots.
+4. **BUG-004 + BUG-008 + BUG-007** — Header cleanup reconciliation. Final audit of visual alignment and redundant titles after recent UI shifts.
+5. **Gateway end-to-end** — drive the missing MCP `tools/call` schema reconciliation through the new `pg_genie_gateway` page so the experimental marker can be retired.
 
 ---
 
@@ -53,6 +48,7 @@
 
 | Session | Date | What |
 |---|---|---|
+| 38 | 2026-04-27 | **IDEA-018 shipped** — per-mode demo pages in `DwD_PBI_Demo` (Proxy · Single, Proxy · Multi-Space, Proxy · Supervisor, Direct, Gateway-WIP, Overview). Direct + Gateway commit blank credentials by design. |
 | 37 | 2026-04-27 | **BUG-013 + IDEA-020 ✅ CLOSED** — proxy restarted; live NDJSON smoke against real Databricks fan-out (4 helpers) PASSED with no "Genie space" wording in the synthesised answer. End-to-end invariants verified. |
 | 36 | 2026-04-27 | **IDEA-020 Phase 5 shipped** — proxy `/supervisor/conversations/start-stream` NDJSON endpoint + `GenieClient.startSupervisorStream` + per-helper chips wired into the chat ProgressIndicator. Graceful fallback to non-streaming flow on older proxies. proxy jest 68/68. |
 | 35 | 2026-04-27 | **BUG-013 ✅ FIXED + IDEA-020 Phase 4** — profiles in `proxy/config.json` may declare friendly `displayName` + `dataDomain`; `/assistant/profiles` surfaces them; supervisor synthesis prompt + source-block headings rewritten to use display names; visual SetupPanel dropdown shows display names. Generic only — no tenant-specific tables. proxy jest 65/65. |
@@ -90,4 +86,4 @@ See [auto-memory `roadmap_architecture.md`](C:\Users\rajes\.claude\projects\d--W
 - tsc / eslint: clean
 - `.\build.ps1`: PASS — `.pbiviz` 209.5 KB
 
-_Last updated: Session 37 BUG-013 + IDEA-020 closed end-to-end (2026-04-27)_
+_Last updated: Session 38 IDEA-018 per-mode demo pages (2026-04-27)_

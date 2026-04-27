@@ -1,0 +1,31 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.8.0/schema.json",
+  "name": "textbox_title",
+  "position": {
+    "x": 16,
+    "y": 8,
+    "z": 0,
+    "height": 80,
+    "width": 1252
+  },
+  "visual": {
+    "visualType": "textbox",
+    "objects": {
+      "general": [
+        {
+          "properties": {
+            "paragraphs": [
+              {
+                "textRuns": [
+                  {
+                    "value": "Direct mode (dev/demo) — browser → Databricks Genie REST with PAT. Open Setup → fill in Workspace URL, PAT, Space ID, and (optional) SQL Warehouse ID. Never commit credentials. PBI Desktop only — Service/embed may fail CORS."
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

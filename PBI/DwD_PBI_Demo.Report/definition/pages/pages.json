@@ -4,7 +4,9 @@
     "pg_overview",
     "pg_genie_single",
     "pg_genie_multi",
-    "pg_supervisor"
+    "pg_supervisor",
+    "pg_genie_direct",
+    "pg_genie_gateway"
   ],
-  "activePageName": "pg_supervisor"
+  "activePageName": "pg_overview"
 }

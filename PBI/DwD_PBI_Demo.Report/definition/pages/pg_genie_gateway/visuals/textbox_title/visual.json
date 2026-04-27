@@ -1,0 +1,31 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.8.0/schema.json",
+  "name": "textbox_title",
+  "position": {
+    "x": 16,
+    "y": 8,
+    "z": 0,
+    "height": 80,
+    "width": 1252
+  },
+  "visual": {
+    "visualType": "textbox",
+    "objects": {
+      "general": [
+        {
+          "properties": {
+            "paragraphs": [
+              {
+                "textRuns": [
+                  {
+                    "value": "Gateway mode (experimental / WIP) — routes through Databricks AI Gateway / Managed MCP. Single Genie space only. Open Setup → fill in Workspace URL, PAT, and Space ID. The MCP tools/call schema reconciliation is tracked in HANDOVER as the next driver for this page."
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

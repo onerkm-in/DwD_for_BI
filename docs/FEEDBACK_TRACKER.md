@@ -968,7 +968,7 @@ The visual has four different loading vocabularies today (AI Insights stage card
 | **Component** | `PBI/DwD_PBI_Demo.Report/` (PBIP report layout + visual instances) |
 | **Reported** | 2026-04-27 |
 | **Type** | 🧪 Demo / Validation harness |
-| **Status** | 🟦 Planned — sequenced, gated on live-test of IDEA-017 first |
+| **Status** | ✅ Shipped 2026-04-27 (Session 38) — 6 pages live in `DwD_PBI_Demo`. Live-test of IDEA-017 + BUG-014 still pending separately in PBI Desktop. |
 
 **Why**
 The demo PBIP today has three visual instances (`dwd_genie_single`, `dwd_genie_multi`, `dwd_supervisor`) that share a single page, which makes it hard to demonstrate the connection-mode landscape and impossible to pin down which transports are actually working end-to-end. Splitting into one page per connection type doubles as a self-documenting smoke harness for contributors and surfaces gaps (e.g. Gateway is half-wired today).
