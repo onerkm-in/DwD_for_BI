@@ -399,9 +399,19 @@ export function FieldPreview(props: { children: ReactNode | null }) {
 
 /**
  * Generic field row layout. Wraps label + (i) help + hint + example +
- * preview chip + the input. 48.1 keeps the existing markup intact in
- * Sections A–F; the FieldRow primitive is exposed for adoption per
- * section in 48.2 onwards.
+ * preview chip + the input. Two kinds:
+ *
+ *   kind="field" (default) — label on its own row, input below.
+ *     Use for text / textarea / select.
+ *
+ *   kind="toggle" — checkbox inline with the label text, full row
+ *     looks like: [☐] Label  (i)  preview-chip
+ *     Use for boolean toggles. Pass the <input type="checkbox" /> as
+ *     `children` and the label text as `label`.
+ *
+ * The native browser tooltip (`title=`) is set from `hint` on every
+ * row so keyboard / focus-only users get the same content the (i)
+ * popover shows on click.
  */
 export function FieldRow(props: {
     name: string;
@@ -411,10 +421,31 @@ export function FieldRow(props: {
     example?: string;
     helpBody?: ReactNode;
     preview?: ReactNode;
+    kind?: "field" | "toggle";
     children: ReactNode;
 }) {
+    const kind = props.kind ?? "field";
+    const titleHint = typeof props.hint === "string" ? props.hint : undefined;
+
+    if (kind === "toggle") {
+        return (
+            <div className="gn-setup-field gn-setup-field--toggle gn-setup-field-row" title={titleHint}>
+                <label className="gn-setup-field-toggle-label">
+                    {props.children}
+                    <span>{props.label}</span>
+                </label>
+                <div className="gn-setup-field-toggle-aux">
+                    {props.helpBody && <FieldHelp fieldName={String(props.name)} body={props.helpBody} />}
+                    {props.preview && <FieldPreview>{props.preview}</FieldPreview>}
+                </div>
+                {props.hint && <span className="gn-setup-field-hint">{props.hint}</span>}
+                {props.example && <span className="gn-setup-field-hint-example"><code>{props.example}</code></span>}
+            </div>
+        );
+    }
+
     return (
-        <div className="gn-setup-field gn-setup-field-row">
+        <div className="gn-setup-field gn-setup-field-row" title={titleHint}>
             <div className="gn-setup-field-label-row">
                 <label className="gn-setup-field-label">
                     {props.label}
@@ -510,85 +541,192 @@ export function SetupStep5(props: SetupStep5Props) {
                 </span>
             </fieldset>
 
-            <details className="gn-setup-advanced-section" open>
-                <summary>A · AI behaviour <span className="gn-setup-advanced-summary-hint">domain guidance · AI Insights prompt · column hints · cache TTL</span></summary>
-                <div className="gn-setup-advanced-body">
+            {/* Section A — AI behaviour. Migrated to <FieldRow> in 48.2: rich
+                popovers, live preview chips, status badge, intro callout, and
+                a section toolbar reserved for Validate / Reset / Copy / Paste.
+                Reference implementation; Sections B–F follow this pattern in
+                48.3 → 48.5. */}
+            {(() => {
+                const sectionA_state =
+                    countCustomised("A", draft) > 0 ? "customised" : "defaults";
+                const findMeta = (n: keyof SetupDraft) =>
+                    STEP5_FIELDS.find(f => f.name === n)!;
+                const fGenieFields = findMeta("genieFields");
+                const fDomainGuidance = findMeta("domainGuidance");
+                const fSendContext = findMeta("sendContextToGenie");
+                const fInsightsPrompt = findMeta("insightsPrompt");
+                const fCacheTtl = findMeta("insightsCacheTtlMinutes");
+                const fRefresh = findMeta("refreshInsights");
+                return (
+                    <details className="gn-setup-advanced-section" open>
+                        <summary>
+                            A · AI behaviour
+                            <SectionStatus state={sectionA_state} />
+                            <span className="gn-setup-advanced-summary-hint">domain guidance · AI Insights prompt · column hints · cache TTL</span>
+                        </summary>
+                        <div className="gn-setup-advanced-body">
 
-                    <div className="gn-setup-field">
-                        <label>Genie Space Fields  <span className="gn-setup-field-optional">(optional)</span></label>
-                        <textarea
-                            rows={3}
-                            value={draft.genieFields}
-                            onChange={e => setField("genieFields", e.target.value)}
-                            placeholder="Country, Region, Sales, Profit, Quantity"
-                        />
-                        <span className="gn-setup-field-hint">Comma- or line-separated field names from your Genie metric view. The visual checks Power BI bindings against this list and shows an amber badge if they diverge. Leave blank to skip validation.</span>
-                    </div>
+                            <SectionIntro audience="Data steward / lead analyst — anyone who knows the report's KPIs, definitions, and join paths.">
+                                Teach the AI about your data. Field-name hints catch binding drift; domain instructions
+                                shape every Genie answer; the AI Insights prompt steers the auto-analytics view.
+                                These are the highest-leverage settings in Step 5 — small edits here often outweigh
+                                everything in Sections B–F.
+                            </SectionIntro>
 
-                    <div className="gn-setup-field">
-                        <label>Domain-specific instructions  <span className="gn-setup-field-optional">(optional)</span></label>
-                        <textarea
-                            rows={8}
-                            value={draft.domainGuidance}
-                            onChange={e => setField("domainGuidance", e.target.value)}
-                            placeholder={"## Business Rules\n- Revenue = Net Sales after returns\n- Use FISCAL_YEAR not CALENDAR_YEAR\n\n## Formatting Standards\n| Range | Format | Example |\n|---|---|---|\n| < 1 000 | #,###.## | 567.89 |\n| ≥ 1 000 | #,### | 12 345 |"}
-                        />
-                        <span className="gn-setup-field-hint">Business rules, KPI definitions, and query hints sent to Genie on the first turn of each session. Supports a <code>## Formatting Standards</code> markdown table to control number formatting in charts and tables. Cap ~8 000 characters. For longer or report-spanning guidance, prefer the Genie Space's own General Instructions in Databricks.</span>
-                    </div>
+                            <SectionToolbar>
+                                {/* Buttons wired in 48.7 (Validate, Reset, Copy/Paste). Stubs
+                                    rendered as disabled to reserve the visual real estate so
+                                    later JSX-only commits don't reflow the layout. */}
+                                <button type="button" className="gn-btn gn-btn--compact" disabled title="Wired in 48.7 — runs section validation">Validate</button>
+                                <button type="button" className="gn-btn gn-btn--compact" disabled title="Wired in 48.6 — copies section as JSON">Copy as JSON</button>
+                                <button type="button" className="gn-btn gn-btn--compact" disabled title="Wired in 48.6 — pastes JSON into section">Paste</button>
+                                <button type="button" className="gn-btn gn-btn--compact" disabled title="Wired in 48.7 — resets to defaults">Reset</button>
+                            </SectionToolbar>
 
-                    <div className="gn-setup-field gn-setup-field--toggle">
-                        <label>
-                            <input
-                                type="checkbox"
-                                checked={draft.sendContextToGenie}
-                                onChange={e => setBool("sendContextToGenie", e.target.checked)}
-                            />
-                            <span>Send Power BI report context to Genie</span>
-                        </label>
-                        <span className="gn-setup-field-hint">ON: Power BI dimensions, measures, and active filter values are included in every Genie prompt — enables scope-aware answers. OFF: only the typed question + your Domain Instructions are sent. Turn OFF for stricter privacy.</span>
-                    </div>
+                            <FieldRow
+                                name={fGenieFields.name as string}
+                                label={fGenieFields.label}
+                                optional
+                                hint={<>Comma- or line-separated field names from your Genie metric view. The visual checks Power BI bindings against this list and shows an amber badge if they diverge. Leave blank to skip validation.</>}
+                                example={fGenieFields.example}
+                                preview={fGenieFields.preview?.(draft)}
+                                helpBody={
+                                    <>
+                                        <p><strong>What it does:</strong> declares the canonical field names of your Genie space so the visual can warn when an author binds a Power BI measure that doesn't exist upstream.</p>
+                                        <p><strong>Match logic:</strong> case-insensitive; aggregation prefixes like <code>Sum of</code> are stripped. So <code>Sum of Sales</code> matches <code>sales</code>.</p>
+                                        <p><strong>Honoured by:</strong> all connection modes that send context to Genie. No effect when <em>Send report context</em> is OFF.</p>
+                                        <p><strong>Skip when:</strong> you trust report authors to bind correctly, or your space accepts free-form column names.</p>
+                                    </>
+                                }
+                            >
+                                <textarea
+                                    rows={3}
+                                    value={draft.genieFields}
+                                    onChange={e => setField("genieFields", e.target.value)}
+                                    placeholder="Country, Region, Sales, Profit, Quantity"
+                                />
+                            </FieldRow>
 
-                    <div className="gn-setup-field">
-                        <label>Custom AI Insights prompt  <span className="gn-setup-field-optional">(optional)</span></label>
-                        <textarea
-                            rows={4}
-                            value={draft.insightsPrompt}
-                            onChange={e => setField("insightsPrompt", e.target.value)}
-                            placeholder="e.g. Summarise key KPIs, highlight trends, and flag any risks or anomalies."
-                        />
-                        <span className="gn-setup-field-hint">Override the auto-generated prompt for the AI Insights tab. Leave blank to let the visual build a default descriptive summary from bound fields.</span>
-                    </div>
+                            <FieldRow
+                                name={fDomainGuidance.name as string}
+                                label={fDomainGuidance.label}
+                                optional
+                                hint={<>Business rules, KPI definitions, and query hints sent to Genie on the first turn of each session. Supports a <code>## Formatting Standards</code> markdown table.</>}
+                                example={fDomainGuidance.example}
+                                preview={fDomainGuidance.preview?.(draft)}
+                                helpBody={
+                                    <>
+                                        <p><strong>What it does:</strong> the most important AI-grounding control. The text here is sent verbatim as a system-level instruction on the first turn of every Genie session — anchoring vocabulary, KPI formulas, and "do/don't" rules.</p>
+                                        <p><strong>Cap ~8 000 chars</strong> (≈3 pages). Past that, latency rises and earlier rules get ignored. For larger guidance, use the Genie Space's own General Instructions in Databricks — they persist, are filtered per question, and don't cost tokens per turn.</p>
+                                        <p><strong>Formatting tip:</strong> Markdown sections like <code>## Business Rules</code> and <code>## Formatting Standards</code> survive the round-trip and influence chart number rendering.</p>
+                                        <p><strong>Honoured by:</strong> Genie modes (Direct, Proxy, Supervisor, Gateway). Cloud-AI backends (Azure OpenAI, Bedrock) receive the same text.</p>
+                                    </>
+                                }
+                            >
+                                <textarea
+                                    rows={8}
+                                    value={draft.domainGuidance}
+                                    onChange={e => setField("domainGuidance", e.target.value)}
+                                    placeholder={"## Business Rules\n- Revenue = Net Sales after returns\n- Use FISCAL_YEAR not CALENDAR_YEAR\n\n## Formatting Standards\n| Range | Format | Example |\n|---|---|---|\n| < 1 000 | #,###.## | 567.89 |\n| ≥ 1 000 | #,### | 12 345 |"}
+                                />
+                            </FieldRow>
 
-                    <div className="gn-setup-field">
-                        <label>AI Insights cache TTL</label>
-                        <select
-                            value={String(draft.insightsCacheTtlMinutes)}
-                            onChange={e => setNum("insightsCacheTtlMinutes", parseInt(e.target.value, 10))}
-                        >
-                            <option value="0">Disabled — always re-run</option>
-                            <option value="5">5 minutes</option>
-                            <option value="15">15 minutes</option>
-                            <option value="30">30 minutes  (default)</option>
-                            <option value="60">1 hour</option>
-                            <option value="120">2 hours</option>
-                        </select>
-                        <span className="gn-setup-field-hint">How long a generated Insights run is cached in memory + localStorage so page-switches don't re-trigger the 5-stage pipeline. Disable for fast-moving data; extend for stable scopes.</span>
-                    </div>
+                            <FieldRow
+                                name={fSendContext.name as string}
+                                label="Send Power BI report context to Genie"
+                                kind="toggle"
+                                hint={<>ON: dimensions, measures, and active filter values are included in every Genie prompt — enables scope-aware answers. OFF: only the typed question + your Domain Instructions are sent.</>}
+                                helpBody={
+                                    <>
+                                        <p><strong>Privacy lever:</strong> turning this OFF is the fastest way to keep the data inside the report. The visual will still send the typed question and your Domain Instructions, but no field values.</p>
+                                        <p><strong>Tradeoff:</strong> OFF disables scope-aware answers — Genie won't know the user filtered to "West region 2025" unless you say so in the question.</p>
+                                        <p><strong>PII redaction:</strong> when ON, the visual auto-redacts emails / phone numbers in field values before sending. See <code>contextBuilder.ts</code>.</p>
+                                    </>
+                                }
+                            >
+                                <input
+                                    type="checkbox"
+                                    checked={draft.sendContextToGenie}
+                                    onChange={e => setBool("sendContextToGenie", e.target.checked)}
+                                />
+                            </FieldRow>
 
-                    <div className="gn-setup-field gn-setup-field--toggle">
-                        <label>
-                            <input
-                                type="checkbox"
-                                checked={draft.refreshInsights}
-                                onChange={e => setBool("refreshInsights", e.target.checked)}
-                            />
-                            <span>↺ Manual refresh trigger</span>
-                        </label>
-                        <span className="gn-setup-field-hint">Flip this toggle (ON ↔ OFF) after changing any setting to re-run AI Insights immediately. Acts as a manual refresh — any state change re-fires the analysis with the current configuration.</span>
-                    </div>
+                            <FieldRow
+                                name={fInsightsPrompt.name as string}
+                                label={fInsightsPrompt.label}
+                                optional
+                                hint={<>Override the auto-generated prompt for the AI Insights tab. Leave blank to let the visual build a default descriptive summary from bound fields.</>}
+                                example={fInsightsPrompt.example}
+                                preview={fInsightsPrompt.preview?.(draft)}
+                                helpBody={
+                                    <>
+                                        <p><strong>What it does:</strong> replaces the default 5-stage descriptive analytics prompt that fires on visual load. Leave blank for the bundled default which auto-builds from bound fields.</p>
+                                        <p><strong>Good prompts:</strong> name the analysis you want — "Focus on margin trends by region and recommend actions" — rather than vague asks like "summarise this".</p>
+                                        <p><strong>Cache interaction:</strong> custom prompts produce a different cache key from the default. Switching back blanks the cache for this scope.</p>
+                                        <p><strong>No effect</strong> in Chat-only mode (Section 0).</p>
+                                    </>
+                                }
+                            >
+                                <textarea
+                                    rows={4}
+                                    value={draft.insightsPrompt}
+                                    onChange={e => setField("insightsPrompt", e.target.value)}
+                                    placeholder="e.g. Summarise key KPIs, highlight trends, and flag any risks or anomalies."
+                                />
+                            </FieldRow>
 
-                </div>
-            </details>
+                            <FieldRow
+                                name={fCacheTtl.name as string}
+                                label={fCacheTtl.label}
+                                hint={<>How long a generated Insights run is cached in memory + localStorage so PBI page-switches don't re-trigger the 5-stage pipeline.</>}
+                                example={fCacheTtl.example}
+                                preview={fCacheTtl.preview?.(draft)}
+                                helpBody={
+                                    <>
+                                        <p><strong>Default 30 min</strong> survives most authoring sessions. Drop to 5 min for fast-moving demos; extend to 2 h for stable executive dashboards.</p>
+                                        <p><strong>Disabled (0)</strong> always re-runs the 5-stage pipeline on visual mount — costly. Use only when data changes faster than the cache window.</p>
+                                        <p><strong>Cache key</strong> includes connection mode, space, role, KB flags, custom prompt, filter scope. Theme is intentionally excluded.</p>
+                                        <p><strong>No effect</strong> in Chat-only mode.</p>
+                                    </>
+                                }
+                            >
+                                <select
+                                    value={String(draft.insightsCacheTtlMinutes)}
+                                    onChange={e => setNum("insightsCacheTtlMinutes", parseInt(e.target.value, 10))}
+                                >
+                                    <option value="0">Disabled — always re-run</option>
+                                    <option value="5">5 minutes</option>
+                                    <option value="15">15 minutes</option>
+                                    <option value="30">30 minutes  (default)</option>
+                                    <option value="60">1 hour</option>
+                                    <option value="120">2 hours</option>
+                                </select>
+                            </FieldRow>
+
+                            <FieldRow
+                                name={fRefresh.name as string}
+                                label="↺ Manual refresh trigger"
+                                kind="toggle"
+                                hint={<>Flip ON ↔ OFF after changing any setting to re-run AI Insights immediately.</>}
+                                helpBody={
+                                    <>
+                                        <p><strong>Manual force-refresh:</strong> any flip of this toggle clears the AI Insights cache for the current scope and re-fires the 5-stage pipeline.</p>
+                                        <p><strong>Why a toggle:</strong> Power BI's format pane has no "button" type, so a toggle whose state-change is the trigger is the cleanest way to expose this from the format pane.</p>
+                                        <p><strong>No effect</strong> in Chat-only mode (no Insights to refresh).</p>
+                                    </>
+                                }
+                            >
+                                <input
+                                    type="checkbox"
+                                    checked={draft.refreshInsights}
+                                    onChange={e => setBool("refreshInsights", e.target.checked)}
+                                />
+                            </FieldRow>
+
+                        </div>
+                    </details>
+                );
+            })()}
 
             <details className="gn-setup-advanced-section">
                 <summary>B · Knowledge base <span className="gn-setup-advanced-summary-hint">analytics intelligence · chart · stat · reporting standards</span></summary>

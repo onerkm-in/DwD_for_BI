@@ -3473,6 +3473,40 @@
             padding: 0;
         }
     }
+
+    // Toggle kind — checkbox + visible label inline, with (i) help and
+    // preview chip pushed to the right of the row.
+    &.gn-setup-field--toggle {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        column-gap: 8px;
+
+        .gn-setup-field-toggle-label {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 11px;
+            font-weight: 600;
+            color: @gn-text;
+            margin: 0;
+            cursor: pointer;
+
+            > input[type="checkbox"] {
+                margin: 0;
+            }
+        }
+
+        .gn-setup-field-toggle-aux {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .gn-setup-field-hint,
+        .gn-setup-field-hint-example {
+            grid-column: 1 / -1;
+        }
+    }
 }
 
 // Step-level scaffolding for 48.6 — declared here so the JSX in 48.6 is
