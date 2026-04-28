@@ -3629,6 +3629,83 @@
     }
 }
 
+// 48.8 mode toggle (Advanced ↔ Guided) — segmented control in the step header
+.gn-setup-step-header {
+    .gn-setup-step-header-body {
+        flex: 1 1 auto;
+        min-width: 0;
+    }
+}
+
+.gn-setup-step-mode-toggle {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid @gn-border-subtle;
+    border-radius: 999px;
+    overflow: hidden;
+    background: @gn-surface;
+    flex-shrink: 0;
+}
+
+.gn-setup-step-mode-tab {
+    background: transparent;
+    border: none;
+    padding: 4px 14px;
+    font-size: 11px;
+    font-weight: 600;
+    color: @gn-text-muted;
+    cursor: pointer;
+    transition: background 120ms ease, color 120ms ease;
+
+    &:hover { color: @gn-text; }
+
+    &--active {
+        background: @gn-accent;
+        color: white;
+    }
+}
+
+// 48.8 Guided shell placeholder — replaced by the wizard pages in 48.9-48.11
+.gn-setup-guided-shell {
+    border: 1px solid @gn-border-subtle;
+    border-radius: @gn-radius;
+    background: @gn-bg;
+    padding: 24px;
+    margin-bottom: 12px;
+}
+
+.gn-setup-guided-placeholder {
+    max-width: 560px;
+    margin: 0 auto;
+    text-align: left;
+
+    h5 {
+        margin: 0 0 8px;
+        font-size: 14px;
+        font-weight: 600;
+        color: @gn-text;
+    }
+
+    p {
+        margin: 6px 0;
+        font-size: 12px;
+        color: @gn-text-muted;
+        line-height: 1.5;
+    }
+
+    ol {
+        margin: 8px 0 12px 18px;
+        padding: 0;
+        font-size: 12px;
+        color: @gn-text;
+        line-height: 1.6;
+    }
+
+    > button {
+        margin-top: 6px;
+    }
+}
+
 // Step-level UI (48.6) — search bar (sticky), summary card with toolbar,
 // import/diff/reset modals.
 .gn-setup-step-search {

@@ -547,9 +547,38 @@ export interface SetupStep5Props {
     setNum: (name: keyof SetupDraft, value: number) => void;
 }
 
+export type Step5Mode = "guided" | "advanced";
+const STEP5_MODE_LS_KEY = "dwd-setup-step5-mode";
+
+/** Read the persisted Step 5 mode from localStorage. New PBIPs default to
+ *  Guided so first-time authors get the wizard; once an author switches to
+ *  Advanced their preference sticks. Wrapped in try/catch so test
+ *  environments without localStorage don't crash. */
+function readStep5Mode(): Step5Mode {
+    try {
+        const v = window.localStorage?.getItem(STEP5_MODE_LS_KEY);
+        return v === "advanced" ? "advanced" : "guided";
+    } catch {
+        return "guided";
+    }
+}
+
+function writeStep5Mode(mode: Step5Mode): void {
+    try {
+        window.localStorage?.setItem(STEP5_MODE_LS_KEY, mode);
+    } catch { /* test env, ignore */ }
+}
+
 export function SetupStep5(props: SetupStep5Props) {
     const { draft, setField, setBool, setNum } = props;
     const setDraftField = props as unknown as { setDraftField?: (name: keyof SetupDraft, value: unknown) => void };
+
+    // ── 48.8 mode toggle (Advanced ↔ Guided) ──────────────────────────────
+    const [mode, setMode] = React.useState<Step5Mode>(() => readStep5Mode());
+    const switchMode = (next: Step5Mode) => {
+        setMode(next);
+        writeStep5Mode(next);
+    };
 
     // ── 48.6 step-level state + 48.7 validation/presets ─────────────────
     const [searchQuery, setSearchQuery] = React.useState("");
@@ -777,11 +806,92 @@ export function SetupStep5(props: SetupStep5Props) {
         <section className="gn-setup-step gn-setup-step--advanced">
             <header className="gn-setup-step-header">
                 <span className="gn-setup-step-number">5</span>
-                <div>
-                    <h4>Advanced configuration</h4>
-                    <p>Operational settings the visual uses at runtime — AI behaviour, knowledge base, security, multi-space, supervisor, and developer toggles. Optional in basic deployments; required when the bundled PBIP demo's defaults aren't right for your data.</p>
+                <div className="gn-setup-step-header-body">
+                    <h4>{mode === "guided" ? "Guided setup" : "Advanced configuration"}</h4>
+                    <p>{mode === "guided"
+                        ? "A short wizard that walks through Step 5 in plain language — AI behaviour, security posture, multi-space, and the optional advanced areas. Switch to Advanced for direct field editing."
+                        : "Operational settings the visual uses at runtime — AI behaviour, knowledge base, security, multi-space, supervisor, and developer toggles. Optional in basic deployments; required when the bundled PBIP demo's defaults aren't right for your data."}</p>
+                </div>
+                {/* 48.8 mode toggle. Persisted per-author in localStorage so
+                    the choice sticks across sessions. Guided is default for
+                    new PBIPs; Advanced is sticky once chosen. */}
+                <div
+                    className="gn-setup-step-mode-toggle"
+                    role="tablist"
+                    aria-label="Step 5 mode"
+                >
+                    <button
+                        type="button"
+                        role="tab"
+                        aria-selected={mode === "guided"}
+                        className={`gn-setup-step-mode-tab${mode === "guided" ? " gn-setup-step-mode-tab--active" : ""}`}
+                        onClick={() => switchMode("guided")}
+                        title="Step-by-step wizard with smart defaults and live previews"
+                    >
+                        Guided
+                    </button>
+                    <button
+                        type="button"
+                        role="tab"
+                        aria-selected={mode === "advanced"}
+                        className={`gn-setup-step-mode-tab${mode === "advanced" ? " gn-setup-step-mode-tab--active" : ""}`}
+                        onClick={() => switchMode("advanced")}
+                        title="Full form with every field — search, presets, diff, validate, JSON import/export"
+                    >
+                        Advanced form
+                    </button>
                 </div>
             </header>
+
+            {/* 48.8 — Guided shell. Pages 1-6 land in 48.9-48.11. For now the
+                shell shows a placeholder explaining the wizard pattern and a
+                jump-to-Advanced fallback so Step 5 stays usable in this
+                intermediate commit. */}
+            {mode === "guided" && (
+                <div className="gn-setup-guided-shell">
+                    <div className="gn-setup-guided-placeholder">
+                        <h5>Guided wizard — coming online</h5>
+                        <p>
+                            The step-by-step Guided wizard is being built across commits 48.9 → 48.11. It will walk you through
+                            <strong> 6 short pages</strong>:
+                        </p>
+                        <ol>
+                            <li>Enabled features (AI Insights / Chat / both)</li>
+                            <li>Teach the AI about your domain (smart pre-fill from bound fields)</li>
+                            <li>Shape AI Insights (prompt + cache + context)</li>
+                            <li>Set the access posture (auth + UC governance)</li>
+                            <li>Single space or multi-space (with per-slot Validate)</li>
+                            <li>Trusted SQL examples (optional — pulls from the upstream Genie space)</li>
+                        </ol>
+                        <p>
+                            Until then, switch to <strong>Advanced form</strong> above for the full editor. Your Guided
+                            preference is saved in localStorage and will pick the wizard up automatically once it's complete.
+                        </p>
+                        <button type="button" className="gn-btn gn-btn--primary" onClick={() => switchMode("advanced")}>
+                            Switch to Advanced form
+                        </button>
+                    </div>
+                </div>
+            )}
+
+            {mode === "advanced" && <></>}
+            {mode === "guided" && (
+                <div style={{ display: "none" }} aria-hidden="true">
+                    {/*
+                      In Guided mode the Advanced form is hidden (display:none)
+                      rather than unmounted, so React keeps the controlled state
+                      (search query, validation toggle, open sections, etc.)
+                      alive across mode switches. Re-mounting on every flip
+                      would lose unsaved field edits.
+                    */}
+                </div>
+            )}
+
+            {/* The Advanced form below renders in BOTH modes, but is hidden
+                via the guided-shell wrapper when mode === 'guided'. This
+                keeps the implementation simple: same JSX, same state, same
+                handlers — just a wrapper that controls visibility. */}
+            <div style={{ display: mode === "advanced" ? "block" : "none" }}>
 
             {/* Step-level search bar. Auto-opens any section containing a
                 matching field; collapses the rest. Type to filter; clear to
@@ -1882,6 +1992,7 @@ export function SetupStep5(props: SetupStep5Props) {
                     No fields match <strong>"{searchQuery}"</strong>. Try a shorter query or clear the search.
                 </div>
             )}
+            </div>
         </section>
     );
 }
