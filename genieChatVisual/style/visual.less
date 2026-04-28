@@ -3269,7 +3269,29 @@
         font-weight: 600;
         color: @gn-accent;
         margin-left: 4px;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
     }
+}
+
+.gn-setup-slot-validate {
+    margin-left: 6px;
+    font-size: 10px;
+    padding: 2px 8px;
+}
+
+// "N slots hidden — values preserved" callout when count is reduced
+.gn-setup-multispace-hidden-note {
+    padding: 6px 10px;
+    background: @gn-surface;
+    border: 1px dashed @gn-border-subtle;
+    border-radius: @gn-radius-sm;
+    font-size: 11px;
+    color: @gn-text-muted;
+
+    strong { color: @gn-text; }
+    em { font-style: italic; }
 }
 
 // ── Step 5 shared primitives (48.1 scaffolding) ─────────────────────────

@@ -964,115 +964,219 @@ export function SetupStep5(props: SetupStep5Props) {
                 );
             })()}
 
-            <details className="gn-setup-advanced-section">
-                <summary>D · Multi-space <span className="gn-setup-advanced-summary-hint">enable · slot count · per-slot label/profile/space-id (up to 9 additional)</span></summary>
-                <div className="gn-setup-advanced-body">
+            {/* Section D — Multi-space. Master toggle + count picker + dynamic
+                slot cards. Each slot now has a per-slot status dot ("configured"
+                / "incomplete" / "blank") so authors see at a glance which slots
+                still need attention. Slots beyond multiSpaceCount are hidden
+                but their values preserved — bumping the count back up restores
+                them. */}
+            {(() => {
+                const sectionD_state =
+                    countCustomised("D", draft) > 0 ? "customised" : "defaults";
+                const findMeta = (n: keyof SetupDraft) =>
+                    STEP5_FIELDS.find(f => f.name === n)!;
+                const fEnabled = findMeta("multiSpaceEnabled");
+                const fCount = findMeta("multiSpaceCount");
+                const masterPreview = fCount.preview?.(draft);
 
-                    <div className="gn-setup-field gn-setup-field--toggle">
-                        <label>
-                            <input
-                                type="checkbox"
-                                checked={draft.multiSpaceEnabled}
-                                onChange={e => setBool("multiSpaceEnabled", e.target.checked)}
-                            />
-                            <span>Enable multiple spaces</span>
-                        </label>
-                        <span className="gn-setup-field-hint">When ON, a space selector tab strip appears in the visual header. Each space maintains its own conversation history. Turn OFF to restore single-space mode without losing the slot configuration below.</span>
-                    </div>
+                // Per-slot status: "configured" if at least label + (spaceId OR profile) set;
+                // "incomplete" if label set but neither spaceId nor profile; "blank" otherwise.
+                const slotState = (n: number): "configured" | "incomplete" | "blank" => {
+                    const label = String(draft[`space${n}Label` as keyof SetupDraft] ?? "").trim();
+                    const profile = String(draft[`space${n}AssistantProfile` as keyof SetupDraft] ?? "").trim();
+                    const spaceId = String(draft[`space${n}SpaceId` as keyof SetupDraft] ?? "").trim();
+                    if (!label) return "blank";
+                    if (!profile && !spaceId) return "incomplete";
+                    return "configured";
+                };
 
-                    <div className="gn-setup-field">
-                        <label>Additional space count</label>
-                        <select
-                            value={String(draft.multiSpaceCount)}
-                            onChange={e => setNum("multiSpaceCount", parseInt(e.target.value, 10))}
-                            disabled={!draft.multiSpaceEnabled}
-                        >
-                            {[1,2,3,4,5,6,7,8,9].map(n => (
-                                <option key={n} value={n}>{n} additional ({n + 1} total)</option>
-                            ))}
-                        </select>
-                        <span className="gn-setup-field-hint">How many additional spaces to reveal below — primary is always present and configured in Steps 1–3. Slots above this count are ignored at runtime even if their fields are populated, so reducing the count doesn't lose data.</span>
-                    </div>
+                // Count slots that have non-default values across all 9 slots
+                // (not just the visible ones) — drives the "preserved values"
+                // hint when the count is reduced.
+                const populatedHiddenSlots = (() => {
+                    let n = 0;
+                    for (let s = 2; s <= 10; s++) {
+                        if (s <= draft.multiSpaceCount + 1) continue;
+                        const label = String(draft[`space${s}Label` as keyof SetupDraft] ?? "").trim();
+                        const spaceId = String(draft[`space${s}SpaceId` as keyof SetupDraft] ?? "").trim();
+                        if (label || spaceId) n++;
+                    }
+                    return n;
+                })();
 
-                    {draft.multiSpaceEnabled && (() => {
-                        // Render only the slots up to multiSpaceCount. Each slot is a
-                        // 5-field block (label, profile, spaceId, host, token) — host
-                        // and token inherit from the primary when blank, so they're
-                        // marked optional in the field hints.
-                        const slotIdx = Array.from({ length: Math.min(Math.max(draft.multiSpaceCount, 1), 9) }, (_, i) => i + 2);
-                        const slotFieldNames = (n: number) => ({
-                            label: `space${n}Label` as keyof SetupDraft,
-                            profile: `space${n}AssistantProfile` as keyof SetupDraft,
-                            spaceId: `space${n}SpaceId` as keyof SetupDraft,
-                            host: `space${n}Host` as keyof SetupDraft,
-                            token: `space${n}Token` as keyof SetupDraft,
-                        });
-                        return (
-                            <div className="gn-setup-multispace-slots">
-                                {slotIdx.map(n => {
-                                    const fns = slotFieldNames(n);
-                                    return (
-                                        <fieldset key={n} className="gn-setup-multispace-slot">
-                                            <legend>Space {n}</legend>
-                                            <div className="gn-setup-field">
-                                                <label>Label</label>
-                                                <input
-                                                    type="text"
-                                                    value={String(draft[fns.label] ?? "")}
-                                                    onChange={e => setField(fns.label, e.target.value)}
-                                                    placeholder={n === 2 ? "e.g. Customer" : n === 3 ? "e.g. HSE" : n === 4 ? "e.g. Operations" : `e.g. Space ${n}`}
-                                                />
-                                                <span className="gn-setup-field-hint">Short tab name. Leave blank to disable this slot at runtime.</span>
-                                            </div>
-                                            <div className="gn-setup-field">
-                                                <label>Proxy profile  <span className="gn-setup-field-optional">(optional)</span></label>
-                                                <input
-                                                    type="text"
-                                                    value={String(draft[fns.profile] ?? "")}
-                                                    onChange={e => setField(fns.profile, e.target.value)}
-                                                    placeholder="default"
-                                                />
-                                                <span className="gn-setup-field-hint">Profile name from the proxy's <code>config.json</code>. Leave blank to use the proxy's default profile.</span>
-                                            </div>
-                                            <div className="gn-setup-field">
-                                                <label>Genie Space ID  <span className="gn-setup-field-optional">(Direct/Gateway only)</span></label>
-                                                <input
-                                                    type="text"
-                                                    value={String(draft[fns.spaceId] ?? "")}
-                                                    onChange={e => setField(fns.spaceId, e.target.value)}
-                                                    placeholder="01f1••••••••••••••••••••••••••••"
-                                                />
-                                                <span className="gn-setup-field-hint">Required for Direct and Gateway transports. In Proxy mode the profile resolves this server-side.</span>
-                                            </div>
-                                            <div className="gn-setup-field">
-                                                <label>Workspace URL  <span className="gn-setup-field-optional">(inherits primary if blank)</span></label>
-                                                <input
-                                                    type="text"
-                                                    value={String(draft[fns.host] ?? "")}
-                                                    onChange={e => setField(fns.host, e.target.value)}
-                                                    placeholder="(inherits primary)"
-                                                />
-                                                <span className="gn-setup-field-hint">Override only for cross-workspace setups. Leave blank to share the primary connection's host.</span>
-                                            </div>
-                                            <div className="gn-setup-field">
-                                                <label>Access token  <span className="gn-setup-field-optional">(Direct mode only · inherits if blank)</span></label>
-                                                <input
-                                                    type="password"
-                                                    value={String(draft[fns.token] ?? "")}
-                                                    onChange={e => setField(fns.token, e.target.value)}
-                                                    placeholder="(inherits primary)"
-                                                />
-                                                <span className="gn-setup-field-hint">Direct mode only. Leave blank to share the primary connection's PAT. ⚠ Stored in the .pbix file — prefer Proxy mode for production.</span>
-                                            </div>
-                                        </fieldset>
-                                    );
-                                })}
-                            </div>
-                        );
-                    })()}
+                return (
+                    <details className="gn-setup-advanced-section">
+                        <summary>
+                            D · Multi-space
+                            <SectionStatus state={sectionD_state} />
+                            <span className="gn-setup-advanced-summary-hint">enable · slot count · per-slot label/profile/space-id (up to 9 additional)</span>
+                        </summary>
+                        <div className="gn-setup-advanced-body">
 
-                </div>
-            </details>
+                            <SectionIntro audience="Multi-domain analytics owner — anyone curating spaces for several business domains (sales, customer, ops, HSE).">
+                                Connect this report to multiple Genie spaces, each with its own conversation history.
+                                A space-selector tab strip appears in the visual header when enabled. Use this for
+                                cross-domain reports where one space can't answer everything; pair with the supervisor
+                                connection mode (Section E) for orchestrated answers across spaces.
+                            </SectionIntro>
+
+                            <SectionToolbar>
+                                <button type="button" className="gn-btn gn-btn--compact" disabled title="Wired in 48.7 — pings each slot's URL">Validate all slots</button>
+                                <button type="button" className="gn-btn gn-btn--compact" disabled title="Wired in 48.6 — copies section as JSON">Copy as JSON</button>
+                                <button type="button" className="gn-btn gn-btn--compact" disabled title="Wired in 48.6 — pastes JSON into section">Paste</button>
+                                <button type="button" className="gn-btn gn-btn--compact" disabled title="Wired in 48.7 — resets to defaults">Reset</button>
+                            </SectionToolbar>
+
+                            <FieldRow
+                                name={fEnabled.name as string}
+                                label="Enable multiple spaces"
+                                kind="toggle"
+                                hint={<>When ON, a space selector tab strip appears in the visual header. Each space has its own conversation history.</>}
+                                helpBody={
+                                    <>
+                                        <p><strong>Header impact:</strong> turning this ON adds a tab strip above the chat area showing every slot whose Label is set. Click a tab to switch active space; conversation history is per-space.</p>
+                                        <p><strong>Synchronised broadcast:</strong> when ON, the chat compose bar gains a "Sync" mode that fans the same question to all enabled spaces simultaneously, then offers ⚡ Fuse answers via the supervisor.</p>
+                                        <p><strong>Configuration is preserved</strong> when you turn this OFF — flipping back ON restores everything below.</p>
+                                    </>
+                                }
+                            >
+                                <input
+                                    type="checkbox"
+                                    checked={draft.multiSpaceEnabled}
+                                    onChange={e => setBool("multiSpaceEnabled", e.target.checked)}
+                                />
+                            </FieldRow>
+
+                            <FieldRow
+                                name={fCount.name as string}
+                                label="Additional space count"
+                                hint={<>How many additional spaces to reveal — primary is always present (Steps 1–3). Slots above this count are hidden but values preserved.</>}
+                                example={fCount.example}
+                                preview={masterPreview}
+                                helpBody={
+                                    <>
+                                        <p><strong>1 to 9 additional</strong> (10 total counting the primary). Reducing the count <em>hides</em> the higher slots without losing their persisted values — bump it back up to restore them.</p>
+                                        <p><strong>Defaults to 3</strong> for backward compatibility with existing PBIPs that pre-date the count picker.</p>
+                                        <p><strong>Performance note:</strong> in supervisor sync mode, every enabled slot fires its own Genie call. Above ~5 simultaneous calls you may hit Databricks's per-workspace rate limits.</p>
+                                    </>
+                                }
+                            >
+                                <select
+                                    value={String(draft.multiSpaceCount)}
+                                    onChange={e => setNum("multiSpaceCount", parseInt(e.target.value, 10))}
+                                    disabled={!draft.multiSpaceEnabled}
+                                >
+                                    {[1,2,3,4,5,6,7,8,9].map(n => (
+                                        <option key={n} value={n}>{n} additional ({n + 1} total)</option>
+                                    ))}
+                                </select>
+                            </FieldRow>
+
+                            {populatedHiddenSlots > 0 && draft.multiSpaceEnabled && (
+                                <div className="gn-setup-multispace-hidden-note">
+                                    <strong>{populatedHiddenSlots} slot{populatedHiddenSlots === 1 ? "" : "s"} hidden</strong> — values preserved. Increase <em>Additional space count</em> to reveal them.
+                                </div>
+                            )}
+
+                            {draft.multiSpaceEnabled && (() => {
+                                // Render only the slots up to multiSpaceCount. Each slot is a
+                                // 5-field block (label, profile, spaceId, host, token) — host
+                                // and token inherit from the primary when blank, so they're
+                                // marked optional in the field hints.
+                                const slotIdx = Array.from({ length: Math.min(Math.max(draft.multiSpaceCount, 1), 9) }, (_, i) => i + 2);
+                                const slotFieldNames = (n: number) => ({
+                                    label: `space${n}Label` as keyof SetupDraft,
+                                    profile: `space${n}AssistantProfile` as keyof SetupDraft,
+                                    spaceId: `space${n}SpaceId` as keyof SetupDraft,
+                                    host: `space${n}Host` as keyof SetupDraft,
+                                    token: `space${n}Token` as keyof SetupDraft,
+                                });
+                                return (
+                                    <div className="gn-setup-multispace-slots">
+                                        {slotIdx.map(n => {
+                                            const fns = slotFieldNames(n);
+                                            const state = slotState(n);
+                                            const stateLabel = state === "configured" ? "configured"
+                                                : state === "incomplete" ? "incomplete — needs profile or space ID"
+                                                : "blank";
+                                            const stateClass = state === "configured" ? "customised"
+                                                : state === "incomplete" ? "incomplete"
+                                                : "defaults";
+                                            return (
+                                                <fieldset key={n} className="gn-setup-multispace-slot">
+                                                    <legend>
+                                                        Space {n}
+                                                        <SectionStatus state={stateClass as any} label={stateLabel} />
+                                                        <button
+                                                            type="button"
+                                                            className="gn-btn gn-btn--compact gn-setup-slot-validate"
+                                                            disabled
+                                                            title="Wired in 48.7 — pings the slot URL via the proxy or Direct mode"
+                                                        >
+                                                            Validate
+                                                        </button>
+                                                    </legend>
+                                                    <div className="gn-setup-field">
+                                                        <label>Label</label>
+                                                        <input
+                                                            type="text"
+                                                            value={String(draft[fns.label] ?? "")}
+                                                            onChange={e => setField(fns.label, e.target.value)}
+                                                            placeholder={n === 2 ? "e.g. Customer" : n === 3 ? "e.g. HSE" : n === 4 ? "e.g. Operations" : `e.g. Space ${n}`}
+                                                        />
+                                                        <span className="gn-setup-field-hint">Short tab name. Leave blank to disable this slot at runtime.</span>
+                                                    </div>
+                                                    <div className="gn-setup-field">
+                                                        <label>Proxy profile  <span className="gn-setup-field-optional">(optional)</span></label>
+                                                        <input
+                                                            type="text"
+                                                            value={String(draft[fns.profile] ?? "")}
+                                                            onChange={e => setField(fns.profile, e.target.value)}
+                                                            placeholder="default"
+                                                        />
+                                                        <span className="gn-setup-field-hint">Profile name from the proxy's <code>config.json</code>. Leave blank to use the proxy's default profile.</span>
+                                                    </div>
+                                                    <div className="gn-setup-field">
+                                                        <label>Genie Space ID  <span className="gn-setup-field-optional">(Direct/Gateway only)</span></label>
+                                                        <input
+                                                            type="text"
+                                                            value={String(draft[fns.spaceId] ?? "")}
+                                                            onChange={e => setField(fns.spaceId, e.target.value)}
+                                                            placeholder="01f1••••••••••••••••••••••••••••"
+                                                        />
+                                                        <span className="gn-setup-field-hint">Required for Direct and Gateway transports. In Proxy mode the profile resolves this server-side.</span>
+                                                    </div>
+                                                    <div className="gn-setup-field">
+                                                        <label>Workspace URL  <span className="gn-setup-field-optional">(inherits primary if blank)</span></label>
+                                                        <input
+                                                            type="text"
+                                                            value={String(draft[fns.host] ?? "")}
+                                                            onChange={e => setField(fns.host, e.target.value)}
+                                                            placeholder="(inherits primary)"
+                                                        />
+                                                        <span className="gn-setup-field-hint">Override only for cross-workspace setups. Leave blank to share the primary connection's host.</span>
+                                                    </div>
+                                                    <div className="gn-setup-field">
+                                                        <label>Access token  <span className="gn-setup-field-optional">(Direct mode only · inherits if blank)</span></label>
+                                                        <input
+                                                            type="password"
+                                                            value={String(draft[fns.token] ?? "")}
+                                                            onChange={e => setField(fns.token, e.target.value)}
+                                                            placeholder="(inherits primary)"
+                                                        />
+                                                        <span className="gn-setup-field-hint">Direct mode only. Leave blank to share the primary connection's PAT. ⚠ Stored in the .pbix file — prefer Proxy mode for production.</span>
+                                                    </div>
+                                                </fieldset>
+                                            );
+                                        })}
+                                    </div>
+                                );
+                            })()}
+
+                        </div>
+                    </details>
+                );
+            })()}
 
             <details className="gn-setup-advanced-section">
                 <summary>E · Supervisor <span className="gn-setup-advanced-summary-hint">endpoint · display name · synthesis profile · auto-fusion · synthesis prompt</span></summary>
