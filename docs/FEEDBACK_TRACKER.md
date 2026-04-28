@@ -1,7 +1,50 @@
 # DwD AI Assistant for PBI — Feedback Tracker
 
 > **Purpose**: Capture all feedback, bugs, and improvement ideas raised during testing sessions before any code changes are made.
-> **Updated**: 2026-04-27
+> **Updated**: 2026-04-28
+
+---
+
+## 💡 Ideas — Active
+
+### IDEA-022 — Setup Step 5 redesign: feature gate · self-documenting fields · Guided wizard · Genie-space sync
+| Field | Detail |
+|---|---|
+| **Component** | `genieChatVisual/src/setupStep5.tsx` (new), `setupStep5Guided.tsx` (new), `setupStep5SectionG.tsx` (new), `setupStep5Validation.ts` (new), `genieSpaceTypes.ts` (new), `genieSpaceSync.ts` (new), `proxy/server.js` (new routes) |
+| **Reported** | 2026-04-28 (Session 48 brainstorm) |
+| **Resolved** | 2026-04-28 (Session 48) — 14 commits 48.0 → 48.16 |
+| **Severity** | Idea (Major UX improvement on Step 5 from Session 47) |
+| **Status** | ✅ Implemented — live-test pending in PBI Desktop |
+
+**Description**
+Session 47 exposed all 70 operational fields in Step 5 but the form was flat — every field looked equal weight, nothing taught the author *why* a field exists or what good looks like. Five layered improvements requested across the Session 48 conversation:
+
+1. **Feature gate**: a Section 0 radio (Both / AI Insights only / Chat only) that controls which user-facing tabs the visual exposes. Hides the tab strip entirely when only one feature is enabled; skips the auto-fire AI Insights effect in chatOnly mode.
+2. **Self-documenting fields**: per-field (i) popovers explaining scope, defaults, edge cases; live preview chips computed from the current draft (rule counts, "Custom prompt active", security badge preview, "{N} additional ({N+1} total)"); section status badges; section intros explaining what/who.
+3. **Power-user surfaces**: step-level search bar, customised-vs-defaults summary, JSON export/import, diff modal, presets registry per section, validation engine with severity icons.
+4. **Guided wizard**: 7-page wizard alternative to the Advanced form, with smart-default templates (domain guidance stub varies by connection mode), conditional reveal (multi-space page skips on "single", trusted SQL page skips on cloud-AI modes), Review page with per-section "✎ Edit in Advanced" jump links. Mode toggle persisted to localStorage.
+5. **Genie space sync**: bidirectional sync with the upstream `serialized_space` payload — Load (read), Show diff, Push (gated write with confirm modal). The strongest hallucination-reducer Genie offers (`example_question_sqls[]`) is now first-class with parameter table + auto-detection from `:name` SQL tokens.
+
+**Implementation**
+- New types (`EnabledFeatures`, JSON-string fields for Genie space sync) on `GenieVisualSettings` + `SetupDraft`, declared in `capabilities.json`.
+- Step 5 extracted from `visual.tsx` (-505 lines) into `setupStep5.tsx` + 3 supporting modules. `STEP5_FIELDS` metadata table is the single source of truth (drives search, diff, presets, validation, Section G).
+- Shared component primitives (`<FieldRow>`, `<FieldHelp>`, `<FieldPreview>`, `<SectionStatus>`, `<SectionIntro>`, `<SectionToolbar>`, `<SectionPresetsMenu>`, `<SectionValidationResults>`) for consistent UX across sections.
+- New proxy routes: `GET /assistant/space-fetch` (read), `POST /assistant/space-update` (write — Phase B). Both gated by existing `rateLimitMiddleware` + `sharedKeyMiddleware` via the `/assistant` prefix.
+- 14 named presets, 8 per-section validators, 17 metadata invariants tested.
+
+**Tests**
+- vitest: 645 (was 592; +53 for setupStep5 metadata, validation, Genie space sync, Section 0/G round-trip).
+- jest (proxy): 78 (unchanged — new routes inherit the prefix-mounted middleware tests).
+- TypeScript: clean.
+
+**Related**
+- IDEA-012 (Setup-tab direction) — extended.
+- BUG-015 (cost-bearing route auth) — new routes inherit the same gating.
+- BUG-013 (jargon scrub) — Section G surfaces upstream Genie content; future Push could re-introduce jargon if authors paste it. Push confirm modal warns about destructive shared write.
+
+**Tripwires introduced**
+1. **Genie Space write path is destructive** — Push button is gated UI-side via confirm modal but the proxy trusts the visual. If a future feature auto-pushes without confirmation, surface a stronger gate at the proxy layer (admin-only key, additional header).
+2. **LESS `lighten()` doesn't work on CSS-variable-backed colours** — `@gn-accent` is `var(--gn-accent, #...)` so the LESS preprocessor can't evaluate `lighten(@gn-accent, 15%)`. Use hex literals or a separate `--gn-accent-light` CSS variable.
 
 ---
 

@@ -3694,7 +3694,7 @@
     transition: background 120ms ease;
 
     &--active { background: @gn-accent; transform: scale(1.25); }
-    &--done   { background: lighten(@gn-accent, 15%); }
+    &--done   { background: var(--gn-accent-light, #4691e0); }
 }
 
 .gn-setup-guided-progress-label {
@@ -4317,7 +4317,7 @@
     border-color: #c92a2a !important;
 
     &:hover { background: #a82020 !important; }
-    &:disabled { background: lighten(#c92a2a, 25%) !important; }
+    &:disabled { background: #db8080 !important; }
 }
 
 .gn-setup-section-g-sync-info {

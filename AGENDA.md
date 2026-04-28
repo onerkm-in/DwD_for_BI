@@ -8,8 +8,8 @@
 
 ## 🟢 Now — actively in flight
 
-- **Live-test pending in PBI Desktop** — Session-47 Setup Step 5 (full operational field exposure) + Session-46 changes (generic-supervisor proxy, visual hardening, BUG-015) + IDEA-017 + BUG-014. Open `PBI/DwD_PBI_Demo.pbip` → Setup capsule → Edit Configuration → Step 5 → Section A → edit Domain instructions / AI Insights prompt → Apply → save+reopen → confirm round-trip. Also exercise: Section D multi-space slot count + per-slot labels, Section B knowledge-base master+sub toggle disable wiring, Section C auth-mode dropdown, Section E supervisor fields, Section F dev surface toggles.
-- **BUG-015 follow-up** — add a jest assertion that every cost-bearing route in `proxy/server.js` has both `rateLimitMiddleware` and `sharedKeyMiddleware` mounted. Prevents the same gap from recurring when a future backend (e.g. Vertex, Anthropic) lands.
+- **Live-test pending in PBI Desktop (Session 48 redesign + Session 47 + Session 46)** — Open `PBI/DwD_PBI_Demo.pbip` → Setup capsule → Edit Configuration → Step 5 and exercise the full redesign: mode toggle (Guided ↔ Advanced), Section 0 feature gate (radio + tab-strip hide), every section's (i) popovers, search bar (`kb`, `multi`, `supervisor` queries), step-level Export / Import JSON, Show diff modal, Reset all, Validate toggle, per-section presets dropdown, Section D per-slot status dots, Section F bulk on/off, Section G Load from Genie + Show diff + (with caution) Push to Genie. Confirm round-trip after save+reopen.
+- **BUG-015 follow-up** — add a jest assertion that every cost-bearing route in `proxy/server.js` has both `rateLimitMiddleware` and `sharedKeyMiddleware` mounted. Especially urgent now that 48.12 + 48.16 added two new `/assistant/space-*` routes that share the gating via the prefix mount.
 - **Optional polish** — add `displayName` + `dataDomain` per profile in local `proxy/config.json` (gitignored). Without it the proxy uses title-cased fallbacks (`hse → Hse`) which work but are suboptimal; with it labels read as `HSE helper`, `Customer & returns helper`, etc. Documented in `proxy/config.example.json`.
 
 ---

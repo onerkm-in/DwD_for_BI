@@ -15,6 +15,54 @@
 
 ---
 
+### Session 48 — 2026-04-28 — Setup Step 5 redesign: feature gate · per-field popovers/previews/status · step-level search/diff/JSON · validation engine · presets · Guided wizard · Section G Genie space sync (Phase A + Phase B)
+
+**Status**: Shipped, 14 commits across 48.0 → 48.16. Tests at **645 vitest / 78 jest / tsc clean**. `.pbiviz` packaged at 249.6 KB and deployed to the `PBI/DwD_PBI_Demo.Report` sandbox. Smoke tests not run this session (proxy not running locally — environment, not regression).
+
+**Scope**: massive expansion of Step 5 from "70 fields in 6 collapsible sections" (Session 47) to a self-documenting, self-validating, mode-switching configuration surface with bidirectional Genie-space sync. The form is now usable by first-time authors via the Guided wizard, by power users via search + presets + JSON export/import, and by Genie-space owners via Load/Push/Diff against the upstream `serialized_space`.
+
+**Branch**: continues on `feature/setup-advanced-fields`. Session 47 was 7 commits 47.1 → 47.7; Session 48 is 14 commits 48.0 → 48.16. No merge to main yet.
+
+- `[NEW]` Section 0 · Enabled features gate (IDEA-022). New `EnabledFeatures` type (`"both" | "insightsOnly" | "chatOnly"`) + `enabledFeatures` field on `GenieVisualSettings`, declared in [capabilities.json](genieChatVisual/capabilities.json), added to `SetupDraft`, rendered as a 3-radio card at the top of Step 5. Tab strip in `visual.tsx` is hidden when only one feature is enabled. Auto-fire AI Insights effect is skipped in `chatOnly` mode so no Genie calls fire on visual load.
+- `[NEW]` `genieChatVisual/src/setupStep5.tsx` (~2000 lines) — extracted from `visual.tsx` with full per-section migration to shared `<FieldRow>` / `<FieldHelp>` / `<FieldPreview>` / `<SectionStatus>` / `<SectionIntro>` / `<SectionToolbar>` / `<SectionPresetsMenu>` / `<SectionValidationResults>` primitives. `STEP5_FIELDS` metadata table covers all editable fields across Sections 0 + A through G — single source of truth powering search, diff, presets, validation.
+- `[NEW]` Per-field rich popovers — every field in Sections A-F has an `(i)` button opening a click-to-pin card with what-it-does, scope, no-op modes, "good value" recipes. ESC or × closes. Native `title=` tooltip mirrors the hint text for keyboard/focus-only users.
+- `[NEW]` Live preview chips — domain guidance shows char/line count, genieFields shows rule count, insightsPrompt shows "Custom prompt active" / "Using default", cache TTL shows "Cached for 30m", multi-space master shows "{N} additional ({N+1} total)", security shows the resulting badge ("🛡 Scope-only" / "🔒 UC-enforced (service)" / "🔐 UC-enforced (per-user)") mirroring `visual.tsx`'s badge logic.
+- `[NEW]` Section status badges in summary rows — defaults / customised / incomplete / error states. Driven by `countCustomised` (state) + `validateSection` (severity).
+- `[NEW]` Step-level search bar (sticky) — case-insensitive substring match on label, hint, or name. Auto-opens matching sections, hides non-matching. Hit count + clear button.
+- `[NEW]` Step-level summary card — "X of N customised · Y sections need attention" with global toolbar: Export JSON (clipboard, customised fields only), Import JSON (paste modal with parse-error feedback), Show diff (side-by-side default vs current), Reset all (confirm modal).
+- `[NEW]` `genieChatVisual/src/setupStep5Validation.ts` — synchronous structural validator + 14 named presets across Sections A-F (Demo defaults / Strict guardrails / Executive briefing / All KB rules ON / Minimal / Stat-only / Shared-PAT-open / UC-service / OBO-full / Single space / HSE 4-space / Author mode / Publish-ready). Per-section Validate button toggles `validationOn`; findings render inline with severity icons.
+- `[NEW]` `Step 5 mode toggle` (Advanced ↔ Guided) — segmented control in the step header. Persisted to localStorage. Advanced form renders behind `display: none` in Guided mode so React preserves search/validation/open state across mode flips.
+- `[NEW]` `genieChatVisual/src/setupStep5Guided.tsx` — 7-page wizard (Enabled features · Domain · Insights & KB · Security posture · Multi-space · Trusted SQL · Review). Smart-default helpers: `inferDomainGuidanceStub(draft)` produces a templated stub varying by connection mode; `suggestEnabledFeatures(draft)` exported for future smart pre-selection. Page navigation persisted to localStorage. Conditional reveal: Page 5 auto-skipped on "single space" pick, Page 6 auto-skipped for cloud-AI modes. Review page groups customised fields by section with "✎ Edit in Advanced form" jump links that flip mode AND force the target section open via `setOpenSections`.
+- `[NEW]` `genieChatVisual/src/genieSpaceTypes.ts` — TypeScript shapes for the v2 `serialized_space` payload, verified live against an HSE space via `databricks genie get-space --include-serialized-space`. Includes `generateGenieHexId()`, `isValidGenieHexId(s)`, `extractParameterKeywords(sql)`, `countInstructionSlots(space)`, `parseSerializedSpace`, `stringifySerializedSpace`.
+- `[NEW]` `genieChatVisual/src/genieSpaceSync.ts` — XHR-only `fetchSpace(target)` + `computeDiff(upstream, draft)`. Supports Direct (PAT to Workspace URL), Proxy (passthrough), Gateway. 15s timeout. Computes per-instruction-kind diffs (added / removed / modified).
+- `[NEW]` `proxy/server.js` `/assistant/space-fetch` (GET) and `/assistant/space-update` (POST) — Genie space passthrough routes. Already gated by `rateLimitMiddleware` + `sharedKeyMiddleware` via the `/assistant` prefix (BUG-015 invariant). Light validation on the write path: rejects non-v2 or unparseable serialized_space before forwarding to Databricks.
+- `[NEW]` Section G — Genie space sync editor (`genieChatVisual/src/setupStep5SectionG.tsx`):
+  - **G.1 · Text instructions** — list of textareas with reorder/remove. Each entry's 32-char hex ID surfaces in the legend; malformed IDs get amber warnings.
+  - **G.2 · Sample questions** — list of single-line inputs.
+  - **G.3 · Trusted SQL examples** — full editor with parameter table (keyword + display name + 5 enum types). On SQL textarea blur, auto-extracts `:name` tokens and populates parameter rows. Two warning conditions: missing-declaration (SQL has `:name` no row) and orphan-row (row exists, not in SQL).
+  - **Slot count guard** — "{N} of 100 instruction slots used" indicator with amber at 80, red at 100 (Genie's hard cap on text_instructions + example_question_sqls combined).
+- `[NEW]` Section G sync toolbar — Load from Genie · Show diff (with N added/modified/removed counts) · Push to Genie. Push opens a confirm modal that surfaces target spaceId, mode, profile, and change summary — destructive operation on shared infrastructure. Updates `lastSpaceSyncAt` on success, refreshes upstream cache so subsequent diff is empty.
+- `[NEW]` `genieSpaceSync` field group on `GenieVisualSettings` (visible: false) — operational settings stored as JSON strings (`genieTextInstructionsJson`, `genieSampleQuestionsJson`, `genieExampleSqlsJson`) plus `lastSpaceSyncAt: number`. Round-trips cleanly via the standard persistProperties path.
+- `[REFACTORED]` Step 5 visual.tsx footprint reduced by 484 lines (extracted entire Section 0 + A-F markup into `setupStep5.tsx`). The `<SetupStep5>` component takes draft + setField/setBool/setNum as props.
+- `[NEW]` Test suites — `setupStep5.test.ts` (17 cases · metadata invariants, customised predicates, section coverage, scope/noOp typing, preview functions), `setupStep5Validation.test.ts` (15 cases · validators, validateAll, presets), `genieSpaceSync.test.ts` (17 cases · parse/stringify round-trip, ID generator + validator, parameter extraction, slot counting, diff op detection). `setupDraft.test.ts` extended with Section 0 + Section G fields + format-pane carry-over assertions.
+- `[FIX]` `genieChatVisual/style/visual.less` — replaced two `lighten()` LESS function calls with hex/CSS-variable literals; LESS can't evaluate `lighten()` against a `var(--gn-accent)` reference.
+- `[OPS]` `.pbiviz` packaged via `build.ps1` (Node 20.19.1 portable, lint+tsc clean) and deployed to `PBI/DwD_PBI_Demo.Report/CustomVisuals/genieChatVisual87799D3556EA4890BCBE3FF9F9A095F5/`. Other Sample sandboxes referenced in CLAUDE.md don't exist on this branch.
+- `[TRIPWIRE]` Genie Space write path is destructive and visible to every viewer. Push button is gated UI-side (confirm modal with summary) but the proxy trusts the visual to have done so. If a future feature lets the visual auto-push without confirmation, surface a stronger gate at the proxy layer (admin-only key, additional header, etc.).
+
+**Tests this session (all green at session pause):**
+- vitest: **645 tests** (was 592 at start of Session 48, +53 new across setupStep5 metadata, validation, Section G sync, setupDraft Section G fields).
+- jest (proxy): **78 tests**, unchanged — new proxy routes inherit existing rate-limit + shared-key tests via the `/assistant` prefix; per-route assertions deferred to a follow-up.
+- TypeScript: clean across the entire visual project.
+
+**Live-test pending in PBI Desktop**: open `PBI/DwD_PBI_Demo.pbip` → Setup capsule → Edit Configuration → Step 5. Exercise: mode toggle (Guided ↔ Advanced), Section 0 radio + tab-strip hide behaviour, every section's (i) popover, search bar (try `kb`, `multi`, `supervisor`), step-level Export/Import JSON, Section G Load from Genie + Show diff (requires running proxy + valid spaceId).
+
+**Next**:
+- Live-test in PBI Desktop, capture any UX feedback into FEEDBACK_TRACKER.
+- Add proxy jest assertions for the two new `/assistant/space-*` routes (BUG-015 follow-up — every cost-bearing route should have a matching test confirming both middlewares are mounted).
+- Optional: wire the per-field Validate stubs in Section A-F (currently `disabled` — popovers explain that). The validation engine already runs on every keystroke; the per-field stubs could add async checks (multi-space slot ping, supervisor endpoint HEAD probe, SQL example dry-run via warehouse).
+
+---
+
 ### Session 47 — 2026-04-27 — Setup tab Step 5 "Advanced configuration" — full operational field exposure
 
 **Status**: Shipped. Until this session, the in-visual Setup tab covered only the 8 connection fields (Steps 1–4: Transport / Backend / Details / Validate). Every other persisted operational field — domain guidance, AI Insights prompt, knowledge-base toggles, security badges, multi-space slot config, supervisor agent config, dev-surface toggles — was effectively unreachable for an author who hadn't hand-edited the PBIP `visual.json`. Step 5 closes that gap by exposing **all 70 operational fields** across 5 collapsible sub-sections, while keeping presentation (header, theme, UI scale) in the Power BI format pane per the agreed direction.
