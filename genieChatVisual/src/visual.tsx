@@ -464,6 +464,19 @@ function App(props: AppProps) {
     }, [enabledFeatures, activeTab]);
     const [insightsCustomPrompt, setInsightsCustomPrompt] = useState("");
     const [insightsActivePromptId, setInsightsActivePromptId] = useState<string | null>(null);
+    // IDEA-031: collapse the "Adjust summary" chip strip behind an expander
+    // by default. The chips are still one click away; the default Insights
+    // view stays slim. localStorage persists the user's preference.
+    const [showAdjustChips, setShowAdjustChips] = useState<boolean>(() => {
+        try { return window.localStorage?.getItem("dwd-insights-adjust-expanded") === "1"; } catch { return false; }
+    });
+    const toggleAdjustChips = () => {
+        setShowAdjustChips(v => {
+            const next = !v;
+            try { window.localStorage?.setItem("dwd-insights-adjust-expanded", next ? "1" : "0"); } catch { /* ignore */ }
+            return next;
+        });
+    };
     const [showHistory, setShowHistory] = useState(false);
     const [historyItems, setHistoryItems] = useState<GenieHistoryEntry[]>([]);
     const [historyBusy, setHistoryBusy] = useState(false);
@@ -1893,33 +1906,26 @@ function App(props: AppProps) {
                         connection is ready. Clicking a chip re-runs the narrative
                         with the chip's prompt as the override. */}
                     {isConfigured && (
-                        <div className="gn-insights-toolbar" role="toolbar" aria-label="AI Insights controls">
-                            <div className="gn-insights-suggestions">
-                                <span className="gn-insights-suggestions-label">Adjust summary:</span>
-                                {INSIGHTS_PROMPT_SUGGESTIONS.map(sug => (
-                                    <button
-                                        key={sug.id}
-                                        type="button"
-                                        className={`gn-pill gn-pill--compact${insightsActivePromptId === sug.id ? " gn-pill--active" : ""}`}
-                                        disabled={insightsBusy}
-                                        title={sug.prompt}
-                                        onClick={() => {
-                                            setInsightsActivePromptId(sug.id);
-                                            setInsightsCustomPrompt("");
-                                            runInsights(sug.prompt, sug.label);
-                                        }}
-                                    >
-                                        {sug.label}
-                                    </button>
-                                ))}
-                            </div>
+                        <div className="gn-insights-toolbar gn-insights-toolbar--slim" role="toolbar" aria-label="AI Insights controls">
+                            {/* IDEA-031: single slim row, "Adjust" chips collapse behind an
+                                expander by default. Generated time + Copy + Refresh stay
+                                inline so total header height is ~32px. */}
+                            <button
+                                type="button"
+                                className={`gn-pill gn-pill--compact gn-insights-adjust-toggle${showAdjustChips ? " gn-insights-adjust-toggle--open" : ""}`}
+                                onClick={toggleAdjustChips}
+                                aria-expanded={showAdjustChips}
+                                title={showAdjustChips ? "Hide adjust-summary chips" : "Show adjust-summary chips"}
+                            >
+                                Adjust {showAdjustChips ? "▴" : "▾"}
+                            </button>
                             <div className="gn-insights-meta">
                                 {insightsGeneratedAt && (
                                     <span
                                         className="gn-insights-timestamp"
                                         title={new Date(insightsGeneratedAt).toLocaleString()}
                                     >
-                                        Generated {formatRelativeTime(insightsGeneratedAt, nowTick)}
+                                        {formatRelativeTime(insightsGeneratedAt, nowTick)}
                                     </span>
                                 )}
                                 <button
@@ -1934,7 +1940,7 @@ function App(props: AppProps) {
                                         }
                                     }}
                                 >
-                                    {copiedFlash["insights"] ? "✓ Copied!" : "📋 Copy"}
+                                    {copiedFlash["insights"] ? "✓" : "📋"}
                                 </button>
                                 <button
                                     type="button"
@@ -1948,9 +1954,29 @@ function App(props: AppProps) {
                                         runInsights();
                                     }}
                                 >
-                                    ↻ Refresh
+                                    ↻
                                 </button>
                             </div>
+                            {showAdjustChips && (
+                                <div className="gn-insights-suggestions gn-insights-suggestions--expanded" role="region" aria-label="Adjust summary suggestions">
+                                    {INSIGHTS_PROMPT_SUGGESTIONS.map(sug => (
+                                        <button
+                                            key={sug.id}
+                                            type="button"
+                                            className={`gn-pill gn-pill--compact${insightsActivePromptId === sug.id ? " gn-pill--active" : ""}`}
+                                            disabled={insightsBusy}
+                                            title={sug.prompt}
+                                            onClick={() => {
+                                                setInsightsActivePromptId(sug.id);
+                                                setInsightsCustomPrompt("");
+                                                runInsights(sug.prompt, sug.label);
+                                            }}
+                                        >
+                                            {sug.label}
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
                         </div>
                     )}
                     {!insightsResult && !insightsBusy ? (
@@ -2042,36 +2068,12 @@ function App(props: AppProps) {
                                     )}
                                 </div>
                             </div>
-                            {/* IDEA-008: clarifying follow-ups extracted from
-                                Insights stages. Click a chip → switch to
-                                Chat tab and submit the question as the next
-                                user message. Empty when Genie didn't surface
-                                any clarifiers, so the strip shows only when
-                                there's something useful to offer. */}
-                            {activeFollowUps.length > 0 && (
-                                <div className="gn-insights-followups">
-                                    <span className="gn-insights-followups-label">💬 Continue in Chat:</span>
-                                    {activeFollowUps.slice(0, 6).map((q, i) => (
-                                        <button
-                                            key={`fu-${i}`}
-                                            type="button"
-                                            className="gn-pill gn-pill--compact"
-                                            title={q}
-                                            onClick={() => {
-                                                setActiveTab("chat");
-                                                void runAssistant(q, "summary");
-                                            }}
-                                        >
-                                            {q.length > 80 ? q.slice(0, 77) + "…" : q}
-                                        </button>
-                                    ))}
-                                </div>
-                            )}
-                            <div className="gn-insights-actions">
-                                <button className="gn-pill" onClick={() => setActiveTab("chat")}>
-                                    💬 Ask a follow-up
-                                </button>
-                            </div>
+                            {/* IDEA-032: Insights follow-ups (clarifiers extracted by
+                                IDEA-008) no longer render here — they're now folded
+                                into the Chat tab's "Try asking" strip with a "✨" marker
+                                so the Insights pane stays clean and ends on
+                                RECOMMENDED ACTIONS. Removed alongside the explicit
+                                "Ask a follow-up" CTA — chat is one tab-click away. */}
                             {/* Copilot-style custom prompt compose box. Sends a free-form
                                 instruction as the new insights prompt, letting the user
                                 tune tone or focus without leaving the Insights tab. */}
@@ -2293,20 +2295,47 @@ function App(props: AppProps) {
                             ))
                         )}
 
-                        {messages.length > 0 && (
+                        {(messages.length > 0 || activeFollowUps.length > 0) && (
                             <div className="gn-suggestions">
                                 <span className="gn-suggestions-label">Try asking</span>
                                 <div className="gn-suggestion-pills">
-                                    {latestActions.slice(0, 3).map(action => (
+                                    {/* IDEA-032: Insights-derived clarifiers come first so the
+                                        most-contextual suggestions are most prominent. They
+                                        carry a "✨" marker so users see they originated from
+                                        the Insights pane. Clicking a clarifier removes it from
+                                        insightsFollowUps (single-use); bundled suggestions
+                                        below stay sticky. Combined strip capped at 6. */}
+                                    {activeFollowUps.slice(0, 6).map((q, i) => (
                                         <button
-                                            key={action.id}
-                                            className="gn-pill"
+                                            key={`fu-${i}`}
+                                            className="gn-pill gn-pill--from-insights"
                                             disabled={!isConfigured || busy}
-                                            onClick={() => handleSuggestedAction(action)}
+                                            title={`${q}\n\n✨ Carried over from AI Insights`}
+                                            onClick={() => {
+                                                // Single-use: drop this clarifier so it doesn't
+                                                // persist after the user has acted on it.
+                                                setInsightsFollowUps(prev => ({
+                                                    ...prev,
+                                                    [activeSpaceKey]: (prev[activeSpaceKey] ?? []).filter(x => x !== q),
+                                                }));
+                                                void runAssistant(q, "summary");
+                                            }}
                                         >
-                                            {action.label}
+                                            <span aria-hidden="true">✨</span> {q.length > 60 ? q.slice(0, 57) + "…" : q}
                                         </button>
                                     ))}
+                                    {latestActions
+                                        .slice(0, Math.max(0, 6 - activeFollowUps.length))
+                                        .map(action => (
+                                            <button
+                                                key={action.id}
+                                                className="gn-pill"
+                                                disabled={!isConfigured || busy}
+                                                onClick={() => handleSuggestedAction(action)}
+                                            >
+                                                {action.label}
+                                            </button>
+                                        ))}
                                 </div>
                             </div>
                         )}

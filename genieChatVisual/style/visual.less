@@ -4798,12 +4798,34 @@
     border-bottom: 1px solid @gn-border;
     background: #f6f8fa;
 }
+// IDEA-031 — slim variant. Single ~32px row; Adjust chips collapse behind
+// an "Adjust ▾" toggle by default (state persisted in localStorage). When
+// expanded, the chip strip drops below as a second row.
+.gn-insights-toolbar--slim {
+    padding: 4px 10px;
+    gap: 6px;
+    min-height: 32px;
+}
+.gn-insights-adjust-toggle {
+    flex-shrink: 0;
+}
+.gn-insights-adjust-toggle--open {
+    background: @gn-accent-subtle;
+    border-color: @gn-accent;
+    color: @gn-accent;
+}
 .gn-insights-suggestions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 6px;
     min-width: 0;
+}
+.gn-insights-suggestions--expanded {
+    flex-basis: 100%;
+    padding-top: 6px;
+    border-top: 1px dashed @gn-border-subtle;
+    margin-top: 2px;
 }
 .gn-insights-suggestions-label {
     font-size: 11px;
@@ -4812,6 +4834,18 @@
     text-transform: uppercase;
     letter-spacing: 0.03em;
     margin-right: 4px;
+}
+
+// IDEA-032: chat tab "Try asking" pills carried over from AI Insights
+// clarifiers. Slightly different colour to read as "this came from Insights"
+// without competing with the bundled-suggestion pills next to them.
+.gn-pill--from-insights {
+    background: @gn-accent-subtle;
+    border-color: @gn-accent;
+    color: @gn-accent;
+    &:hover:not(:disabled) {
+        filter: brightness(0.97);
+    }
 }
 
 // IDEA-008 — clarifier follow-ups extracted from Insights stages.
