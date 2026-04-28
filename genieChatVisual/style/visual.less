@@ -4221,6 +4221,52 @@
     }
 }
 
+.gn-setup-section-g-sql-card {
+    > .gn-setup-field { gap: 4px; }
+}
+
+.gn-setup-section-g-param-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11px;
+    margin-top: 4px;
+
+    th, td {
+        text-align: left;
+        padding: 4px 6px;
+        border-bottom: 1px solid @gn-border-subtle;
+        vertical-align: middle;
+    }
+
+    th {
+        font-weight: 600;
+        color: @gn-text-muted;
+        background: @gn-bg;
+        font-size: 10px;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+
+        > code {
+            background: transparent;
+            text-transform: none;
+            letter-spacing: 0;
+            color: @gn-text-muted;
+        }
+    }
+
+    td > input[type="text"], td > select {
+        width: 100%;
+        font: inherit;
+        font-size: 11px;
+        padding: 2px 4px;
+    }
+
+    td:last-child {
+        width: 32px;
+        text-align: right;
+    }
+}
+
 .gn-setup-section-g-stub-list {
     list-style: none;
     padding: 0;
