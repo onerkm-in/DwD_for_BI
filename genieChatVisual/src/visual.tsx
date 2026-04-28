@@ -3815,8 +3815,32 @@ function LineAreaChart(props: { series: ChartSeriesPoint[]; chartRange: ChartRan
     </> );
 }
 
-function renderNarrative(text: string): React.ReactNode {
-    const lines = text.split("\n");
+/**
+ * Sections where directional trend pills (▲/▼ + green/red colouring) should be
+ * suppressed entirely. RECOMMENDED ACTIONS contains imperative verbs ("Increase
+ * sales by 10%") that the regex would otherwise miscolour as measurements;
+ * DRIVERS lists contributors with magnitudes that aren't directional changes.
+ * BUG-016 fix: section-aware rendering.
+ */
+const SECTIONS_NO_TREND_PILLS = new Set(["RECOMMENDED ACTIONS", "ACTIONS", "DRIVERS"]);
+
+/**
+ * Pre-process narrative text before rendering. Genie sometimes emits literal
+ * `▲/▼` or `▲ / ▼` to indicate ambiguous direction (TRENDS section, "Profit
+ * Margin ▲/▼" — the metric moved both ways). Rendering both arrows side-by-side
+ * is non-indicative — replace with a single neutral `↔` so the reader sees
+ * "mixed direction" at a glance. BUG-016 fix.
+ */
+function normaliseAmbiguousArrows(text: string): string {
+    if (!text) return text;
+    return text
+        .replace(/▲\s*\/\s*▼/g, "↔")
+        .replace(/▼\s*\/\s*▲/g, "↔");
+}
+
+function renderNarrative(text: string, sectionTitle?: string): React.ReactNode {
+    const normalised = normaliseAmbiguousArrows(text);
+    const lines = normalised.split("\n");
     const elements: React.ReactNode[] = [];
     let listItems: React.ReactNode[] = [];
     let i = 0;
@@ -3837,12 +3861,12 @@ function renderNarrative(text: string): React.ReactNode {
         // ## / ### headings
         if (/^###\s+/.test(trimmed)) {
             flushList();
-            elements.push(<h3 key={`h3-${i}`} className="gn-narrative-h3">{inlineFormat(trimmed.replace(/^###\s+/, ""))}</h3>);
+            elements.push(<h3 key={`h3-${i}`} className="gn-narrative-h3">{inlineFormat(trimmed.replace(/^###\s+/, ""), sectionTitle)}</h3>);
             i++; continue;
         }
         if (/^##\s+/.test(trimmed)) {
             flushList();
-            elements.push(<h2 key={`h2-${i}`} className="gn-narrative-h2">{inlineFormat(trimmed.replace(/^##\s+/, ""))}</h2>);
+            elements.push(<h2 key={`h2-${i}`} className="gn-narrative-h2">{inlineFormat(trimmed.replace(/^##\s+/, ""), sectionTitle)}</h2>);
             i++; continue;
         }
 
@@ -3856,7 +3880,7 @@ function renderNarrative(text: string): React.ReactNode {
                 const cells = lines[i].trim().split("|").slice(1, -1).map(c => c.trim());
                 tableRows.push(
                     <tr key={`tr-${i}`}>
-                        {cells.map((c, ci) => <td key={ci} className="gn-narrative-td">{inlineFormat(c)}</td>)}
+                        {cells.map((c, ci) => <td key={ci} className="gn-narrative-td">{inlineFormat(c, sectionTitle)}</td>)}
                     </tr>
                 );
                 i++;
@@ -3864,7 +3888,7 @@ function renderNarrative(text: string): React.ReactNode {
             elements.push(
                 <div key={`tbl-${elements.length}`} className="gn-narrative-table-wrap">
                     <table className="gn-narrative-table">
-                        <thead><tr>{headerCells.map((h, hi) => <th key={hi} className="gn-narrative-th">{inlineFormat(h)}</th>)}</tr></thead>
+                        <thead><tr>{headerCells.map((h, hi) => <th key={hi} className="gn-narrative-th">{inlineFormat(h, sectionTitle)}</th>)}</tr></thead>
                         <tbody>{tableRows}</tbody>
                     </table>
                 </div>
@@ -3874,12 +3898,12 @@ function renderNarrative(text: string): React.ReactNode {
 
         // Bullet list item
         if (/^[-*•]\s+/.test(trimmed)) {
-            listItems.push(<li key={`li-${i}`}>{inlineFormat(trimmed.replace(/^[-*•]\s+/, ""))}</li>);
+            listItems.push(<li key={`li-${i}`}>{inlineFormat(trimmed.replace(/^[-*•]\s+/, ""), sectionTitle)}</li>);
             i++; continue;
         }
 
         flushList();
-        elements.push(<p key={`p-${i}`} className="gn-narrative-p">{inlineFormat(trimmed)}</p>);
+        elements.push(<p key={`p-${i}`} className="gn-narrative-p">{inlineFormat(trimmed, sectionTitle)}</p>);
         i++;
     }
 
@@ -3896,16 +3920,48 @@ function TrendPyramid(props: { direction: "up" | "down" }) {
     );
 }
 
-function inlineFormat(text: string): React.ReactNode {
+/**
+ * Returns true when a numeric token should qualify as a *measurement* (and
+ * therefore be eligible for a coloured trend pill). Bare integers and bare
+ * 4-digit years (1900-2099) are explicitly rejected — they're list ordinals
+ * or temporal anchors, not measurements. BUG-016 fix.
+ *
+ * Qualifies when the token has any of:
+ *   - explicit sign (+/-)
+ *   - `%` suffix
+ *   - `pp` suffix (percentage points)
+ *   - K/M/B/T magnitude suffix
+ *   - decimal point AND not in 1900-2099 range
+ */
+function isMeasurementNumber(numToken: string): boolean {
+    const clean = numToken.trim();
+    if (!clean) return false;
+    if (/^[+-]/.test(clean)) return true;
+    if (/%$/.test(clean)) return true;
+    if (/pp$/i.test(clean)) return true;
+    if (/[KMBT]\b/.test(clean)) return true;
+    // Reject bare 4-digit years (1900-2099) — most common false positive.
+    if (/^(19|20)\d{2}$/.test(clean)) return false;
+    // Bare integer with no unit — likely a list ordinal or count, not a delta.
+    if (/^\d+$/.test(clean)) return false;
+    return false;
+}
+
+function inlineFormat(text: string, sectionTitle?: string): React.ReactNode {
+    // BUG-016 fix: in sections that contain imperatives or contributors (not
+    // measurements), suppress trend pills entirely. Only handle bold and bare
+    // signed percentages so the section still gets light formatting.
+    const suppressTrends = sectionTitle ? SECTIONS_NO_TREND_PILLS.has(sectionTitle.trim().toUpperCase()) : false;
+
     // Process trend indicators (bold-safe), standalone signed %, and bold (**text**)
     // Trend patterns come FIRST so **number** trend-word matches before generic bold.
     const TREND = "increased|increases|increase|decreased|decreases|decrease|growth|declined|declines|decline|dropped|drops|drop|rises|risen|rise|rose|up|down|higher|lower|gained|gains|gain|loss|grew|fallen|fell|reduced|improved|stagnation|rebounded|rebound";
     const POS_RE = /^(increased?|increases?|growth|rises?|risen|rose|up|higher|gained?|gains?|grew|improved|rebounded?)$/i;
     const inlineRegex = new RegExp(
         // G1,G2: [**]number[**] trend-word
-        `\\*{0,2}([+-]?\\d[\\d,.]*%?)\\*{0,2}\\s+(${TREND})\\b` +
+        `\\*{0,2}([+-]?\\d[\\d,.]*(?:%|pp|[KMBT])?)\\*{0,2}\\s+(${TREND})\\b` +
         // G3,G4: trend-word of/by [**]number[**]
-        `|(${TREND})\\s+(?:of|by)\\s+\\*{0,2}([+-]?\\d[\\d,.]*%?)\\*{0,2}` +
+        `|(${TREND})\\s+(?:of|by)\\s+\\*{0,2}([+-]?\\d[\\d,.]*(?:%|pp|[KMBT])?)\\*{0,2}` +
         // G5: standalone signed percentage (possibly bold)
         `|\\*{0,2}([+-]\\d[\\d,.]*%)\\*{0,2}` +
         // G6: generic bold (fallback)
@@ -3923,20 +3979,39 @@ function inlineFormat(text: string): React.ReactNode {
 
         if (match[2] !== undefined) {
             // number + trend word (e.g. **-5.35%** drop)
-            const dir = POS_RE.test(match[2]) ? "up" : "down";
-            const cls = `gn-trend-pill gn-trend-${dir}`;
-            parts.push(<span key={match.index} className={cls}><TrendPyramid direction={dir} />{match[1]} {match[2]}</span>);
+            // BUG-016 fix: reject bare years/ordinals — pill only when the
+            // number qualifies as a measurement. Also suppress in sections
+            // where pills don't make sense (RECOMMENDED ACTIONS, DRIVERS).
+            if (suppressTrends || !isMeasurementNumber(match[1])) {
+                // Pass-through verbatim — no pill. Keep original text.
+                parts.push(match[0]);
+            } else {
+                const dir = POS_RE.test(match[2]) ? "up" : "down";
+                const cls = `gn-trend-pill gn-trend-${dir}`;
+                parts.push(<span key={match.index} className={cls}><TrendPyramid direction={dir} />{match[1]} {match[2]}</span>);
+            }
         } else if (match[4] !== undefined) {
             // trend word of/by number (e.g. increased by **7,916.78**)
-            const dir = POS_RE.test(match[3]) ? "up" : "down";
-            const cls = `gn-trend-pill gn-trend-${dir}`;
-            const display = match[0].replace(/\*\*/g, "");
-            parts.push(<span key={match.index} className={cls}><TrendPyramid direction={dir} />{display}</span>);
+            // BUG-016 fix: same measurement-qualifier check + section guard.
+            if (suppressTrends || !isMeasurementNumber(match[4])) {
+                parts.push(match[0]);
+            } else {
+                const dir = POS_RE.test(match[3]) ? "up" : "down";
+                const cls = `gn-trend-pill gn-trend-${dir}`;
+                const display = match[0].replace(/\*\*/g, "");
+                parts.push(<span key={match.index} className={cls}><TrendPyramid direction={dir} />{display}</span>);
+            }
         } else if (match[5] !== undefined) {
-            // standalone signed percentage (+33.42% or -0.22%)
-            const dir = match[5].startsWith("+") ? "up" : "down";
-            const cls = `gn-trend-pill gn-trend-${dir}`;
-            parts.push(<span key={match.index} className={cls}><TrendPyramid direction={dir} />{match[5]}</span>);
+            // standalone signed percentage (+33.42% or -0.22%) — already has
+            // an explicit sign, so it always qualifies as a measurement. Still
+            // suppressed in non-measurement sections.
+            if (suppressTrends) {
+                parts.push(match[0]);
+            } else {
+                const dir = match[5].startsWith("+") ? "up" : "down";
+                const cls = `gn-trend-pill gn-trend-${dir}`;
+                parts.push(<span key={match.index} className={cls}><TrendPyramid direction={dir} />{match[5]}</span>);
+            }
         } else if (match[6] !== undefined) {
             // generic bold
             parts.push(<strong key={match.index}>{match[6]}</strong>);
@@ -4000,7 +4075,7 @@ function renderInsightsSections(content: string): React.ReactNode {
                     style={{ animationDelay: `${i * 140}ms` }}
                 >
                     {s.title && <h3 className="gn-insights-section-title">{s.title}</h3>}
-                    <div className="gn-insights-section-body">{renderSectionBody(s.body)}</div>
+                    <div className="gn-insights-section-body">{renderSectionBody(s.body, s.title)}</div>
                 </section>
             ))}
         </div>
@@ -4012,7 +4087,7 @@ function renderInsightsSections(content: string): React.ReactNode {
  * and ending with `|`, with a `|---|---|` separator on line 2) and renders
  * them as proper tables. Everything else falls back to renderNarrative.
  */
-function renderSectionBody(body: string): React.ReactNode {
+function renderSectionBody(body: string, sectionTitle?: string): React.ReactNode {
     if (!body) return null;
     const lines = body.split("\n");
     const blocks: React.ReactNode[] = [];
@@ -4023,7 +4098,7 @@ function renderSectionBody(body: string): React.ReactNode {
         if (buffer.length > 0) {
             blocks.push(
                 <div key={`p-${blocks.length}`} className="gn-msg-body">
-                    {renderNarrative(buffer.join("\n"))}
+                    {renderNarrative(buffer.join("\n"), sectionTitle)}
                 </div>
             );
             buffer = [];
@@ -4054,14 +4129,14 @@ function renderSectionBody(body: string): React.ReactNode {
             blocks.push(
                 <table key={`t-${blocks.length}`} className="gn-insights-table">
                     <thead>
-                        <tr>{header.map((h, hi) => <th key={hi}>{inlineFormat(h)}</th>)}</tr>
+                        <tr>{header.map((h, hi) => <th key={hi}>{inlineFormat(h, sectionTitle)}</th>)}</tr>
                     </thead>
                     <tbody>
                         {rows.map((r, ri) => (
                             <tr key={ri}>
                                 {r.map((c, ci) => (
                                     <td key={ci}>
-                                        {ci === statusColIdx ? renderStatusChip(c) : inlineFormat(c)}
+                                        {ci === statusColIdx ? renderStatusChip(c) : inlineFormat(c, sectionTitle)}
                                     </td>
                                 ))}
                             </tr>
