@@ -3272,6 +3272,247 @@
     }
 }
 
+// ── Step 5 shared primitives (48.1 scaffolding) ─────────────────────────
+// Adopted per-section in 48.2–48.5. Defining the classes here keeps later
+// commits to JSX-only changes — no CSS churn per section.
+
+// Section status badge inside <summary>. Four states: defaults / customised
+// / incomplete / error. Dot colour shifts; label is muted by default and
+// strengthens on the non-default states.
+.gn-setup-section-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    font-weight: 500;
+    color: @gn-text-muted;
+    margin-left: 8px;
+
+    .gn-setup-section-status-dot {
+        display: inline-block;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: @gn-text-muted;
+        flex-shrink: 0;
+    }
+
+    &--defaults {
+        // grey dot, muted label — nothing customised
+    }
+    &--customised {
+        color: @gn-accent;
+        .gn-setup-section-status-dot { background: @gn-accent; }
+    }
+    &--incomplete {
+        color: #c97a16;
+        .gn-setup-section-status-dot { background: #c97a16; }
+    }
+    &--error {
+        color: #c92a2a;
+        .gn-setup-section-status-dot { background: #c92a2a; }
+    }
+}
+
+// Intro callout under each section summary. Two-sentence "what / who edits"
+// that grounds the field list. Accent-bordered, tight padding.
+.gn-setup-section-intro {
+    border-left: 3px solid @gn-accent;
+    background: @gn-surface;
+    padding: 8px 10px 8px 12px;
+    margin-bottom: 12px;
+    border-radius: 0 @gn-radius-sm @gn-radius-sm 0;
+
+    > p {
+        margin: 0;
+        font-size: 11px;
+        color: @gn-text-muted;
+        line-height: 1.45;
+
+        + p {
+            margin-top: 4px;
+        }
+    }
+
+    .gn-setup-section-intro-audience strong {
+        color: @gn-text;
+        font-weight: 600;
+    }
+}
+
+// Right-aligned button row at the top of a section body. Validate / Copy /
+// Paste / Reset / Apply preset land here in 48.6–48.7.
+.gn-setup-section-toolbar {
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+    margin-bottom: 8px;
+    flex-wrap: wrap;
+}
+
+// (i) help-button anchor + popover card. Pinned by click, dismissed by
+// click-X or ESC. Anchored relative to the field row so the card sits
+// just below the icon and overlays neighbouring fields.
+.gn-setup-field-help-anchor {
+    position: relative;
+    display: inline-block;
+}
+
+.gn-setup-field-info {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    padding: 0;
+    margin-left: 6px;
+    background: transparent;
+    border: 1px solid @gn-border-subtle;
+    border-radius: 50%;
+    font-size: 10px;
+    font-weight: 700;
+    font-family: Georgia, serif;
+    color: @gn-text-muted;
+    cursor: pointer;
+    transition: color 120ms ease, border-color 120ms ease;
+
+    &:hover, &:focus-visible {
+        color: @gn-accent;
+        border-color: @gn-accent;
+        outline: none;
+    }
+}
+
+.gn-setup-field-help {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    z-index: 10;
+    width: 280px;
+    background: @gn-bg;
+    border: 1px solid @gn-border;
+    border-radius: @gn-radius;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+    padding: 10px 12px;
+    font-size: 12px;
+    color: @gn-text;
+    line-height: 1.4;
+
+    .gn-setup-field-help-close {
+        position: absolute;
+        top: 4px;
+        right: 6px;
+        background: transparent;
+        border: none;
+        font-size: 16px;
+        line-height: 1;
+        color: @gn-text-muted;
+        cursor: pointer;
+        padding: 2px 6px;
+
+        &:hover { color: @gn-text; }
+    }
+
+    .gn-setup-field-help-body {
+        > p { margin: 0 0 6px; &:last-child { margin-bottom: 0; } }
+        code {
+            background: @gn-surface;
+            padding: 1px 4px;
+            border-radius: 2px;
+            font-size: 11px;
+        }
+    }
+}
+
+.gn-setup-field-help-pinned {
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
+}
+
+// Right-aligned chip showing a derived preview of the current value
+// (e.g. "12 fields listed", "Cached for 30m", "Custom prompt active").
+.gn-setup-field-preview {
+    display: inline-flex;
+    align-items: center;
+    margin-left: auto;
+    padding: 2px 8px;
+    background: @gn-surface;
+    color: @gn-text-muted;
+    border-radius: 10px;
+    font-size: 10px;
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+// FieldRow grid layout — label + (i) + preview chip on row 1, hint text
+// on row 2, optional monospace example line on row 3. The existing
+// .gn-setup-field stays for legacy markup; adoption per-section in 48.2+.
+.gn-setup-field-row {
+    .gn-setup-field-label-row {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        margin-bottom: 4px;
+    }
+
+    .gn-setup-field-label {
+        font-size: 11px;
+        font-weight: 600;
+        color: @gn-text;
+        margin: 0;
+    }
+
+    .gn-setup-field-hint-example {
+        display: block;
+        margin-top: 2px;
+        font-size: 10px;
+        color: @gn-text-muted;
+        font-family: ui-monospace, "SF Mono", Consolas, monospace;
+
+        > code {
+            background: transparent;
+            padding: 0;
+        }
+    }
+}
+
+// Step-level scaffolding for 48.6 — declared here so the JSX in 48.6 is
+// behaviour-only. Search bar (sticky), summary card, diff modal stubs.
+.gn-setup-step-search {
+    position: sticky;
+    top: 0;
+    z-index: 4;
+    background: @gn-bg;
+    padding: 6px 8px;
+    border: 1px solid @gn-border-subtle;
+    border-radius: @gn-radius-sm;
+    margin-bottom: 8px;
+    font-size: 12px;
+
+    > input {
+        width: 100%;
+        border: none;
+        background: transparent;
+        outline: none;
+        font: inherit;
+    }
+}
+
+.gn-setup-step-summary {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px;
+    background: @gn-surface;
+    border: 1px solid @gn-border-subtle;
+    border-radius: @gn-radius-sm;
+    margin-bottom: 8px;
+    font-size: 11px;
+    color: @gn-text-muted;
+
+    strong { color: @gn-text; font-weight: 600; }
+}
+
 // Callout under Step 5 explaining where presentation settings (header,
 // theme, UI scale) actually live. Keeps the discoverability promise
 // without duplicating UI.

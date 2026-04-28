@@ -1,0 +1,947 @@
+/**
+ * setupStep5.tsx
+ *
+ * Step 5 ("Advanced configuration") of the in-visual Setup tab — extracted
+ * from visual.tsx to keep the main React tree manageable as Section G
+ * (Genie space sync) and the Guided wizard land in later commits.
+ *
+ * This module exports:
+ *   - <SetupStep5> — the Advanced form root; renders Section 0 (feature
+ *     gate) followed by Sections A–F as collapsible <details>.
+ *   - Shared primitives <FieldRow>, <FieldHelp>, <FieldPreview>,
+ *     <SectionStatus>, <SectionIntro>, <SectionToolbar> — used minimally
+ *     in 48.1 (scaffolding) and adopted per-section in 48.2–48.5.
+ *   - STEP5_FIELDS — a single source-of-truth metadata table over every
+ *     editable field. Powers the step-level search, diff modal, presets,
+ *     validation engine, and (later) Section G's space-sync diff.
+ *
+ * Behaviour parity with the previous inline markup is the bar for 48.1 —
+ * every render output should be byte-identical so the existing 100-case
+ * setupDraft contract suite stays green without changes.
+ */
+
+import * as React from "react";
+import { ReactNode } from "react";
+import { ConnectionMode } from "./settings";
+import { SetupDraft } from "./setupDraft";
+
+// ────────────────────────────────────────────────────────────────────────
+// Public types
+// ────────────────────────────────────────────────────────────────────────
+
+export type Step5Section = "0" | "A" | "B" | "C" | "D" | "E" | "F";
+
+/**
+ * Metadata entry for a single editable field. The metadata table powers
+ * search, diff vs default, preset application, and validation. Sections
+ * still render bespoke markup in 48.1; the table is data-only.
+ */
+export type FieldMeta = {
+    name: keyof SetupDraft;
+    section: Step5Section;
+    label: string;
+    /** One-line description shown under the label. */
+    hint: string;
+    /** Optional second-line example or default-blank cue (rendered monospace). */
+    example?: string;
+    /** Connection modes where this field is honoured (empty = all). */
+    scope?: ConnectionMode[];
+    /** Connection modes where the field has no effect (informational chip). */
+    noOp?: ConnectionMode[];
+    /** Default value used to detect "customised vs defaults" for status badges. */
+    defaultValue: string | number | boolean;
+    /** Optional richer body for the (i) popover; falls back to hint. */
+    helpBody?: ReactNode;
+    /** Live preview chip computed from the current draft. Returns null to hide. */
+    preview?: (draft: SetupDraft) => string | null;
+};
+
+// ────────────────────────────────────────────────────────────────────────
+// STEP5_FIELDS — single source of truth for every editable field across
+// Sections 0 + A through F. Multi-space slot fields (5 fields × 9 slots)
+// are emitted programmatically because they share the exact same shape.
+// ────────────────────────────────────────────────────────────────────────
+
+const SECTION_0: FieldMeta[] = [
+    {
+        name: "enabledFeatures", section: "0",
+        label: "Enabled features",
+        hint: "Which user-facing tabs the visual exposes. Both is the default and matches existing behaviour.",
+        example: "both | insightsOnly | chatOnly",
+        defaultValue: "both",
+        preview: d => d.enabledFeatures === "both" ? "AI Insights + Chat (tab strip visible)"
+                  : d.enabledFeatures === "insightsOnly" ? "AI Insights only"
+                  : "Chat only",
+    },
+];
+
+const SECTION_A: FieldMeta[] = [
+    {
+        name: "genieFields", section: "A",
+        label: "Genie Space Fields",
+        hint: "Comma- or line-separated field names from your Genie metric view. Visual checks PBI bindings against this list.",
+        example: "Country, Region, Sales, Profit, Quantity",
+        defaultValue: "",
+        preview: d => {
+            const lines = (d.genieFields || "").split(/[,\n]+/).map(s => s.trim()).filter(Boolean);
+            return lines.length === 0 ? null : `${lines.length} field${lines.length === 1 ? "" : "s"} listed`;
+        },
+    },
+    {
+        name: "domainGuidance", section: "A",
+        label: "Domain-specific instructions",
+        hint: "Business rules, KPI definitions, and query hints sent to Genie on the first turn of each session. Cap ~8 000 chars.",
+        example: "## Business Rules · ## Formatting Standards",
+        defaultValue: "",
+        preview: d => {
+            const txt = d.domainGuidance || "";
+            if (!txt) return null;
+            const chars = txt.length;
+            const lines = txt.split("\n").length;
+            return `${chars.toLocaleString()} chars · ${lines} line${lines === 1 ? "" : "s"}`;
+        },
+    },
+    {
+        name: "sendContextToGenie", section: "A",
+        label: "Send report context to Genie",
+        hint: "ON: Power BI dimensions, measures, and active filters are included in every prompt. OFF: only typed question + your instructions.",
+        defaultValue: true,
+    },
+    {
+        name: "insightsPrompt", section: "A",
+        label: "Custom AI Insights prompt",
+        hint: "Override the auto-generated prompt for the AI Insights tab. Leave blank for the default 5-stage descriptive summary.",
+        example: "e.g. Summarise key KPIs, highlight trends, flag risks.",
+        defaultValue: "",
+        preview: d => (d.insightsPrompt || "").trim() ? "Custom prompt active" : "Using default 5-stage prompt",
+    },
+    {
+        name: "insightsCacheTtlMinutes", section: "A",
+        label: "AI Insights cache TTL",
+        hint: "How long a generated Insights run is cached so PBI page-switches don't re-trigger the 5-stage pipeline.",
+        example: "30 minutes (default) · 0 = always re-run",
+        defaultValue: 30,
+        preview: d => d.insightsCacheTtlMinutes === 0
+            ? "Caching disabled"
+            : `Cached for ${d.insightsCacheTtlMinutes}m`,
+    },
+    {
+        name: "refreshInsights", section: "A",
+        label: "Manual refresh trigger",
+        hint: "Flip ON ↔ OFF after changing any setting to re-run AI Insights immediately.",
+        defaultValue: false,
+    },
+];
+
+const SECTION_B: FieldMeta[] = [
+    {
+        name: "kbEnabled", section: "B",
+        label: "Enable analytics intelligence",
+        hint: "Master toggle. Injects analytics best-practice rules into every Genie prompt.",
+        defaultValue: true,
+    },
+    { name: "kbChartRules",     section: "B", label: "Chart selection rules",   hint: "Inject chart-type decision rules. Requires master toggle ON.",       defaultValue: true },
+    { name: "kbStatRules",      section: "B", label: "Statistical standards",   hint: "Inject statistical best practices. Requires master toggle ON.",      defaultValue: true },
+    { name: "kbReportingRules", section: "B", label: "Reporting & storytelling", hint: "Inject reporting principles (BLUF, KPI context). Requires master ON.", defaultValue: true },
+];
+
+const SECTION_C: FieldMeta[] = [
+    {
+        name: "authMode", section: "C",
+        label: "Authentication model",
+        hint: "Shared PAT (default): one identity for all viewers. OAuth OBO: per-viewer identity, requires proxy v2.",
+        example: "sharedPat | oauthObo",
+        defaultValue: "sharedPat",
+    },
+    {
+        name: "ucRowFiltersEnforced", section: "C",
+        label: "Unity Catalog row filters active",
+        hint: "Declare ROW FILTER functions are applied. Updates the header badge — does not enforce on its own.",
+        defaultValue: false,
+    },
+    {
+        name: "ucColumnMasksEnforced", section: "C",
+        label: "Unity Catalog column masks active",
+        hint: "Declare column masks redact restricted columns. Same caveat — declaration, not enforcement.",
+        defaultValue: false,
+    },
+];
+
+// Multi-space slot generator. Emits 5 entries per slot 2..10 (9 slots × 5 = 45).
+// The metadata is identical shape across slots, so emitting programmatically
+// keeps the table compact and the validation invariant tight.
+function buildMultiSpaceSlots(): FieldMeta[] {
+    const out: FieldMeta[] = [];
+    for (let n = 2; n <= 10; n++) {
+        out.push({
+            name: `space${n}Label` as keyof SetupDraft, section: "D",
+            label: `Space ${n} · Label`,
+            hint: "Short tab name. Leave blank to disable this slot at runtime.",
+            example: n === 2 ? "e.g. Customer" : n === 3 ? "e.g. HSE" : n === 4 ? "e.g. Operations" : `e.g. Space ${n}`,
+            defaultValue: "",
+        });
+        out.push({
+            name: `space${n}AssistantProfile` as keyof SetupDraft, section: "D",
+            label: `Space ${n} · Proxy profile`,
+            hint: "Profile name from the proxy's config.json. Leave blank to use the default profile.",
+            example: "default",
+            defaultValue: "",
+        });
+        out.push({
+            name: `space${n}SpaceId` as keyof SetupDraft, section: "D",
+            label: `Space ${n} · Genie Space ID`,
+            hint: "Required for Direct/Gateway transports. In Proxy mode the profile resolves this server-side.",
+            example: "01f1••••••••••••••••••••••••••••",
+            defaultValue: "",
+        });
+        out.push({
+            name: `space${n}Host` as keyof SetupDraft, section: "D",
+            label: `Space ${n} · Workspace URL`,
+            hint: "Override only for cross-workspace setups. Leave blank to share the primary host.",
+            example: "(inherits primary)",
+            defaultValue: "",
+        });
+        out.push({
+            name: `space${n}Token` as keyof SetupDraft, section: "D",
+            label: `Space ${n} · Access token`,
+            hint: "Direct mode only. Leave blank to share the primary PAT.",
+            example: "(inherits primary)",
+            defaultValue: "",
+        });
+    }
+    return out;
+}
+
+const SECTION_D: FieldMeta[] = [
+    {
+        name: "multiSpaceEnabled", section: "D",
+        label: "Enable multiple spaces",
+        hint: "When ON, a space selector tab strip appears in the visual header. Each space has its own conversation history.",
+        defaultValue: false,
+    },
+    {
+        name: "multiSpaceCount", section: "D",
+        label: "Additional space count",
+        hint: "How many additional spaces to reveal below — primary is always present. Slots above this count are ignored at runtime.",
+        example: "1–9 additional",
+        defaultValue: 3,
+        preview: d => d.multiSpaceEnabled
+            ? `${d.multiSpaceCount} additional (${d.multiSpaceCount + 1} total)`
+            : "Disabled — single space",
+    },
+    ...buildMultiSpaceSlots(),
+];
+
+const SECTION_E: FieldMeta[] = [
+    {
+        name: "supervisorEndpoint", section: "E",
+        label: "Supervisor agent endpoint",
+        hint: "Databricks Mosaic AI serving endpoint URL that orchestrates multi-space queries.",
+        example: "https://dbc-xxx.cloud.databricks.com/serving-endpoints/dwd-supervisor/invocations",
+        scope: ["supervisor"],
+        defaultValue: "",
+    },
+    {
+        name: "supervisorAgentName", section: "E",
+        label: "Supervisor display name",
+        hint: "Name shown in the visual header and progress text. Defaults to 'Supervisor' when blank.",
+        example: "Supervisor",
+        defaultValue: "",
+    },
+    {
+        name: "supervisorSynthesisProfile", section: "E",
+        label: "Synthesis profile / space ID",
+        hint: "For the proxy-side local supervisor. Profile or Genie space ID that performs the synthesis call.",
+        example: "space1 (default)",
+        defaultValue: "",
+    },
+    {
+        name: "supervisorAutoFusion", section: "E",
+        label: "Auto-fuse synchronised answers",
+        hint: "Trigger '⚡ Fuse answers' automatically when 2+ spaces have responded. Off = manual click.",
+        defaultValue: false,
+    },
+    {
+        name: "supervisorSynthesisPrompt", section: "E",
+        label: "Synthesis / fusion system prompt",
+        hint: "Instructions guiding the supervisor when synthesising multiple space answers.",
+        example: "Leave blank to use the bundled default prompt.",
+        defaultValue: "",
+    },
+];
+
+const SECTION_F: FieldMeta[] = [
+    { name: "devMode",            section: "F", label: "Developer mode",                       hint: "Shows the on-canvas diagnostics panel. Turn OFF before publishing.",               defaultValue: false },
+    { name: "showSql",            section: "F", label: "Show generated SQL",                   hint: "Display the SQL Genie generated. No effect for Azure OpenAI / Bedrock modes.",     noOp: ["azure-openai", "bedrock"], defaultValue: false },
+    { name: "showTrace",          section: "F", label: "Show routing trace",                   hint: "Surface proxy routing details. Only meaningful in Proxy mode — ignored in Direct.", noOp: ["direct"], defaultValue: false },
+    { name: "showGuidedFilters",  section: "F", label: "Show guided filter bar",               hint: "Filter selector below the chat area. Intended for authoring + testing.",            defaultValue: false },
+    { name: "allowReportActions", section: "F", label: "Allow visual to apply report filters", hint: "When ON, guided filters can push to the surrounding PBI page.",                     defaultValue: true  },
+];
+
+export const STEP5_FIELDS: FieldMeta[] = [
+    ...SECTION_0,
+    ...SECTION_A,
+    ...SECTION_B,
+    ...SECTION_C,
+    ...SECTION_D,
+    ...SECTION_E,
+    ...SECTION_F,
+];
+
+/**
+ * Returns true if the draft value differs from the documented default.
+ * Used by <SectionStatus> to surface customised-vs-defaults at a glance.
+ */
+export function isFieldCustomised(field: FieldMeta, draft: SetupDraft): boolean {
+    const v = draft[field.name];
+    return v !== field.defaultValue;
+}
+
+/**
+ * Returns the count of customised fields in a section. Drives the dot
+ * colour on the section summary badge: 0 → defaults, ≥1 → customised.
+ */
+export function countCustomised(section: Step5Section, draft: SetupDraft): number {
+    return STEP5_FIELDS.filter(f => f.section === section && isFieldCustomised(f, draft)).length;
+}
+
+// ────────────────────────────────────────────────────────────────────────
+// Shared primitives
+//
+// Scaffolding only in 48.1 — exported so 48.2 onwards can adopt them
+// per-section without churn. Behaviour parity is the bar: nothing here
+// changes how Sections A–F render today.
+// ────────────────────────────────────────────────────────────────────────
+
+/**
+ * Status dot inside a section's <summary>. Four states:
+ *   defaults     · ○ grey  — no field touched
+ *   customised   · ● blue  — at least one field non-default
+ *   incomplete   · ⚠ amber — toggle on, dependent fields blank
+ *   error        · ✗ red   — validate failed
+ */
+export function SectionStatus(props: { state: "defaults" | "customised" | "incomplete" | "error"; label?: string }) {
+    const { state, label } = props;
+    const defaultLabel =
+        state === "defaults" ? "defaults" :
+        state === "customised" ? "customised" :
+        state === "incomplete" ? "needs attention" : "error";
+    return (
+        <span className={`gn-setup-section-status gn-setup-section-status--${state}`}>
+            <span className="gn-setup-section-status-dot" aria-hidden="true" />
+            {label ?? defaultLabel}
+        </span>
+    );
+}
+
+/**
+ * One-paragraph callout under each section summary. Explains *why* the
+ * section exists and *who* edits it, so the radio + toggles aren't
+ * floating without grounding.
+ */
+export function SectionIntro(props: { children: ReactNode; audience?: string }) {
+    return (
+        <div className="gn-setup-section-intro">
+            <p>{props.children}</p>
+            {props.audience && <p className="gn-setup-section-intro-audience"><strong>Edited by:</strong> {props.audience}</p>}
+        </div>
+    );
+}
+
+/**
+ * Right-aligned button row at the top of a section body. Hosts Validate,
+ * Copy as JSON, Paste, Reset, Apply preset. 48.1 ships the shell only;
+ * the wired buttons land in 48.6–48.7.
+ */
+export function SectionToolbar(props: { children: ReactNode }) {
+    return <div className="gn-setup-section-toolbar">{props.children}</div>;
+}
+
+/**
+ * (i) icon button + popover card. Click-to-pin, hover-to-peek, ESC closes.
+ * The popover is anchored to the field row; a CSS-only fallback keeps it
+ * usable for keyboard / focus-only navigation.
+ */
+export function FieldHelp(props: { fieldName: string; body: ReactNode }) {
+    const [pinned, setPinned] = React.useState(false);
+    const onKey = React.useCallback((e: React.KeyboardEvent) => {
+        if (e.key === "Escape") setPinned(false);
+    }, []);
+    return (
+        <span className="gn-setup-field-help-anchor" onKeyDown={onKey}>
+            <button
+                type="button"
+                className="gn-setup-field-info"
+                aria-label={`Help for ${props.fieldName}`}
+                aria-expanded={pinned}
+                onClick={() => setPinned(p => !p)}
+            >
+                <span aria-hidden="true">i</span>
+            </button>
+            {pinned && (
+                <div className="gn-setup-field-help gn-setup-field-help-pinned" role="dialog" aria-label={`${props.fieldName} help`}>
+                    <button type="button" className="gn-setup-field-help-close" onClick={() => setPinned(false)} aria-label="Close help">×</button>
+                    <div className="gn-setup-field-help-body">{props.body}</div>
+                </div>
+            )}
+        </span>
+    );
+}
+
+/**
+ * Right-aligned chip showing a derived value from the current draft.
+ * Hidden when the preview function returns null.
+ */
+export function FieldPreview(props: { children: ReactNode | null }) {
+    if (props.children == null || props.children === "") return null;
+    return <span className="gn-setup-field-preview">{props.children}</span>;
+}
+
+/**
+ * Generic field row layout. Wraps label + (i) help + hint + example +
+ * preview chip + the input. 48.1 keeps the existing markup intact in
+ * Sections A–F; the FieldRow primitive is exposed for adoption per
+ * section in 48.2 onwards.
+ */
+export function FieldRow(props: {
+    name: string;
+    label: ReactNode;
+    optional?: boolean;
+    hint?: ReactNode;
+    example?: string;
+    helpBody?: ReactNode;
+    preview?: ReactNode;
+    children: ReactNode;
+}) {
+    return (
+        <div className="gn-setup-field gn-setup-field-row">
+            <div className="gn-setup-field-label-row">
+                <label className="gn-setup-field-label">
+                    {props.label}
+                    {props.optional && <span className="gn-setup-field-optional"> (optional)</span>}
+                </label>
+                {props.helpBody && <FieldHelp fieldName={String(props.name)} body={props.helpBody} />}
+                {props.preview && <FieldPreview>{props.preview}</FieldPreview>}
+            </div>
+            {props.children}
+            {props.hint && <span className="gn-setup-field-hint">{props.hint}</span>}
+            {props.example && <span className="gn-setup-field-hint-example"><code>{props.example}</code></span>}
+        </div>
+    );
+}
+
+// ────────────────────────────────────────────────────────────────────────
+// SetupStep5 — the Advanced form root.
+//
+// 48.1 ships behaviour parity with the previous inline markup. The Section 0
+// radio gate, Sections A–F as <details>, and the footnote callout all
+// render exactly as before. Per-section migration to <FieldRow> + popovers
+// + previews + status badges happens in 48.2 (Section A) → 48.5 (Sections
+// E + F).
+// ────────────────────────────────────────────────────────────────────────
+
+export interface SetupStep5Props {
+    draft: SetupDraft;
+    setField: (name: keyof SetupDraft, value: string) => void;
+    setBool: (name: keyof SetupDraft, value: boolean) => void;
+    setNum: (name: keyof SetupDraft, value: number) => void;
+}
+
+export function SetupStep5(props: SetupStep5Props) {
+    const { draft, setField, setBool, setNum } = props;
+
+    return (
+        <section className="gn-setup-step gn-setup-step--advanced">
+            <header className="gn-setup-step-header">
+                <span className="gn-setup-step-number">5</span>
+                <div>
+                    <h4>Advanced configuration</h4>
+                    <p>Operational settings the visual uses at runtime — AI behaviour, knowledge base, security, multi-space, supervisor, and developer toggles. Optional in basic deployments; required when the bundled PBIP demo's defaults aren't right for your data.</p>
+                </div>
+            </header>
+
+            {/* Section 0 — Enabled features (IDEA-022). Pinned at the top of Step 5
+                because it gates which tabs the rest of the configuration applies to.
+                Radio (not checkbox) — single-choice at the input level so the
+                invalid "neither" state is impossible. */}
+            <fieldset className="gn-setup-features-gate" role="radiogroup" aria-label="Enabled features">
+                <legend>0 · Enabled features <span className="gn-setup-advanced-summary-hint">choose which tabs the visual exposes</span></legend>
+                <p className="gn-setup-features-gate-intro">Decide whether viewers see AI Insights, Chat, or both. Picks below shape every other section: chat-only skips AI Insights pipelines entirely, insights-only hides the chat compose bar.</p>
+                <div className="gn-setup-features-gate-options">
+                    <label className={`gn-setup-features-gate-option${draft.enabledFeatures === "both" ? " gn-setup-features-gate-option--active" : ""}`}>
+                        <input
+                            type="radio"
+                            name="enabledFeatures"
+                            value="both"
+                            checked={draft.enabledFeatures === "both"}
+                            onChange={() => setField("enabledFeatures", "both")}
+                        />
+                        <span className="gn-setup-features-gate-title">Both — AI Insights + Chat</span>
+                        <span className="gn-setup-features-gate-desc">Default. Tab strip visible; viewers can switch between auto analytics and conversational Q&amp;A.</span>
+                    </label>
+                    <label className={`gn-setup-features-gate-option${draft.enabledFeatures === "insightsOnly" ? " gn-setup-features-gate-option--active" : ""}`}>
+                        <input
+                            type="radio"
+                            name="enabledFeatures"
+                            value="insightsOnly"
+                            checked={draft.enabledFeatures === "insightsOnly"}
+                            onChange={() => setField("enabledFeatures", "insightsOnly")}
+                        />
+                        <span className="gn-setup-features-gate-title">AI Insights only</span>
+                        <span className="gn-setup-features-gate-desc">Auto-generated descriptive analytics on load. No chat tab; no compose bar. Best for executive dashboards.</span>
+                    </label>
+                    <label className={`gn-setup-features-gate-option${draft.enabledFeatures === "chatOnly" ? " gn-setup-features-gate-option--active" : ""}`}>
+                        <input
+                            type="radio"
+                            name="enabledFeatures"
+                            value="chatOnly"
+                            checked={draft.enabledFeatures === "chatOnly"}
+                            onChange={() => setField("enabledFeatures", "chatOnly")}
+                        />
+                        <span className="gn-setup-features-gate-title">Chat only</span>
+                        <span className="gn-setup-features-gate-desc">Conversational Q&amp;A only. Auto-insights effect is skipped — no Genie calls fire on visual load.</span>
+                    </label>
+                </div>
+                <span className="gn-setup-features-gate-preview" aria-live="polite">
+                    Visual will show: <strong>{
+                        draft.enabledFeatures === "both" ? "AI Insights + Chat (tab strip visible)" :
+                        draft.enabledFeatures === "insightsOnly" ? "AI Insights only" : "Chat only"
+                    }</strong>
+                </span>
+            </fieldset>
+
+            <details className="gn-setup-advanced-section" open>
+                <summary>A · AI behaviour <span className="gn-setup-advanced-summary-hint">domain guidance · AI Insights prompt · column hints · cache TTL</span></summary>
+                <div className="gn-setup-advanced-body">
+
+                    <div className="gn-setup-field">
+                        <label>Genie Space Fields  <span className="gn-setup-field-optional">(optional)</span></label>
+                        <textarea
+                            rows={3}
+                            value={draft.genieFields}
+                            onChange={e => setField("genieFields", e.target.value)}
+                            placeholder="Country, Region, Sales, Profit, Quantity"
+                        />
+                        <span className="gn-setup-field-hint">Comma- or line-separated field names from your Genie metric view. The visual checks Power BI bindings against this list and shows an amber badge if they diverge. Leave blank to skip validation.</span>
+                    </div>
+
+                    <div className="gn-setup-field">
+                        <label>Domain-specific instructions  <span className="gn-setup-field-optional">(optional)</span></label>
+                        <textarea
+                            rows={8}
+                            value={draft.domainGuidance}
+                            onChange={e => setField("domainGuidance", e.target.value)}
+                            placeholder={"## Business Rules\n- Revenue = Net Sales after returns\n- Use FISCAL_YEAR not CALENDAR_YEAR\n\n## Formatting Standards\n| Range | Format | Example |\n|---|---|---|\n| < 1 000 | #,###.## | 567.89 |\n| ≥ 1 000 | #,### | 12 345 |"}
+                        />
+                        <span className="gn-setup-field-hint">Business rules, KPI definitions, and query hints sent to Genie on the first turn of each session. Supports a <code>## Formatting Standards</code> markdown table to control number formatting in charts and tables. Cap ~8 000 characters. For longer or report-spanning guidance, prefer the Genie Space's own General Instructions in Databricks.</span>
+                    </div>
+
+                    <div className="gn-setup-field gn-setup-field--toggle">
+                        <label>
+                            <input
+                                type="checkbox"
+                                checked={draft.sendContextToGenie}
+                                onChange={e => setBool("sendContextToGenie", e.target.checked)}
+                            />
+                            <span>Send Power BI report context to Genie</span>
+                        </label>
+                        <span className="gn-setup-field-hint">ON: Power BI dimensions, measures, and active filter values are included in every Genie prompt — enables scope-aware answers. OFF: only the typed question + your Domain Instructions are sent. Turn OFF for stricter privacy.</span>
+                    </div>
+
+                    <div className="gn-setup-field">
+                        <label>Custom AI Insights prompt  <span className="gn-setup-field-optional">(optional)</span></label>
+                        <textarea
+                            rows={4}
+                            value={draft.insightsPrompt}
+                            onChange={e => setField("insightsPrompt", e.target.value)}
+                            placeholder="e.g. Summarise key KPIs, highlight trends, and flag any risks or anomalies."
+                        />
+                        <span className="gn-setup-field-hint">Override the auto-generated prompt for the AI Insights tab. Leave blank to let the visual build a default descriptive summary from bound fields.</span>
+                    </div>
+
+                    <div className="gn-setup-field">
+                        <label>AI Insights cache TTL</label>
+                        <select
+                            value={String(draft.insightsCacheTtlMinutes)}
+                            onChange={e => setNum("insightsCacheTtlMinutes", parseInt(e.target.value, 10))}
+                        >
+                            <option value="0">Disabled — always re-run</option>
+                            <option value="5">5 minutes</option>
+                            <option value="15">15 minutes</option>
+                            <option value="30">30 minutes  (default)</option>
+                            <option value="60">1 hour</option>
+                            <option value="120">2 hours</option>
+                        </select>
+                        <span className="gn-setup-field-hint">How long a generated Insights run is cached in memory + localStorage so page-switches don't re-trigger the 5-stage pipeline. Disable for fast-moving data; extend for stable scopes.</span>
+                    </div>
+
+                    <div className="gn-setup-field gn-setup-field--toggle">
+                        <label>
+                            <input
+                                type="checkbox"
+                                checked={draft.refreshInsights}
+                                onChange={e => setBool("refreshInsights", e.target.checked)}
+                            />
+                            <span>↺ Manual refresh trigger</span>
+                        </label>
+                        <span className="gn-setup-field-hint">Flip this toggle (ON ↔ OFF) after changing any setting to re-run AI Insights immediately. Acts as a manual refresh — any state change re-fires the analysis with the current configuration.</span>
+                    </div>
+
+                </div>
+            </details>
+
+            <details className="gn-setup-advanced-section">
+                <summary>B · Knowledge base <span className="gn-setup-advanced-summary-hint">analytics intelligence · chart · stat · reporting standards</span></summary>
+                <div className="gn-setup-advanced-body">
+
+                    <div className="gn-setup-field gn-setup-field--toggle">
+                        <label>
+                            <input
+                                type="checkbox"
+                                checked={draft.kbEnabled}
+                                onChange={e => setBool("kbEnabled", e.target.checked)}
+                            />
+                            <span>Enable analytics intelligence</span>
+                        </label>
+                        <span className="gn-setup-field-hint">Master toggle. When ON, the visual injects analytics best-practice rules (chart selection, statistical standards, reporting principles) into every Genie prompt. Turn OFF to send only your Domain Instructions + report context — useful when your guidance already covers these rules or you want to minimise token cost.</span>
+                    </div>
+
+                    <div className="gn-setup-field gn-setup-field--toggle">
+                        <label>
+                            <input
+                                type="checkbox"
+                                checked={draft.kbChartRules}
+                                disabled={!draft.kbEnabled}
+                                onChange={e => setBool("kbChartRules", e.target.checked)}
+                            />
+                            <span>Chart selection rules</span>
+                        </label>
+                        <span className="gn-setup-field-hint">Inject chart-type decision rules — which chart to use for comparison, composition, distribution, correlation, flow. Helps Genie recommend the right visualisation when asked. Requires <em>Enable analytics intelligence</em> ON.</span>
+                    </div>
+
+                    <div className="gn-setup-field gn-setup-field--toggle">
+                        <label>
+                            <input
+                                type="checkbox"
+                                checked={draft.kbStatRules}
+                                disabled={!draft.kbEnabled}
+                                onChange={e => setBool("kbStatRules", e.target.checked)}
+                            />
+                            <span>Statistical standards</span>
+                        </label>
+                        <span className="gn-setup-field-hint">Inject statistical best practices — mean vs median, outlier detection, YoY calculation, percentage-point vs %, moving averages. Reduces common data-communication errors. Requires master toggle ON.</span>
+                    </div>
+
+                    <div className="gn-setup-field gn-setup-field--toggle">
+                        <label>
+                            <input
+                                type="checkbox"
+                                checked={draft.kbReportingRules}
+                                disabled={!draft.kbEnabled}
+                                onChange={e => setBool("kbReportingRules", e.target.checked)}
+                            />
+                            <span>Reporting &amp; storytelling standards</span>
+                        </label>
+                        <span className="gn-setup-field-hint">Inject reporting principles — BLUF (bottom line up front), KPI context requirements, precision rules, annotation standards. Improves AI Insights structure and actionability. Requires master toggle ON.</span>
+                    </div>
+
+                </div>
+            </details>
+
+            <details className="gn-setup-advanced-section">
+                <summary>C · Security &amp; access <span className="gn-setup-advanced-summary-hint">auth mode · UC row filters · UC column masks</span></summary>
+                <div className="gn-setup-advanced-body">
+
+                    <div className="gn-setup-field">
+                        <label>Authentication model</label>
+                        <select
+                            value={draft.authMode}
+                            onChange={e => setField("authMode", e.target.value)}
+                        >
+                            <option value="sharedPat">Shared PAT  —  single service identity (default)</option>
+                            <option value="oauthObo">OAuth on-behalf-of  —  per-viewer identity (proxy v2)</option>
+                        </select>
+                        <span className="gn-setup-field-hint"><strong>Shared PAT:</strong> one Databricks identity serves all report viewers — fastest to set up, suitable when all viewers should see the same data. <strong>OAuth OBO:</strong> each request carries the viewer's Power BI identity, Unity Catalog row filters and column masks apply per user. Requires a proxy configured for token exchange (see Report Author Guide).</span>
+                    </div>
+
+                    <div className="gn-setup-field gn-setup-field--toggle">
+                        <label>
+                            <input
+                                type="checkbox"
+                                checked={draft.ucRowFiltersEnforced}
+                                onChange={e => setBool("ucRowFiltersEnforced", e.target.checked)}
+                            />
+                            <span>Unity Catalog row filters active</span>
+                        </label>
+                        <span className="gn-setup-field-hint">Turn ON when the Unity Catalog tables Genie reads have ROW FILTER functions applied (e.g. keyed on <code>current_user()</code>). Updates the header badge from <em>Scope-only</em> to <em>Row-filtered</em> and adds a per-user data-access hint to every Genie prompt. <strong>This is a declaration, not enforcement</strong> — actual access is governed by Unity Catalog.</span>
+                    </div>
+
+                    <div className="gn-setup-field gn-setup-field--toggle">
+                        <label>
+                            <input
+                                type="checkbox"
+                                checked={draft.ucColumnMasksEnforced}
+                                onChange={e => setBool("ucColumnMasksEnforced", e.target.checked)}
+                            />
+                            <span>Unity Catalog column masks active</span>
+                        </label>
+                        <span className="gn-setup-field-hint">Turn ON when Unity Catalog column masks hide or redact restricted columns for non-privileged users. Updates the header badge and adds a column-governance hint to Genie prompts. Same caveat — this is a declaration, Unity Catalog still does the enforcement.</span>
+                    </div>
+
+                </div>
+            </details>
+
+            <details className="gn-setup-advanced-section">
+                <summary>D · Multi-space <span className="gn-setup-advanced-summary-hint">enable · slot count · per-slot label/profile/space-id (up to 9 additional)</span></summary>
+                <div className="gn-setup-advanced-body">
+
+                    <div className="gn-setup-field gn-setup-field--toggle">
+                        <label>
+                            <input
+                                type="checkbox"
+                                checked={draft.multiSpaceEnabled}
+                                onChange={e => setBool("multiSpaceEnabled", e.target.checked)}
+                            />
+                            <span>Enable multiple spaces</span>
+                        </label>
+                        <span className="gn-setup-field-hint">When ON, a space selector tab strip appears in the visual header. Each space maintains its own conversation history. Turn OFF to restore single-space mode without losing the slot configuration below.</span>
+                    </div>
+
+                    <div className="gn-setup-field">
+                        <label>Additional space count</label>
+                        <select
+                            value={String(draft.multiSpaceCount)}
+                            onChange={e => setNum("multiSpaceCount", parseInt(e.target.value, 10))}
+                            disabled={!draft.multiSpaceEnabled}
+                        >
+                            {[1,2,3,4,5,6,7,8,9].map(n => (
+                                <option key={n} value={n}>{n} additional ({n + 1} total)</option>
+                            ))}
+                        </select>
+                        <span className="gn-setup-field-hint">How many additional spaces to reveal below — primary is always present and configured in Steps 1–3. Slots above this count are ignored at runtime even if their fields are populated, so reducing the count doesn't lose data.</span>
+                    </div>
+
+                    {draft.multiSpaceEnabled && (() => {
+                        // Render only the slots up to multiSpaceCount. Each slot is a
+                        // 5-field block (label, profile, spaceId, host, token) — host
+                        // and token inherit from the primary when blank, so they're
+                        // marked optional in the field hints.
+                        const slotIdx = Array.from({ length: Math.min(Math.max(draft.multiSpaceCount, 1), 9) }, (_, i) => i + 2);
+                        const slotFieldNames = (n: number) => ({
+                            label: `space${n}Label` as keyof SetupDraft,
+                            profile: `space${n}AssistantProfile` as keyof SetupDraft,
+                            spaceId: `space${n}SpaceId` as keyof SetupDraft,
+                            host: `space${n}Host` as keyof SetupDraft,
+                            token: `space${n}Token` as keyof SetupDraft,
+                        });
+                        return (
+                            <div className="gn-setup-multispace-slots">
+                                {slotIdx.map(n => {
+                                    const fns = slotFieldNames(n);
+                                    return (
+                                        <fieldset key={n} className="gn-setup-multispace-slot">
+                                            <legend>Space {n}</legend>
+                                            <div className="gn-setup-field">
+                                                <label>Label</label>
+                                                <input
+                                                    type="text"
+                                                    value={String(draft[fns.label] ?? "")}
+                                                    onChange={e => setField(fns.label, e.target.value)}
+                                                    placeholder={n === 2 ? "e.g. Customer" : n === 3 ? "e.g. HSE" : n === 4 ? "e.g. Operations" : `e.g. Space ${n}`}
+                                                />
+                                                <span className="gn-setup-field-hint">Short tab name. Leave blank to disable this slot at runtime.</span>
+                                            </div>
+                                            <div className="gn-setup-field">
+                                                <label>Proxy profile  <span className="gn-setup-field-optional">(optional)</span></label>
+                                                <input
+                                                    type="text"
+                                                    value={String(draft[fns.profile] ?? "")}
+                                                    onChange={e => setField(fns.profile, e.target.value)}
+                                                    placeholder="default"
+                                                />
+                                                <span className="gn-setup-field-hint">Profile name from the proxy's <code>config.json</code>. Leave blank to use the proxy's default profile.</span>
+                                            </div>
+                                            <div className="gn-setup-field">
+                                                <label>Genie Space ID  <span className="gn-setup-field-optional">(Direct/Gateway only)</span></label>
+                                                <input
+                                                    type="text"
+                                                    value={String(draft[fns.spaceId] ?? "")}
+                                                    onChange={e => setField(fns.spaceId, e.target.value)}
+                                                    placeholder="01f1••••••••••••••••••••••••••••"
+                                                />
+                                                <span className="gn-setup-field-hint">Required for Direct and Gateway transports. In Proxy mode the profile resolves this server-side.</span>
+                                            </div>
+                                            <div className="gn-setup-field">
+                                                <label>Workspace URL  <span className="gn-setup-field-optional">(inherits primary if blank)</span></label>
+                                                <input
+                                                    type="text"
+                                                    value={String(draft[fns.host] ?? "")}
+                                                    onChange={e => setField(fns.host, e.target.value)}
+                                                    placeholder="(inherits primary)"
+                                                />
+                                                <span className="gn-setup-field-hint">Override only for cross-workspace setups. Leave blank to share the primary connection's host.</span>
+                                            </div>
+                                            <div className="gn-setup-field">
+                                                <label>Access token  <span className="gn-setup-field-optional">(Direct mode only · inherits if blank)</span></label>
+                                                <input
+                                                    type="password"
+                                                    value={String(draft[fns.token] ?? "")}
+                                                    onChange={e => setField(fns.token, e.target.value)}
+                                                    placeholder="(inherits primary)"
+                                                />
+                                                <span className="gn-setup-field-hint">Direct mode only. Leave blank to share the primary connection's PAT. ⚠ Stored in the .pbix file — prefer Proxy mode for production.</span>
+                                            </div>
+                                        </fieldset>
+                                    );
+                                })}
+                            </div>
+                        );
+                    })()}
+
+                </div>
+            </details>
+
+            <details className="gn-setup-advanced-section">
+                <summary>E · Supervisor <span className="gn-setup-advanced-summary-hint">endpoint · display name · synthesis profile · auto-fusion · synthesis prompt</span></summary>
+                <div className="gn-setup-advanced-body">
+
+                    <div className="gn-setup-field">
+                        <label>Supervisor agent endpoint  <span className="gn-setup-field-optional">(supervisor mode only)</span></label>
+                        <input
+                            type="text"
+                            value={draft.supervisorEndpoint}
+                            onChange={e => setField("supervisorEndpoint", e.target.value)}
+                            placeholder="https://dbc-xxx.cloud.databricks.com/serving-endpoints/dwd-supervisor/invocations"
+                        />
+                        <span className="gn-setup-field-hint">Databricks Mosaic AI serving endpoint URL that acts as the supervisor orchestrator. The proxy forwards questions here; the supervisor queries the appropriate Genie spaces server-side and returns a unified answer. Used only when Connection Mode is "Supervisor".</span>
+                    </div>
+
+                    <div className="gn-setup-field">
+                        <label>Supervisor display name</label>
+                        <input
+                            type="text"
+                            value={draft.supervisorAgentName}
+                            onChange={e => setField("supervisorAgentName", e.target.value)}
+                            placeholder="Supervisor"
+                        />
+                        <span className="gn-setup-field-hint">Name shown in the visual header and progress text for the supervisor agent. Defaults to "Supervisor" when blank.</span>
+                    </div>
+
+                    <div className="gn-setup-field">
+                        <label>Synthesis profile / space ID  <span className="gn-setup-field-optional">(local supervisor)</span></label>
+                        <input
+                            type="text"
+                            value={draft.supervisorSynthesisProfile}
+                            onChange={e => setField("supervisorSynthesisProfile", e.target.value)}
+                            placeholder="space1"
+                        />
+                        <span className="gn-setup-field-hint">For the proxy-side local supervisor (multi-space cross-source fusion). The proxy profile or Genie space ID that performs the synthesis call. Defaults to the primary space ("space1"). Using a more capable model here can improve fusion quality.</span>
+                    </div>
+
+                    <div className="gn-setup-field gn-setup-field--toggle">
+                        <label>
+                            <input
+                                type="checkbox"
+                                checked={draft.supervisorAutoFusion}
+                                onChange={e => setBool("supervisorAutoFusion", e.target.checked)}
+                            />
+                            <span>Auto-fuse synchronised answers</span>
+                        </label>
+                        <span className="gn-setup-field-hint">When ON, the visual automatically triggers the "⚡ Fuse answers" step after all spaces in a sync-broadcast have responded. When OFF, the user clicks Fuse manually. Only applies when sync mode is on and 2+ spaces have answered.</span>
+                    </div>
+
+                    <div className="gn-setup-field">
+                        <label>Synthesis / fusion system prompt  <span className="gn-setup-field-optional">(optional override)</span></label>
+                        <textarea
+                            rows={5}
+                            value={draft.supervisorSynthesisPrompt}
+                            onChange={e => setField("supervisorSynthesisPrompt", e.target.value)}
+                            placeholder={"Synthesise these answers into a single complete response. Lead with the unified conclusion, highlight agreements, flag discrepancies, and preserve all numbers."}
+                        />
+                        <span className="gn-setup-field-hint">Instructions guiding the supervisor when synthesising multiple space answers. Controls tone, structure, and detail of the fused response. Leave blank to use the visual's bundled default prompt (which already covers cross-source reconciliation rules).</span>
+                    </div>
+
+                </div>
+            </details>
+
+            {/* Section F (Header & display) intentionally not exposed here. The
+                Power BI format pane "Header & Layout" group already provides edit
+                UIs for headerTitle, headerSubtitle, uiScale, compactMode, and
+                showSetupAccess. Per the agreed direction (CLAUDE.md tripwire),
+                presentation belongs in the format pane; the Setup tab focuses on
+                operational config. The fields stay in SetupDraft so a draft Apply
+                doesn't inadvertently null them out. */}
+
+            <details className="gn-setup-advanced-section">
+                <summary>F · Developer surface <span className="gn-setup-advanced-summary-hint">developer mode · SQL · trace · guided filters · report actions</span></summary>
+                <div className="gn-setup-advanced-body">
+
+                    <div className="gn-setup-field gn-setup-field--toggle">
+                        <label>
+                            <input
+                                type="checkbox"
+                                checked={draft.devMode}
+                                onChange={e => setBool("devMode", e.target.checked)}
+                            />
+                            <span>Developer mode</span>
+                        </label>
+                        <span className="gn-setup-field-hint">Shows the on-canvas diagnostics panel (setup guidance, context payload preview, routing info, orchestration trace). Essential while building or debugging. <strong>Turn OFF before publishing to end users.</strong></span>
+                    </div>
+
+                    <div className="gn-setup-field gn-setup-field--toggle">
+                        <label>
+                            <input
+                                type="checkbox"
+                                checked={draft.showSql}
+                                onChange={e => setBool("showSql", e.target.checked)}
+                            />
+                            <span>Show generated SQL</span>
+                        </label>
+                        <span className="gn-setup-field-hint">Displays the SQL query Genie generated for each answer beneath the response. Useful for analysts and developers verifying query accuracy. Has no effect for Azure OpenAI or AWS Bedrock connection modes (no SQL is generated).</span>
+                    </div>
+
+                    <div className="gn-setup-field gn-setup-field--toggle">
+                        <label>
+                            <input
+                                type="checkbox"
+                                checked={draft.showTrace}
+                                onChange={e => setBool("showTrace", e.target.checked)}
+                            />
+                            <span>Show routing trace</span>
+                        </label>
+                        <span className="gn-setup-field-hint">Surfaces proxy routing and orchestration trace details alongside each response. Only meaningful in Proxy mode — ignored in Direct mode.</span>
+                    </div>
+
+                    <div className="gn-setup-field gn-setup-field--toggle">
+                        <label>
+                            <input
+                                type="checkbox"
+                                checked={draft.showGuidedFilters}
+                                onChange={e => setBool("showGuidedFilters", e.target.checked)}
+                            />
+                            <span>Show guided filter bar</span>
+                        </label>
+                        <span className="gn-setup-field-hint">Displays a filter selector bar below the chat area letting authors scope questions by dimension (region, time, segment). Intended for authoring + testing — consider hiding for end users.</span>
+                    </div>
+
+                    <div className="gn-setup-field gn-setup-field--toggle">
+                        <label>
+                            <input
+                                type="checkbox"
+                                checked={draft.allowReportActions}
+                                onChange={e => setBool("allowReportActions", e.target.checked)}
+                            />
+                            <span>Allow visual to apply report filters</span>
+                        </label>
+                        <span className="gn-setup-field-hint">When ON, guided filter selections inside the visual can push filters to the surrounding Power BI report page. When OFF, filters affect only the Genie question context — the report page stays unchanged.</span>
+                    </div>
+
+                </div>
+            </details>
+
+            <div className="gn-setup-advanced-footnote">
+                <strong>Header &amp; display settings</strong> (visual title / subtitle / UI scale / compact mode / Show Setup access toggle) live in the Power BI <strong>Format pane → Header &amp; Layout</strong> group. They're presentation, not operational, so the Setup tab keeps focused on AI behaviour and infrastructure.
+            </div>
+        </section>
+    );
+}
