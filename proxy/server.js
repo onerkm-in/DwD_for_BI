@@ -782,6 +782,32 @@ app.post('/warehouse/start', async (req, res) => {
 });
 
 // ── Start conversation ────────────────────────────────────────────────────────
+// ── Genie space sync (Section G) ──────────────────────────────────────────────
+// Read-only passthrough so the visual can fetch the upstream serialized_space
+// without browser-direct PAT exposure. Keeps the same security posture as
+// every cost-bearing /assistant route — rateLimitMiddleware + sharedKeyMiddleware
+// already gate this path. Phase B (commit 48.16) adds the matching write
+// path (POST /assistant/space-update) behind an explicit auth gate.
+app.get('/assistant/space-fetch', async (req, res) => {
+    const resolved = resolveProfile({}, req.query, req.headers);
+    if (!resolved) return res.status(400).json({ error: 'No matching profile configured' });
+
+    const spaceId = String(req.query.spaceId || resolved.profile.spaceId || '').trim();
+    if (!spaceId) return res.status(400).json({ error: 'spaceId is required' });
+
+    try {
+        const data = await databricksRequest(
+            resolved.profile, 'GET',
+            `/api/2.0/genie/spaces/${encodeURIComponent(spaceId)}?include_serialized_space=true`
+        );
+        console.log(`[space-fetch] profile=${resolved.name} space=${spaceId}`);
+        res.json(data);
+    } catch (err) {
+        console.error('[space-fetch]', err.message);
+        res.status(500).json({ error: err.message });
+    }
+});
+
 app.post('/assistant/conversations/start', async (req, res) => {
     const resolved = resolveProfile(req.body, {}, req.headers);
     if (!resolved) return res.status(400).json({ error: 'No matching profile configured' });
