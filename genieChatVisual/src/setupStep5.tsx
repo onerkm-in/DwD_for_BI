@@ -1178,68 +1178,154 @@ export function SetupStep5(props: SetupStep5Props) {
                 );
             })()}
 
-            <details className="gn-setup-advanced-section">
-                <summary>E · Supervisor <span className="gn-setup-advanced-summary-hint">endpoint · display name · synthesis profile · auto-fusion · synthesis prompt</span></summary>
-                <div className="gn-setup-advanced-body">
+            {/* Section E — Supervisor. Endpoint Validate stub (wired in 48.7
+                via HEAD probe through proxy). Display preview shows whether the
+                supervisor will run remote-agent or local-fusion. */}
+            {(() => {
+                const sectionE_state =
+                    countCustomised("E", draft) > 0 ? "customised" : "defaults";
+                const findMeta = (n: keyof SetupDraft) =>
+                    STEP5_FIELDS.find(f => f.name === n)!;
+                const fEndpoint = findMeta("supervisorEndpoint");
+                const fName = findMeta("supervisorAgentName");
+                const fProfile = findMeta("supervisorSynthesisProfile");
+                const fAuto = findMeta("supervisorAutoFusion");
+                const fPrompt = findMeta("supervisorSynthesisPrompt");
+                const supervisorMode = draft.supervisorEndpoint.trim().length > 0
+                    ? "Remote agent endpoint"
+                    : "Local fusion (proxy-side)";
+                return (
+                    <details className="gn-setup-advanced-section">
+                        <summary>
+                            E · Supervisor
+                            <SectionStatus state={sectionE_state} />
+                            <span className="gn-setup-advanced-summary-hint">endpoint · display name · synthesis profile · auto-fusion · synthesis prompt</span>
+                        </summary>
+                        <div className="gn-setup-advanced-body">
 
-                    <div className="gn-setup-field">
-                        <label>Supervisor agent endpoint  <span className="gn-setup-field-optional">(supervisor mode only)</span></label>
-                        <input
-                            type="text"
-                            value={draft.supervisorEndpoint}
-                            onChange={e => setField("supervisorEndpoint", e.target.value)}
-                            placeholder="https://dbc-xxx.cloud.databricks.com/serving-endpoints/dwd-supervisor/invocations"
-                        />
-                        <span className="gn-setup-field-hint">Databricks Mosaic AI serving endpoint URL that acts as the supervisor orchestrator. The proxy forwards questions here; the supervisor queries the appropriate Genie spaces server-side and returns a unified answer. Used only when Connection Mode is "Supervisor".</span>
-                    </div>
+                            <SectionIntro audience="Multi-domain orchestration owner — anyone running a Mosaic AI supervisor agent or proxy-side multi-space fusion.">
+                                Two distinct concerns live here. The <strong>endpoint</strong> field points at a remote
+                                Databricks Mosaic AI agent that orchestrates queries server-side. The <strong>local
+                                synthesis</strong> fields tune the proxy-side ⚡ Fuse step that runs when several Genie
+                                spaces have answered the same question in sync mode. You can use either, both, or neither.
+                            </SectionIntro>
 
-                    <div className="gn-setup-field">
-                        <label>Supervisor display name</label>
-                        <input
-                            type="text"
-                            value={draft.supervisorAgentName}
-                            onChange={e => setField("supervisorAgentName", e.target.value)}
-                            placeholder="Supervisor"
-                        />
-                        <span className="gn-setup-field-hint">Name shown in the visual header and progress text for the supervisor agent. Defaults to "Supervisor" when blank.</span>
-                    </div>
+                            <SectionToolbar>
+                                <button type="button" className="gn-btn gn-btn--compact" disabled title="Wired in 48.7 — HEAD probe to supervisorEndpoint via proxy">Validate endpoint</button>
+                                <button type="button" className="gn-btn gn-btn--compact" disabled title="Wired in 48.6 — copies section as JSON">Copy as JSON</button>
+                                <button type="button" className="gn-btn gn-btn--compact" disabled title="Wired in 48.6 — pastes JSON into section">Paste</button>
+                                <button type="button" className="gn-btn gn-btn--compact" disabled title="Wired in 48.7 — resets to defaults">Reset</button>
+                            </SectionToolbar>
 
-                    <div className="gn-setup-field">
-                        <label>Synthesis profile / space ID  <span className="gn-setup-field-optional">(local supervisor)</span></label>
-                        <input
-                            type="text"
-                            value={draft.supervisorSynthesisProfile}
-                            onChange={e => setField("supervisorSynthesisProfile", e.target.value)}
-                            placeholder="space1"
-                        />
-                        <span className="gn-setup-field-hint">For the proxy-side local supervisor (multi-space cross-source fusion). The proxy profile or Genie space ID that performs the synthesis call. Defaults to the primary space ("space1"). Using a more capable model here can improve fusion quality.</span>
-                    </div>
+                            <FieldRow
+                                name={fEndpoint.name as string}
+                                label="Supervisor agent endpoint"
+                                optional
+                                hint={<>Databricks Mosaic AI serving endpoint URL that orchestrates queries server-side. Used only when Connection Mode is <em>Supervisor</em>.</>}
+                                example={fEndpoint.example}
+                                preview={supervisorMode}
+                                helpBody={
+                                    <>
+                                        <p><strong>Remote-agent path:</strong> when set, the proxy forwards the user's question here. The supervisor decides which Genie spaces to call, queries them, and returns one unified answer. The visual shows progress as the supervisor's own breadcrumb stream.</p>
+                                        <p><strong>Local-fusion fallback:</strong> when blank (and Connection Mode is not Supervisor), the proxy runs its own multi-space fan-out + fusion using the spaces declared in Section D and the local <em>Synthesis profile</em> below. Cheaper to set up; less powerful than a true Mosaic AI agent.</p>
+                                        <p><strong>Format:</strong> full Databricks serving endpoint URL ending in <code>/invocations</code>. Auth is via the same proxy profile used for Genie calls.</p>
+                                    </>
+                                }
+                            >
+                                <input
+                                    type="text"
+                                    value={draft.supervisorEndpoint}
+                                    onChange={e => setField("supervisorEndpoint", e.target.value)}
+                                    placeholder="https://dbc-xxx.cloud.databricks.com/serving-endpoints/dwd-supervisor/invocations"
+                                />
+                            </FieldRow>
 
-                    <div className="gn-setup-field gn-setup-field--toggle">
-                        <label>
-                            <input
-                                type="checkbox"
-                                checked={draft.supervisorAutoFusion}
-                                onChange={e => setBool("supervisorAutoFusion", e.target.checked)}
-                            />
-                            <span>Auto-fuse synchronised answers</span>
-                        </label>
-                        <span className="gn-setup-field-hint">When ON, the visual automatically triggers the "⚡ Fuse answers" step after all spaces in a sync-broadcast have responded. When OFF, the user clicks Fuse manually. Only applies when sync mode is on and 2+ spaces have answered.</span>
-                    </div>
+                            <FieldRow
+                                name={fName.name as string}
+                                label="Supervisor display name"
+                                hint={<>Name shown in the visual header and progress text. Defaults to "Supervisor" when blank.</>}
+                                example={fName.example}
+                                helpBody={
+                                    <>
+                                        <p>Cosmetic — controls the label on the supervisor's chat bubble and progress chip. Useful to brand the experience ("Sales Brain", "Ops Copilot") rather than the generic "Supervisor".</p>
+                                    </>
+                                }
+                            >
+                                <input
+                                    type="text"
+                                    value={draft.supervisorAgentName}
+                                    onChange={e => setField("supervisorAgentName", e.target.value)}
+                                    placeholder="Supervisor"
+                                />
+                            </FieldRow>
 
-                    <div className="gn-setup-field">
-                        <label>Synthesis / fusion system prompt  <span className="gn-setup-field-optional">(optional override)</span></label>
-                        <textarea
-                            rows={5}
-                            value={draft.supervisorSynthesisPrompt}
-                            onChange={e => setField("supervisorSynthesisPrompt", e.target.value)}
-                            placeholder={"Synthesise these answers into a single complete response. Lead with the unified conclusion, highlight agreements, flag discrepancies, and preserve all numbers."}
-                        />
-                        <span className="gn-setup-field-hint">Instructions guiding the supervisor when synthesising multiple space answers. Controls tone, structure, and detail of the fused response. Leave blank to use the visual's bundled default prompt (which already covers cross-source reconciliation rules).</span>
-                    </div>
+                            <FieldRow
+                                name={fProfile.name as string}
+                                label="Synthesis profile / space ID"
+                                optional
+                                hint={<>For the proxy-side local fusion. Profile or Genie space ID that performs the synthesis call. Defaults to <code>space1</code>.</>}
+                                example={fProfile.example}
+                                helpBody={
+                                    <>
+                                        <p><strong>Local fusion only:</strong> this picks which space (from Section D) the proxy uses for the actual synthesis call after fanning out to other spaces. Has no effect when a remote-agent endpoint is set.</p>
+                                        <p><strong>Pick the most capable model:</strong> using a high-quality space here (one tied to a stronger Databricks Foundation Model) often improves fusion quality more than tuning the synthesis prompt.</p>
+                                    </>
+                                }
+                            >
+                                <input
+                                    type="text"
+                                    value={draft.supervisorSynthesisProfile}
+                                    onChange={e => setField("supervisorSynthesisProfile", e.target.value)}
+                                    placeholder="space1"
+                                />
+                            </FieldRow>
 
-                </div>
-            </details>
+                            <FieldRow
+                                name={fAuto.name as string}
+                                label="Auto-fuse synchronised answers"
+                                kind="toggle"
+                                hint={<>Trigger ⚡ Fuse answers automatically when 2+ spaces have responded. OFF = manual click.</>}
+                                helpBody={
+                                    <>
+                                        <p><strong>ON:</strong> as soon as the last space's answer arrives, the proxy fires the synthesis call automatically. The user sees one extra spinner ("Fusing…") then the unified answer.</p>
+                                        <p><strong>OFF:</strong> a "⚡ Fuse answers" button appears on the chat after the last per-space answer. Useful when fusion is expensive and you want the user to opt in.</p>
+                                        <p><strong>No effect</strong> in single-space mode or when fewer than 2 spaces respond.</p>
+                                    </>
+                                }
+                            >
+                                <input
+                                    type="checkbox"
+                                    checked={draft.supervisorAutoFusion}
+                                    onChange={e => setBool("supervisorAutoFusion", e.target.checked)}
+                                />
+                            </FieldRow>
+
+                            <FieldRow
+                                name={fPrompt.name as string}
+                                label="Synthesis / fusion system prompt"
+                                optional
+                                hint={<>Instructions guiding the supervisor when synthesising multiple space answers. Controls tone and structure of the fused response.</>}
+                                example={fPrompt.example}
+                                helpBody={
+                                    <>
+                                        <p><strong>What it controls:</strong> the system prompt for the local-fusion synthesis call. Shapes how cross-source disagreements are handled, how numbers are reconciled, and the structure of the final answer.</p>
+                                        <p><strong>Default behaviour</strong> (when blank): "lead with unified conclusion, highlight agreements, flag discrepancies, preserve all numbers." Good enough for most reports.</p>
+                                        <p><strong>Tradeoff:</strong> longer prompts improve consistency but increase token cost on every fusion call.</p>
+                                    </>
+                                }
+                            >
+                                <textarea
+                                    rows={5}
+                                    value={draft.supervisorSynthesisPrompt}
+                                    onChange={e => setField("supervisorSynthesisPrompt", e.target.value)}
+                                    placeholder={"Synthesise these answers into a single complete response. Lead with the unified conclusion, highlight agreements, flag discrepancies, and preserve all numbers."}
+                                />
+                            </FieldRow>
+
+                        </div>
+                    </details>
+                );
+            })()}
 
             {/* Section F (Header & display) intentionally not exposed here. The
                 Power BI format pane "Header & Layout" group already provides edit
@@ -1249,72 +1335,156 @@ export function SetupStep5(props: SetupStep5Props) {
                 operational config. The fields stay in SetupDraft so a draft Apply
                 doesn't inadvertently null them out. */}
 
-            <details className="gn-setup-advanced-section">
-                <summary>F · Developer surface <span className="gn-setup-advanced-summary-hint">developer mode · SQL · trace · guided filters · report actions</span></summary>
-                <div className="gn-setup-advanced-body">
+            {/* Section F — Developer surface. Each toggle's popover spells out
+                exactly which connection modes honour it (the noOp metadata on
+                STEP5_FIELDS). Bulk on/off buttons in the toolbar so authors
+                can flip the entire dev surface in one click before publishing. */}
+            {(() => {
+                const sectionF_state =
+                    countCustomised("F", draft) > 0 ? "customised" : "defaults";
+                const findMeta = (n: keyof SetupDraft) =>
+                    STEP5_FIELDS.find(f => f.name === n)!;
+                const fDev = findMeta("devMode");
+                const fSql = findMeta("showSql");
+                const fTrace = findMeta("showTrace");
+                const fFilters = findMeta("showGuidedFilters");
+                const fActions = findMeta("allowReportActions");
+                const onCount = [draft.devMode, draft.showSql, draft.showTrace, draft.showGuidedFilters].filter(Boolean).length;
+                const surfacePreview = `${onCount} of 4 dev tools enabled`;
+                const flipAll = (value: boolean) => {
+                    setBool("devMode", value);
+                    setBool("showSql", value);
+                    setBool("showTrace", value);
+                    setBool("showGuidedFilters", value);
+                };
+                return (
+                    <details className="gn-setup-advanced-section">
+                        <summary>
+                            F · Developer surface
+                            <SectionStatus state={sectionF_state} />
+                            <span className="gn-setup-advanced-summary-hint">developer mode · SQL · trace · guided filters · report actions</span>
+                        </summary>
+                        <div className="gn-setup-advanced-body">
 
-                    <div className="gn-setup-field gn-setup-field--toggle">
-                        <label>
-                            <input
-                                type="checkbox"
-                                checked={draft.devMode}
-                                onChange={e => setBool("devMode", e.target.checked)}
-                            />
-                            <span>Developer mode</span>
-                        </label>
-                        <span className="gn-setup-field-hint">Shows the on-canvas diagnostics panel (setup guidance, context payload preview, routing info, orchestration trace). Essential while building or debugging. <strong>Turn OFF before publishing to end users.</strong></span>
-                    </div>
+                            <SectionIntro audience="Report author / developer — turn ON during build, OFF before publishing.">
+                                Power-user toggles for building, testing, and troubleshooting. <strong>Keep all OFF for
+                                published end-user reports.</strong> The visual exposes diagnostics, raw SQL, and routing
+                                trace only when these flags are set — none of them affect AI behaviour, just what the
+                                user sees alongside answers.
+                            </SectionIntro>
 
-                    <div className="gn-setup-field gn-setup-field--toggle">
-                        <label>
-                            <input
-                                type="checkbox"
-                                checked={draft.showSql}
-                                onChange={e => setBool("showSql", e.target.checked)}
-                            />
-                            <span>Show generated SQL</span>
-                        </label>
-                        <span className="gn-setup-field-hint">Displays the SQL query Genie generated for each answer beneath the response. Useful for analysts and developers verifying query accuracy. Has no effect for Azure OpenAI or AWS Bedrock connection modes (no SQL is generated).</span>
-                    </div>
+                            <SectionToolbar>
+                                <button type="button" className="gn-btn gn-btn--compact" onClick={() => flipAll(true)} title="Turn dev mode + SQL + trace + filters all ON (review)">All ON</button>
+                                <button type="button" className="gn-btn gn-btn--compact" onClick={() => flipAll(false)} title="Turn dev mode + SQL + trace + filters all OFF (publish-ready)">All OFF</button>
+                                <button type="button" className="gn-btn gn-btn--compact" disabled title="Wired in 48.6 — copies section as JSON">Copy as JSON</button>
+                                <button type="button" className="gn-btn gn-btn--compact" disabled title="Wired in 48.6 — pastes JSON into section">Paste</button>
+                                <button type="button" className="gn-btn gn-btn--compact" disabled title="Wired in 48.7 — resets to defaults">Reset</button>
+                            </SectionToolbar>
 
-                    <div className="gn-setup-field gn-setup-field--toggle">
-                        <label>
-                            <input
-                                type="checkbox"
-                                checked={draft.showTrace}
-                                onChange={e => setBool("showTrace", e.target.checked)}
-                            />
-                            <span>Show routing trace</span>
-                        </label>
-                        <span className="gn-setup-field-hint">Surfaces proxy routing and orchestration trace details alongside each response. Only meaningful in Proxy mode — ignored in Direct mode.</span>
-                    </div>
+                            <div className="gn-setup-features-gate-preview" aria-live="polite" style={{ marginBottom: 6 }}>
+                                Surface state: <strong>{surfacePreview}</strong>
+                            </div>
 
-                    <div className="gn-setup-field gn-setup-field--toggle">
-                        <label>
-                            <input
-                                type="checkbox"
-                                checked={draft.showGuidedFilters}
-                                onChange={e => setBool("showGuidedFilters", e.target.checked)}
-                            />
-                            <span>Show guided filter bar</span>
-                        </label>
-                        <span className="gn-setup-field-hint">Displays a filter selector bar below the chat area letting authors scope questions by dimension (region, time, segment). Intended for authoring + testing — consider hiding for end users.</span>
-                    </div>
+                            <FieldRow
+                                name={fDev.name as string}
+                                label="Developer mode"
+                                kind="toggle"
+                                hint={<>Shows the on-canvas diagnostics panel (setup guidance, context payload, routing info, orchestration trace). <strong>Turn OFF before publishing.</strong></>}
+                                helpBody={
+                                    <>
+                                        <p><strong>What it shows:</strong> a side panel listing the connection mode, host, profile, last health-check result, the exact context payload sent on the most recent question, and a per-step orchestration trace.</p>
+                                        <p><strong>Most useful during:</strong> initial setup, debugging "why didn't Genie know about X", verifying a profile change took effect.</p>
+                                    </>
+                                }
+                            >
+                                <input
+                                    type="checkbox"
+                                    checked={draft.devMode}
+                                    onChange={e => setBool("devMode", e.target.checked)}
+                                />
+                            </FieldRow>
 
-                    <div className="gn-setup-field gn-setup-field--toggle">
-                        <label>
-                            <input
-                                type="checkbox"
-                                checked={draft.allowReportActions}
-                                onChange={e => setBool("allowReportActions", e.target.checked)}
-                            />
-                            <span>Allow visual to apply report filters</span>
-                        </label>
-                        <span className="gn-setup-field-hint">When ON, guided filter selections inside the visual can push filters to the surrounding Power BI report page. When OFF, filters affect only the Genie question context — the report page stays unchanged.</span>
-                    </div>
+                            <FieldRow
+                                name={fSql.name as string}
+                                label="Show generated SQL"
+                                kind="toggle"
+                                hint={<>Displays the SQL query Genie generated for each answer. <strong>No effect</strong> for Azure OpenAI or AWS Bedrock modes (no SQL).</>}
+                                helpBody={
+                                    <>
+                                        <p><strong>Where it appears:</strong> as a "SQL" tab on each answer card. Same content as the chart/table tabs, just rendered as the underlying query.</p>
+                                        <p><strong>Useful for:</strong> auditing — confirming Genie picked the right joins, columns, and aggregations. Catches "the answer is plausible but the SQL is wrong" cases.</p>
+                                        <p><strong>No-op modes:</strong> <code>azure-openai</code>, <code>bedrock</code> — these backends don't generate SQL, they answer from indexed knowledge bases.</p>
+                                    </>
+                                }
+                            >
+                                <input
+                                    type="checkbox"
+                                    checked={draft.showSql}
+                                    onChange={e => setBool("showSql", e.target.checked)}
+                                />
+                            </FieldRow>
 
-                </div>
-            </details>
+                            <FieldRow
+                                name={fTrace.name as string}
+                                label="Show routing trace"
+                                kind="toggle"
+                                hint={<>Surfaces proxy routing and orchestration trace details alongside each response. <strong>No effect</strong> in Direct mode.</>}
+                                helpBody={
+                                    <>
+                                        <p><strong>What's in the trace:</strong> proxy hop timing, profile selection, supervisor fan-out, helper-call ordering, fusion synthesis. Useful to debug latency and orchestration logic.</p>
+                                        <p><strong>No-op:</strong> Direct mode bypasses the proxy entirely — there's no routing trace to show.</p>
+                                    </>
+                                }
+                            >
+                                <input
+                                    type="checkbox"
+                                    checked={draft.showTrace}
+                                    onChange={e => setBool("showTrace", e.target.checked)}
+                                />
+                            </FieldRow>
+
+                            <FieldRow
+                                name={fFilters.name as string}
+                                label="Show guided filter bar"
+                                kind="toggle"
+                                hint={<>Displays a filter selector below the chat area letting authors scope questions by dimension (region, time, segment).</>}
+                                helpBody={
+                                    <>
+                                        <p><strong>What it adds:</strong> dropdown filters for the dimensions bound to the visual. Selections become part of the question's context — Genie answers as if the user typed "for Region=West, …".</p>
+                                        <p><strong>Pairs with:</strong> the next toggle below (<em>Allow visual to apply report filters</em>) to push selections to the report page itself.</p>
+                                    </>
+                                }
+                            >
+                                <input
+                                    type="checkbox"
+                                    checked={draft.showGuidedFilters}
+                                    onChange={e => setBool("showGuidedFilters", e.target.checked)}
+                                />
+                            </FieldRow>
+
+                            <FieldRow
+                                name={fActions.name as string}
+                                label="Allow visual to apply report filters"
+                                kind="toggle"
+                                hint={<>When ON, guided filters can push to the surrounding PBI page. When OFF, filters affect only the Genie question context.</>}
+                                helpBody={
+                                    <>
+                                        <p><strong>ON:</strong> the visual gains write access to the surrounding report's filter state. Selecting "Region=West" in the guided bar filters every other visual on the page too.</p>
+                                        <p><strong>OFF (default):</strong> selections shape Genie's context only. The rest of the report is untouched. Safer for embedded scenarios where the report state must not be modified.</p>
+                                    </>
+                                }
+                            >
+                                <input
+                                    type="checkbox"
+                                    checked={draft.allowReportActions}
+                                    onChange={e => setBool("allowReportActions", e.target.checked)}
+                                />
+                            </FieldRow>
+
+                        </div>
+                    </details>
+                );
+            })()}
 
             <div className="gn-setup-advanced-footnote">
                 <strong>Header &amp; display settings</strong> (visual title / subtitle / UI scale / compact mode / Show Setup access toggle) live in the Power BI <strong>Format pane → Header &amp; Layout</strong> group. They're presentation, not operational, so the Setup tab keeps focused on AI behaviour and infrastructure.
