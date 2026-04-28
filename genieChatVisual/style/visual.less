@@ -3362,14 +3362,112 @@
     }
 }
 
-// Right-aligned button row at the top of a section body. Validate / Copy /
-// Paste / Reset / Apply preset land here in 48.6–48.7.
+// Right-aligned button row at the top of a section body. Validate /
+// Copy / Paste / Reset / Apply preset.
 .gn-setup-section-toolbar {
     display: flex;
     justify-content: flex-end;
     gap: 6px;
     margin-bottom: 8px;
     flex-wrap: wrap;
+}
+
+// 48.7 presets dropdown anchored under the Apply preset button
+.gn-setup-section-preset-anchor {
+    position: relative;
+    display: inline-block;
+}
+
+.gn-setup-section-preset-menu {
+    position: absolute;
+    top: calc(100% + 4px);
+    right: 0;
+    z-index: 12;
+    background: @gn-bg;
+    border: 1px solid @gn-border;
+    border-radius: @gn-radius;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+    padding: 4px;
+    min-width: 280px;
+    max-width: 360px;
+}
+
+.gn-setup-section-preset-item {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    align-items: flex-start;
+    width: 100%;
+    padding: 8px 10px;
+    background: transparent;
+    border: none;
+    border-radius: @gn-radius-sm;
+    text-align: left;
+    cursor: pointer;
+    font: inherit;
+
+    > strong {
+        font-size: 12px;
+        font-weight: 600;
+        color: @gn-text;
+    }
+    > span {
+        font-size: 11px;
+        color: @gn-text-muted;
+        line-height: 1.35;
+    }
+
+    &:hover {
+        background: @gn-surface;
+    }
+    &:focus-visible {
+        outline: 2px solid @gn-accent;
+        outline-offset: -2px;
+    }
+}
+
+// 48.7 validation findings strip under a section's toolbar
+.gn-setup-section-validation {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: -4px 0 8px;
+    padding: 6px 8px;
+    background: @gn-surface;
+    border: 1px solid @gn-border-subtle;
+    border-radius: @gn-radius-sm;
+}
+
+.gn-setup-validation-line {
+    display: grid;
+    grid-template-columns: auto auto 1fr;
+    gap: 6px;
+    align-items: start;
+    font-size: 11px;
+    line-height: 1.4;
+
+    &--err  .gn-setup-validation-icon { color: #c92a2a; }
+    &--warn .gn-setup-validation-icon { color: #c97a16; }
+    &--info .gn-setup-validation-icon { color: @gn-accent; }
+    &--ok   .gn-setup-validation-icon { color: #1f8a4b; }
+
+    .gn-setup-validation-icon {
+        width: 12px;
+        font-weight: 700;
+        text-align: center;
+        font-family: ui-monospace, "SF Mono", Consolas, monospace;
+    }
+
+    .gn-setup-validation-name code {
+        background: @gn-bg;
+        padding: 1px 5px;
+        border-radius: 2px;
+        font-size: 10px;
+    }
+
+    .gn-setup-validation-msg {
+        color: @gn-text;
+    }
 }
 
 // (i) help-button anchor + popover card. Pinned by click, dismissed by

@@ -24,6 +24,7 @@ import * as React from "react";
 import { ReactNode } from "react";
 import { ConnectionMode } from "./settings";
 import { SetupDraft } from "./setupDraft";
+import { validateSection, validateAll, presetsForSection, Preset, SectionValidation, ValidationSeverity } from "./setupStep5Validation";
 
 // ────────────────────────────────────────────────────────────────────────
 // Public types
@@ -350,11 +351,79 @@ export function SectionIntro(props: { children: ReactNode; audience?: string }) 
 
 /**
  * Right-aligned button row at the top of a section body. Hosts Validate,
- * Copy as JSON, Paste, Reset, Apply preset. 48.1 ships the shell only;
- * the wired buttons land in 48.6–48.7.
+ * Copy as JSON, Paste, Reset, Apply preset.
  */
 export function SectionToolbar(props: { children: ReactNode }) {
     return <div className="gn-setup-section-toolbar">{props.children}</div>;
+}
+
+/**
+ * Presets dropdown rendered inside a SectionToolbar. Lists every preset
+ * registered for the section in setupStep5Validation. Click → applies
+ * the preset's partial draft via the parent's setField/setBool/setNum.
+ */
+export function SectionPresetsMenu(props: {
+    section: "0" | "A" | "B" | "C" | "D" | "E" | "F";
+    onApply: (preset: Preset) => void;
+}) {
+    const [open, setOpen] = React.useState(false);
+    const presets = presetsForSection(props.section);
+    if (presets.length === 0) return null;
+    return (
+        <span className="gn-setup-section-preset-anchor">
+            <button
+                type="button"
+                className="gn-btn gn-btn--compact"
+                onClick={() => setOpen(o => !o)}
+                aria-expanded={open}
+                title="Apply a preset to this section"
+            >
+                Apply preset ▾
+            </button>
+            {open && (
+                <div className="gn-setup-section-preset-menu" role="menu">
+                    {presets.map(p => (
+                        <button
+                            key={p.id}
+                            type="button"
+                            className="gn-setup-section-preset-item"
+                            onClick={() => { props.onApply(p); setOpen(false); }}
+                            role="menuitem"
+                        >
+                            <strong>{p.label}</strong>
+                            <span>{p.description}</span>
+                        </button>
+                    ))}
+                </div>
+            )}
+        </span>
+    );
+}
+
+/**
+ * Inline validation result strip rendered under a SectionToolbar. Shows
+ * up to 5 findings; highest-severity first. Returns null when validation
+ * is silent (no findings).
+ */
+export function SectionValidationResults(props: { result: SectionValidation }) {
+    if (props.result.fields.length === 0) return null;
+    const severityOrder: Record<ValidationSeverity, number> = { err: 0, warn: 1, info: 2, ok: 3 };
+    const sorted = [...props.result.fields].sort(
+        (a, b) => (severityOrder[a.severity] ?? 9) - (severityOrder[b.severity] ?? 9)
+    );
+    return (
+        <div className="gn-setup-section-validation" aria-live="polite">
+            {sorted.slice(0, 5).map((v, i) => (
+                <div key={i} className={`gn-setup-validation-line gn-setup-validation-line--${v.severity}`}>
+                    <span className="gn-setup-validation-icon" aria-hidden="true">
+                        {v.severity === "err" ? "✗" : v.severity === "warn" ? "⚠" : v.severity === "info" ? "ℹ" : "✓"}
+                    </span>
+                    <span className="gn-setup-validation-name"><code>{String(v.name)}</code></span>
+                    <span className="gn-setup-validation-msg">{v.message}</span>
+                </div>
+            ))}
+        </div>
+    );
 }
 
 /**
@@ -482,8 +551,111 @@ export function SetupStep5(props: SetupStep5Props) {
     const { draft, setField, setBool, setNum } = props;
     const setDraftField = props as unknown as { setDraftField?: (name: keyof SetupDraft, value: unknown) => void };
 
-    // ── 48.6 step-level state ────────────────────────────────────────────
+    // ── 48.6 step-level state + 48.7 validation/presets ─────────────────
     const [searchQuery, setSearchQuery] = React.useState("");
+    const [validationOn, setValidationOn] = React.useState(false);
+    const allValidations = React.useMemo(() => validateAll(draft), [draft]);
+    const validationBySection = React.useMemo(() => {
+        const map: Record<string, SectionValidation> = {};
+        for (const r of allValidations) map[r.section] = r;
+        return map;
+    }, [allValidations]);
+
+    // Apply a preset to the draft. Walk the partial keys and call the
+    // appropriate typed setter so the values land on the right channel.
+    const applyPreset = (preset: Preset) => {
+        for (const [k, v] of Object.entries(preset.apply)) {
+            if (typeof v === "boolean") setBool(k as keyof SetupDraft, v);
+            else if (typeof v === "number") setNum(k as keyof SetupDraft, v);
+            else if (typeof v === "string") setField(k as keyof SetupDraft, v);
+        }
+    };
+
+    // Section state combines validation severity + customised count. When
+    // validation is OFF, fall back to the customised/defaults split that
+    // 48.2-48.5 wired in.
+    const sectionState = (s: SectionValidation["section"]): "defaults" | "customised" | "incomplete" | "error" => {
+        if (validationOn) {
+            const v = validationBySection[s]?.overall;
+            if (v === "err") return "error";
+            if (v === "warn") return "incomplete";
+        }
+        return countCustomised(s, draft) > 0 ? "customised" : "defaults";
+    };
+
+    // Per-section copy: emit only the section's customised fields as JSON.
+    const onSectionCopy = async (section: SectionValidation["section"]) => {
+        const out: Record<string, unknown> = {};
+        for (const f of STEP5_FIELDS.filter(f => f.section === section)) {
+            if (isFieldCustomised(f, draft)) out[String(f.name)] = draft[f.name];
+        }
+        const json = JSON.stringify(out, null, 2);
+        try {
+            await navigator.clipboard.writeText(json);
+            setPasteResult({ kind: "ok", msg: `Copied Section ${section}: ${Object.keys(out).length} customised field(s)` });
+            setTimeout(() => setPasteResult(null), 3000);
+        } catch {
+            setPasteBuffer(json);
+            setPasteOpen(true);
+        }
+    };
+
+    // Per-section reset: only reset this section's fields to their declared
+    // defaults. Steps 1-3 connection fields and other sections untouched.
+    const onSectionReset = (section: SectionValidation["section"]) => {
+        for (const f of STEP5_FIELDS.filter(f => f.section === section)) {
+            const v = f.defaultValue;
+            if (typeof v === "boolean") setBool(f.name, v);
+            else if (typeof v === "number") setNum(f.name, v);
+            else if (typeof v === "string") setField(f.name, v);
+        }
+    };
+
+    // JSX helper — renders Validate / Copy / Paste / Reset / Apply preset
+    // for a section, plus the validation results panel underneath when
+    // validation is ON. Replaces the disabled-stub toolbars from 48.2-48.5.
+    const renderSectionTools = (section: SectionValidation["section"]) => (
+        <>
+            <SectionToolbar>
+                <button
+                    type="button"
+                    className={`gn-btn gn-btn--compact${validationOn ? " gn-btn--primary" : ""}`}
+                    onClick={() => setValidationOn(o => !o)}
+                    title={validationOn ? "Hide validation findings" : "Run section validation and surface findings"}
+                >
+                    {validationOn ? "Validation ✓" : "Validate"}
+                </button>
+                <button
+                    type="button"
+                    className="gn-btn gn-btn--compact"
+                    onClick={() => onSectionCopy(section)}
+                    title="Copy this section's customised fields as JSON"
+                >
+                    Copy as JSON
+                </button>
+                <button
+                    type="button"
+                    className="gn-btn gn-btn--compact"
+                    onClick={() => { setPasteOpen(true); setPasteBuffer(""); setPasteResult(null); }}
+                    title="Open Import JSON modal — paste any section's JSON to bulk-apply"
+                >
+                    Paste
+                </button>
+                <button
+                    type="button"
+                    className="gn-btn gn-btn--compact"
+                    onClick={() => onSectionReset(section)}
+                    title={`Reset Section ${section} fields to their declared defaults`}
+                >
+                    Reset
+                </button>
+                <SectionPresetsMenu section={section} onApply={applyPreset} />
+            </SectionToolbar>
+            {validationOn && validationBySection[section] && (
+                <SectionValidationResults result={validationBySection[section]} />
+            )}
+        </>
+    );
     const [showDiff, setShowDiff] = React.useState(false);
     const [pasteOpen, setPasteOpen] = React.useState(false);
     const [pasteBuffer, setPasteBuffer] = React.useState("");
@@ -796,8 +968,7 @@ export function SetupStep5(props: SetupStep5Props) {
                 Reference implementation; Sections B–F follow this pattern in
                 48.3 → 48.5. */}
             {(q ? matchingSections.has("A") : true) && (() => {
-                const sectionA_state =
-                    countCustomised("A", draft) > 0 ? "customised" : "defaults";
+                const sectionA_state = sectionState("A");
                 const findMeta = (n: keyof SetupDraft) =>
                     STEP5_FIELDS.find(f => f.name === n)!;
                 const fGenieFields = findMeta("genieFields");
@@ -822,15 +993,7 @@ export function SetupStep5(props: SetupStep5Props) {
                                 everything in Sections B–F.
                             </SectionIntro>
 
-                            <SectionToolbar>
-                                {/* Buttons wired in 48.7 (Validate, Reset, Copy/Paste). Stubs
-                                    rendered as disabled to reserve the visual real estate so
-                                    later JSX-only commits don't reflow the layout. */}
-                                <button type="button" className="gn-btn gn-btn--compact" disabled title="Wired in 48.7 — runs section validation">Validate</button>
-                                <button type="button" className="gn-btn gn-btn--compact" disabled title="Wired in 48.6 — copies section as JSON">Copy as JSON</button>
-                                <button type="button" className="gn-btn gn-btn--compact" disabled title="Wired in 48.6 — pastes JSON into section">Paste</button>
-                                <button type="button" className="gn-btn gn-btn--compact" disabled title="Wired in 48.7 — resets to defaults">Reset</button>
-                            </SectionToolbar>
+                            {renderSectionTools("A")}
 
                             <FieldRow
                                 name={fGenieFields.name as string}
@@ -982,8 +1145,7 @@ export function SetupStep5(props: SetupStep5Props) {
                 clear they have no effect). Live preview chip shows the count
                 of active rules — quick way to see "did I leave KB on or off?". */}
             {(q ? matchingSections.has("B") : true) && (() => {
-                const sectionB_state =
-                    countCustomised("B", draft) > 0 ? "customised" : "defaults";
+                const sectionB_state = sectionState("B");
                 const findMeta = (n: keyof SetupDraft) =>
                     STEP5_FIELDS.find(f => f.name === n)!;
                 const fKbEnabled = findMeta("kbEnabled");
@@ -1010,12 +1172,7 @@ export function SetupStep5(props: SetupStep5Props) {
                                 cover the same ground or if you want to minimise token cost.
                             </SectionIntro>
 
-                            <SectionToolbar>
-                                <button type="button" className="gn-btn gn-btn--compact" disabled title="Wired in 48.7 — runs section validation">Validate</button>
-                                <button type="button" className="gn-btn gn-btn--compact" disabled title="Wired in 48.6 — copies section as JSON">Copy as JSON</button>
-                                <button type="button" className="gn-btn gn-btn--compact" disabled title="Wired in 48.6 — pastes JSON into section">Paste</button>
-                                <button type="button" className="gn-btn gn-btn--compact" disabled title="Wired in 48.7 — resets to defaults">Reset</button>
-                            </SectionToolbar>
+                            {renderSectionTools("B")}
 
                             <FieldRow
                                 name={fKbEnabled.name as string}
@@ -1109,8 +1266,7 @@ export function SetupStep5(props: SetupStep5Props) {
                 Live preview shows the resulting posture badge so the author sees
                 exactly what their report will display. */}
             {(q ? matchingSections.has("C") : true) && (() => {
-                const sectionC_state =
-                    countCustomised("C", draft) > 0 ? "customised" : "defaults";
+                const sectionC_state = sectionState("C");
                 const findMeta = (n: keyof SetupDraft) =>
                     STEP5_FIELDS.find(f => f.name === n)!;
                 const fAuth = findMeta("authMode");
@@ -1140,12 +1296,7 @@ export function SetupStep5(props: SetupStep5Props) {
                                 badge and add governance hints to every Genie prompt. They do not lock anything down on their own.
                             </SectionIntro>
 
-                            <SectionToolbar>
-                                <button type="button" className="gn-btn gn-btn--compact" disabled title="Wired in 48.7 — checks proxy supports OBO when authMode=oauthObo">Validate</button>
-                                <button type="button" className="gn-btn gn-btn--compact" disabled title="Wired in 48.6 — copies section as JSON">Copy as JSON</button>
-                                <button type="button" className="gn-btn gn-btn--compact" disabled title="Wired in 48.6 — pastes JSON into section">Paste</button>
-                                <button type="button" className="gn-btn gn-btn--compact" disabled title="Wired in 48.7 — resets to defaults">Reset</button>
-                            </SectionToolbar>
+                            {renderSectionTools("C")}
 
                             <FieldRow
                                 name={fAuth.name as string}
@@ -1220,8 +1371,7 @@ export function SetupStep5(props: SetupStep5Props) {
                 but their values preserved — bumping the count back up restores
                 them. */}
             {(q ? matchingSections.has("D") : true) && (() => {
-                const sectionD_state =
-                    countCustomised("D", draft) > 0 ? "customised" : "defaults";
+                const sectionD_state = sectionState("D");
                 const findMeta = (n: keyof SetupDraft) =>
                     STEP5_FIELDS.find(f => f.name === n)!;
                 const fEnabled = findMeta("multiSpaceEnabled");
@@ -1269,12 +1419,7 @@ export function SetupStep5(props: SetupStep5Props) {
                                 connection mode (Section E) for orchestrated answers across spaces.
                             </SectionIntro>
 
-                            <SectionToolbar>
-                                <button type="button" className="gn-btn gn-btn--compact" disabled title="Wired in 48.7 — pings each slot's URL">Validate all slots</button>
-                                <button type="button" className="gn-btn gn-btn--compact" disabled title="Wired in 48.6 — copies section as JSON">Copy as JSON</button>
-                                <button type="button" className="gn-btn gn-btn--compact" disabled title="Wired in 48.6 — pastes JSON into section">Paste</button>
-                                <button type="button" className="gn-btn gn-btn--compact" disabled title="Wired in 48.7 — resets to defaults">Reset</button>
-                            </SectionToolbar>
+                            {renderSectionTools("D")}
 
                             <FieldRow
                                 name={fEnabled.name as string}
@@ -1431,8 +1576,7 @@ export function SetupStep5(props: SetupStep5Props) {
                 via HEAD probe through proxy). Display preview shows whether the
                 supervisor will run remote-agent or local-fusion. */}
             {(q ? matchingSections.has("E") : true) && (() => {
-                const sectionE_state =
-                    countCustomised("E", draft) > 0 ? "customised" : "defaults";
+                const sectionE_state = sectionState("E");
                 const findMeta = (n: keyof SetupDraft) =>
                     STEP5_FIELDS.find(f => f.name === n)!;
                 const fEndpoint = findMeta("supervisorEndpoint");
@@ -1459,12 +1603,7 @@ export function SetupStep5(props: SetupStep5Props) {
                                 spaces have answered the same question in sync mode. You can use either, both, or neither.
                             </SectionIntro>
 
-                            <SectionToolbar>
-                                <button type="button" className="gn-btn gn-btn--compact" disabled title="Wired in 48.7 — HEAD probe to supervisorEndpoint via proxy">Validate endpoint</button>
-                                <button type="button" className="gn-btn gn-btn--compact" disabled title="Wired in 48.6 — copies section as JSON">Copy as JSON</button>
-                                <button type="button" className="gn-btn gn-btn--compact" disabled title="Wired in 48.6 — pastes JSON into section">Paste</button>
-                                <button type="button" className="gn-btn gn-btn--compact" disabled title="Wired in 48.7 — resets to defaults">Reset</button>
-                            </SectionToolbar>
+                            {renderSectionTools("E")}
 
                             <FieldRow
                                 name={fEndpoint.name as string}
@@ -1589,8 +1728,7 @@ export function SetupStep5(props: SetupStep5Props) {
                 STEP5_FIELDS). Bulk on/off buttons in the toolbar so authors
                 can flip the entire dev surface in one click before publishing. */}
             {(q ? matchingSections.has("F") : true) && (() => {
-                const sectionF_state =
-                    countCustomised("F", draft) > 0 ? "customised" : "defaults";
+                const sectionF_state = sectionState("F");
                 const findMeta = (n: keyof SetupDraft) =>
                     STEP5_FIELDS.find(f => f.name === n)!;
                 const fDev = findMeta("devMode");
@@ -1625,10 +1763,8 @@ export function SetupStep5(props: SetupStep5Props) {
                             <SectionToolbar>
                                 <button type="button" className="gn-btn gn-btn--compact" onClick={() => flipAll(true)} title="Turn dev mode + SQL + trace + filters all ON (review)">All ON</button>
                                 <button type="button" className="gn-btn gn-btn--compact" onClick={() => flipAll(false)} title="Turn dev mode + SQL + trace + filters all OFF (publish-ready)">All OFF</button>
-                                <button type="button" className="gn-btn gn-btn--compact" disabled title="Wired in 48.6 — copies section as JSON">Copy as JSON</button>
-                                <button type="button" className="gn-btn gn-btn--compact" disabled title="Wired in 48.6 — pastes JSON into section">Paste</button>
-                                <button type="button" className="gn-btn gn-btn--compact" disabled title="Wired in 48.7 — resets to defaults">Reset</button>
                             </SectionToolbar>
+                            {renderSectionTools("F")}
 
                             <div className="gn-setup-features-gate-preview" aria-live="polite" style={{ marginBottom: 6 }}>
                                 Surface state: <strong>{surfacePreview}</strong>
