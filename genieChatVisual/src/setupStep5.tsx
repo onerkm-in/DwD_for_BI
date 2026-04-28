@@ -25,6 +25,7 @@ import { ReactNode } from "react";
 import { ConnectionMode } from "./settings";
 import { SetupDraft } from "./setupDraft";
 import { validateSection, validateAll, presetsForSection, Preset, SectionValidation, ValidationSeverity } from "./setupStep5Validation";
+import { SetupStep5Guided } from "./setupStep5Guided";
 
 // ────────────────────────────────────────────────────────────────────────
 // Public types
@@ -843,48 +844,21 @@ export function SetupStep5(props: SetupStep5Props) {
                 </div>
             </header>
 
-            {/* 48.8 — Guided shell. Pages 1-6 land in 48.9-48.11. For now the
-                shell shows a placeholder explaining the wizard pattern and a
-                jump-to-Advanced fallback so Step 5 stays usable in this
-                intermediate commit. */}
+            {/* 48.9-48.11 — Guided wizard. Pages 1-7 with smart defaults, live
+                preview cards, conditional reveals, and a Review page that
+                jumps back to the Advanced form. */}
             {mode === "guided" && (
-                <div className="gn-setup-guided-shell">
-                    <div className="gn-setup-guided-placeholder">
-                        <h5>Guided wizard — coming online</h5>
-                        <p>
-                            The step-by-step Guided wizard is being built across commits 48.9 → 48.11. It will walk you through
-                            <strong> 6 short pages</strong>:
-                        </p>
-                        <ol>
-                            <li>Enabled features (AI Insights / Chat / both)</li>
-                            <li>Teach the AI about your domain (smart pre-fill from bound fields)</li>
-                            <li>Shape AI Insights (prompt + cache + context)</li>
-                            <li>Set the access posture (auth + UC governance)</li>
-                            <li>Single space or multi-space (with per-slot Validate)</li>
-                            <li>Trusted SQL examples (optional — pulls from the upstream Genie space)</li>
-                        </ol>
-                        <p>
-                            Until then, switch to <strong>Advanced form</strong> above for the full editor. Your Guided
-                            preference is saved in localStorage and will pick the wizard up automatically once it's complete.
-                        </p>
-                        <button type="button" className="gn-btn gn-btn--primary" onClick={() => switchMode("advanced")}>
-                            Switch to Advanced form
-                        </button>
-                    </div>
-                </div>
-            )}
-
-            {mode === "advanced" && <></>}
-            {mode === "guided" && (
-                <div style={{ display: "none" }} aria-hidden="true">
-                    {/*
-                      In Guided mode the Advanced form is hidden (display:none)
-                      rather than unmounted, so React keeps the controlled state
-                      (search query, validation toggle, open sections, etc.)
-                      alive across mode switches. Re-mounting on every flip
-                      would lose unsaved field edits.
-                    */}
-                </div>
+                <SetupStep5Guided
+                    draft={draft}
+                    setField={setField}
+                    setBool={setBool}
+                    setNum={setNum}
+                    onSwitchToAdvanced={() => switchMode("advanced")}
+                    onJumpToSection={(s) => {
+                        // Force the target section open when switching back to Advanced.
+                        setOpenSections(prev => ({ ...prev, [s]: true }));
+                    }}
+                />
             )}
 
             {/* The Advanced form below renders in BOTH modes, but is hidden
