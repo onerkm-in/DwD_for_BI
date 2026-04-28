@@ -447,7 +447,20 @@ function App(props: AppProps) {
     const [busy, setBusy] = useState(false);
     const [devPanel, setDevPanel] = useState<"" | "diagnostics" | "session" | "setup">("");
     const [showDevModal, setShowDevModal] = useState(false);
-    const [activeTab, setActiveTab] = useState<"insights" | "chat">("insights");
+    // IDEA-022: when only one feature is enabled, force activeTab to that
+    // feature so the (now-hidden) tab strip can't leave us on a blank pane.
+    // 'both' defaults to insights, matching previous behaviour.
+    const enabledFeatures = props.settings.enabledFeatures ?? "both";
+    const [activeTab, setActiveTab] = useState<"insights" | "chat">(
+        enabledFeatures === "chatOnly" ? "chat" : "insights"
+    );
+    // Re-pin activeTab if the author flips the gate at runtime (e.g. via
+    // Setup Apply). Otherwise switching to insightsOnly while activeTab is
+    // "chat" would render a blank chat pane behind a hidden strip.
+    useEffect(() => {
+        if (enabledFeatures === "insightsOnly" && activeTab !== "insights") setActiveTab("insights");
+        if (enabledFeatures === "chatOnly" && activeTab !== "chat") setActiveTab("chat");
+    }, [enabledFeatures, activeTab]);
     const [insightsCustomPrompt, setInsightsCustomPrompt] = useState("");
     const [insightsActivePromptId, setInsightsActivePromptId] = useState<string | null>(null);
     const [showHistory, setShowHistory] = useState(false);
@@ -1579,6 +1592,11 @@ function App(props: AppProps) {
     useEffect(() => {
         if (insightsFiredRef.current[activeSpaceKey] || !isConfigured || insightsBusy) return;
         if (!activeClient) return;
+        // IDEA-022: chatOnly gate — skip auto-firing AI Insights when the
+        // author has disabled the Insights tab. The tab strip is hidden in
+        // this mode, so there'd be nothing to render the pipeline output on
+        // and we'd just spend Genie calls.
+        if (enabledFeatures === "chatOnly") return;
 
         const cacheKey = computeInsightsCacheKey(activeSpaceKey);
         const ttlMs = (props.settings.insightsCacheTtlMinutes ?? 30) * 60 * 1000;
@@ -1605,7 +1623,7 @@ function App(props: AppProps) {
 
         insightsFiredRef.current[activeSpaceKey] = true;
         runInsights();
-    }, [activeClient, activeSpaceKey, isConfigured, insightsBusy, runInsights, computeInsightsCacheKey, setSpaceInsightsResult, setSpaceStageStatuses, logSession]);
+    }, [activeClient, activeSpaceKey, isConfigured, insightsBusy, runInsights, computeInsightsCacheKey, setSpaceInsightsResult, setSpaceStageStatuses, logSession, enabledFeatures]);
 
     // Apply / Refresh pulse — re-run AI Insights when the author actually
     // edits a Genie setting. We can't gate on render count because PBI fires
@@ -1744,20 +1762,22 @@ function App(props: AppProps) {
                         )}
                     </div>
                 )}
-                <div className="gn-header-tabs">
-                    <button
-                        className={`gn-header-tab${activeTab === "insights" ? " gn-header-tab--active" : ""}`}
-                        onClick={() => setActiveTab("insights")}
-                    >
-                        ✨ AI Insights
-                    </button>
-                    <button
-                        className={`gn-header-tab${activeTab === "chat" ? " gn-header-tab--active" : ""}`}
-                        onClick={() => setActiveTab("chat")}
-                    >
-                        💬 Chat
-                    </button>
-                </div>
+                {enabledFeatures === "both" && (
+                    <div className="gn-header-tabs">
+                        <button
+                            className={`gn-header-tab${activeTab === "insights" ? " gn-header-tab--active" : ""}`}
+                            onClick={() => setActiveTab("insights")}
+                        >
+                            ✨ AI Insights
+                        </button>
+                        <button
+                            className={`gn-header-tab${activeTab === "chat" ? " gn-header-tab--active" : ""}`}
+                            onClick={() => setActiveTab("chat")}
+                        >
+                            💬 Chat
+                        </button>
+                    </div>
+                )}
                 <div className="gn-header-right">
                     {(() => {
                         // Compose the security-posture badge from the author's
@@ -3137,6 +3157,56 @@ function SetupEditFlow(props: {
                         <p>Operational settings the visual uses at runtime — AI behaviour, knowledge base, security, multi-space, supervisor, header, and developer toggles. Optional in basic deployments; required when the bundled PBIP demo's defaults aren't right for your data.</p>
                     </div>
                 </header>
+
+                {/* Section 0 — Enabled features (IDEA-022). Pinned at the top of Step 5
+                    because it gates which tabs the rest of the configuration applies to.
+                    Radio (not checkbox) — single-choice at the input level so the
+                    invalid "neither" state is impossible. */}
+                <fieldset className="gn-setup-features-gate" role="radiogroup" aria-label="Enabled features">
+                    <legend>0 · Enabled features <span className="gn-setup-advanced-summary-hint">choose which tabs the visual exposes</span></legend>
+                    <p className="gn-setup-features-gate-intro">Decide whether viewers see AI Insights, Chat, or both. Picks below shape every other section: chat-only skips AI Insights pipelines entirely, insights-only hides the chat compose bar.</p>
+                    <div className="gn-setup-features-gate-options">
+                        <label className={`gn-setup-features-gate-option${draft.enabledFeatures === "both" ? " gn-setup-features-gate-option--active" : ""}`}>
+                            <input
+                                type="radio"
+                                name="enabledFeatures"
+                                value="both"
+                                checked={draft.enabledFeatures === "both"}
+                                onChange={() => setField("enabledFeatures", "both")}
+                            />
+                            <span className="gn-setup-features-gate-title">Both — AI Insights + Chat</span>
+                            <span className="gn-setup-features-gate-desc">Default. Tab strip visible; viewers can switch between auto analytics and conversational Q&amp;A.</span>
+                        </label>
+                        <label className={`gn-setup-features-gate-option${draft.enabledFeatures === "insightsOnly" ? " gn-setup-features-gate-option--active" : ""}`}>
+                            <input
+                                type="radio"
+                                name="enabledFeatures"
+                                value="insightsOnly"
+                                checked={draft.enabledFeatures === "insightsOnly"}
+                                onChange={() => setField("enabledFeatures", "insightsOnly")}
+                            />
+                            <span className="gn-setup-features-gate-title">AI Insights only</span>
+                            <span className="gn-setup-features-gate-desc">Auto-generated descriptive analytics on load. No chat tab; no compose bar. Best for executive dashboards.</span>
+                        </label>
+                        <label className={`gn-setup-features-gate-option${draft.enabledFeatures === "chatOnly" ? " gn-setup-features-gate-option--active" : ""}`}>
+                            <input
+                                type="radio"
+                                name="enabledFeatures"
+                                value="chatOnly"
+                                checked={draft.enabledFeatures === "chatOnly"}
+                                onChange={() => setField("enabledFeatures", "chatOnly")}
+                            />
+                            <span className="gn-setup-features-gate-title">Chat only</span>
+                            <span className="gn-setup-features-gate-desc">Conversational Q&amp;A only. Auto-insights effect is skipped — no Genie calls fire on visual load.</span>
+                        </label>
+                    </div>
+                    <span className="gn-setup-features-gate-preview" aria-live="polite">
+                        Visual will show: <strong>{
+                            draft.enabledFeatures === "both" ? "AI Insights + Chat (tab strip visible)" :
+                            draft.enabledFeatures === "insightsOnly" ? "AI Insights only" : "Chat only"
+                        }</strong>
+                    </span>
+                </fieldset>
 
                 <details className="gn-setup-advanced-section" open>
                     <summary>A · AI behaviour <span className="gn-setup-advanced-summary-hint">domain guidance · AI Insights prompt · column hints · cache TTL</span></summary>

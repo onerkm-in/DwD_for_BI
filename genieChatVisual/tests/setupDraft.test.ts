@@ -54,6 +54,7 @@ function fullySetSettings(): GenieVisualSettings {
         insightsPrompt: "Summarise margin trends",
         refreshInsights: true,
         insightsCacheTtlMinutes: 15,
+        enabledFeatures: "chatOnly",
         ucRowFiltersEnforced: true,
         ucColumnMasksEnforced: true,
         authMode: "oauthObo",
@@ -97,6 +98,8 @@ function fullySetSettings(): GenieVisualSettings {
 const EDITABLE_FIELDS_IN_DRAFT: (keyof SetupDraft)[] = [
     // Connection (Steps 1-3)
     "connectionMode", "apiBaseUrl", "assistantProfile", "host", "spaceId", "warehouseId", "token", "proxyKey",
+    // Section 0 — Enabled features gate (IDEA-022)
+    "enabledFeatures",
     // Section A — AI Behaviour
     "genieFields", "domainGuidance", "sendContextToGenie", "insightsPrompt", "insightsCacheTtlMinutes", "refreshInsights",
     // Section B — Knowledge Base
@@ -259,6 +262,13 @@ describe("Setup Apply — persistProperties merge payload (C)", () => {
         expect(orphans, `SetupDraft has orphan keys not in the formatting model: ${orphans.join(", ")}`).toEqual([]);
     });
 
+    it("hydrates enabledFeatures with the persisted literal (no widening to string)", () => {
+        const source = fullySetSettings();
+        source.enabledFeatures = "insightsOnly";
+        const draft = setupDraftFromSettings(source);
+        expect(draft.enabledFeatures).toBe("insightsOnly");
+    });
+
     it("Setup Apply preserves the format-pane-only fields when those fields are unchanged", () => {
         // Simulate the Apply path: user opens Setup, only edits Section A,
         // clicks Apply. The persistProperties payload writes the entire draft,
@@ -279,5 +289,43 @@ describe("Setup Apply — persistProperties merge payload (C)", () => {
         expect(draft.headerSubtitle).toBe("Or me");
         expect(draft.uiScale).toBe("large");
         expect(draft.genieFields).toBe("Region, Profit"); // edit landed
+    });
+});
+
+// ────────────────────────────────────────────────────────────────────────
+// (D) Step 5 Section 0 — enabledFeatures gate (IDEA-022)
+// Single string literal, three valid values. Anything outside the union is
+// a type error; this block guards the runtime invariants that future code
+// might lean on (default, persistence, no widening).
+// ────────────────────────────────────────────────────────────────────────
+describe("Step 5 Section 0 — enabledFeatures gate (D)", () => {
+    it("defaults to 'both' on a fresh formatting model", () => {
+        const model = new VisualFormattingSettingsModel();
+        const persisted = toGenieVisualSettings(model);
+        expect(persisted.enabledFeatures).toBe("both");
+    });
+
+    it("accepts each of the three documented values without coercion", () => {
+        const values: GenieVisualSettings["enabledFeatures"][] = ["both", "insightsOnly", "chatOnly"];
+        for (const v of values) {
+            const source = fullySetSettings();
+            source.enabledFeatures = v;
+            const draft = setupDraftFromSettings(source);
+            expect(draft.enabledFeatures).toBe(v);
+        }
+    });
+
+    it("appears in toGenieVisualSettings — so PBI's persistProperties round-trips it", () => {
+        const model = new VisualFormattingSettingsModel();
+        const persisted = toGenieVisualSettings(model);
+        expect(persisted).toHaveProperty("enabledFeatures");
+    });
+
+    it("is declared on the InsightsGroup so the format-pane storage round-trips", () => {
+        // Defensive: if a future refactor moves enabledFeatures to a different
+        // group, this assertion fails before the silent-loss bug ships.
+        const model = new VisualFormattingSettingsModel();
+        const insightsSlices = model.genieSettings.aiInsights.slices.map((s: any) => s.name);
+        expect(insightsSlices).toContain("enabledFeatures");
     });
 });

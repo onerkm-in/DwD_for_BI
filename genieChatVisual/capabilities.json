@@ -127,6 +127,15 @@
                         { "value": "120", "displayName": "2 hours" }
                     ] }
                 },
+                "enabledFeatures": {
+                    "displayName": "Enabled features",
+                    "description": "Which user-facing tabs the visual exposes. Both: AI Insights + Chat (default). AI Insights only: auto analytics, no Chat tab. Chat only: conversational Q&A, no auto-insights. Edited from the Setup tab Section 0.",
+                    "type": { "enumeration": [
+                        { "value": "both",         "displayName": "Both — AI Insights + Chat (default)" },
+                        { "value": "insightsOnly", "displayName": "AI Insights only — no Chat tab" },
+                        { "value": "chatOnly",     "displayName": "Chat only — no auto Insights" }
+                    ] }
+                },
                 "ucRowFiltersEnforced": {
                     "displayName": "UC Row Filters Enforced",
                     "description": "Declare that Unity Catalog row filter functions are applied to the tables Genie reads (typically keyed on current_user()). Updates the header security badge and adds a governance hint to every Genie prompt. Does not enforce anything on its own.",

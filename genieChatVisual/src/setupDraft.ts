@@ -28,6 +28,8 @@ export type SetupDraft = {
     warehouseId: string;
     token: string;
     proxyKey: string;
+    // Step 5 Section 0 — Feature gate (IDEA-022)
+    enabledFeatures: GenieVisualSettings["enabledFeatures"];
     // Step 5A — AI Behaviour
     genieFields: string;
     domainGuidance: string;
@@ -95,6 +97,7 @@ export function setupDraftFromSettings(s: GenieVisualSettings): SetupDraft {
         warehouseId: s.warehouseId,
         token: s.token,
         proxyKey: s.proxyKey,
+        enabledFeatures: s.enabledFeatures,
         genieFields: s.genieFields,
         domainGuidance: s.domainGuidance,
         sendContextToGenie: s.sendContextToGenie,

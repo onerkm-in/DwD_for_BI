@@ -42,6 +42,17 @@ export type UiScale = "small" | "normal" | "large";
  */
 export type CompactMode = "auto" | "on" | "off";
 
+/**
+ * Which user-facing tabs the visual exposes. Single-string enum (not two
+ * booleans) so an invalid "neither" state is impossible at the type level.
+ *  - "both":         AI Insights + Chat (default)
+ *  - "insightsOnly": auto-generated descriptive analytics on load — no chat
+ *  - "chatOnly":     conversational Q&A only — no auto-insights, no insights tab
+ * When a single feature is enabled the header tab strip is hidden entirely
+ * and the auto-fire insights effect is skipped in chatOnly mode.
+ */
+export type EnabledFeatures = "both" | "insightsOnly" | "chatOnly";
+
 export interface GenieVisualSettings {
     connectionMode: ConnectionMode;
     host: string;
@@ -64,6 +75,8 @@ export interface GenieVisualSettings {
     refreshInsights: boolean;
     /** IDEA-009: AI Insights cache TTL in minutes. 0 = disabled. */
     insightsCacheTtlMinutes: number;
+    /** IDEA-022: which user-facing tabs are exposed. Defaults to "both". */
+    enabledFeatures: EnabledFeatures;
     ucRowFiltersEnforced: boolean;
     ucColumnMasksEnforced: boolean;
     authMode: AuthMode;
@@ -416,7 +429,24 @@ class InsightsGroup extends FormattingSettingsGroup {
         value: { value: "30", displayName: "30 minutes (default)" }
     });
 
-    slices = [this.insightsPrompt, this.refreshInsights, this.insightsCacheTtlMinutes];
+    // IDEA-022: top-level feature gate. When only one feature is enabled
+    // the header tab strip is hidden entirely; in chatOnly the auto-fire
+    // insights effect is skipped so we don't spend Genie calls on a tab
+    // that won't render. Edited from the Setup tab Section 0 (radio); kept
+    // here so the format-pane round-trip preserves the value.
+    enabledFeatures = new formattingSettings.ItemDropdown({
+        name: "enabledFeatures",
+        displayName: "Enabled features",
+        description: "Which user-facing tabs the visual exposes. Both: AI Insights + Chat (default). AI Insights only: auto-generated analytics on load, no chat. Chat only: conversational Q&A, no auto-insights. Edited from the Setup tab; the format-pane field is the persisted store.",
+        items: [
+            { value: "both",         displayName: "Both — AI Insights + Chat (default)" },
+            { value: "insightsOnly", displayName: "AI Insights only — no Chat tab" },
+            { value: "chatOnly",     displayName: "Chat only — no auto Insights" }
+        ],
+        value: { value: "both", displayName: "Both — AI Insights + Chat (default)" }
+    });
+
+    slices = [this.insightsPrompt, this.refreshInsights, this.insightsCacheTtlMinutes, this.enabledFeatures];
 }
 
 // ─── Group 5 · Appearance & Theme ────────────────────────────────────────────
@@ -933,6 +963,7 @@ export function toGenieVisualSettings(model: VisualFormattingSettingsModel): Gen
         insightsPrompt:        g.aiInsights.insightsPrompt.value,
         refreshInsights:       g.aiInsights.refreshInsights.value,
         insightsCacheTtlMinutes: Math.max(0, parseInt(String(g.aiInsights.insightsCacheTtlMinutes.value?.value ?? "30"), 10) || 30),
+        enabledFeatures:       (g.aiInsights.enabledFeatures.value?.value ?? "both") as EnabledFeatures,
         ucRowFiltersEnforced:  g.securityPosture.ucRowFiltersEnforced.value,
         ucColumnMasksEnforced: g.securityPosture.ucColumnMasksEnforced.value,
         authMode:              authValue,
