@@ -2736,6 +2736,47 @@
     border-bottom: 1px solid @gn-border-subtle;
 }
 
+// BUG-017: confidence indicator demoted into the dev modal. Renders below
+// the modal header, above the tab strip. Coloured tint matches level.
+.gn-dev-confidence-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 16px;
+    font-size: 12px;
+    border-bottom: 1px solid @gn-border-subtle;
+    background: @gn-surface;
+
+    .gn-dev-confidence-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        flex-shrink: 0;
+        background: @gn-text-muted;
+    }
+    .gn-dev-confidence-label {
+        font-weight: 600;
+        color: @gn-text;
+        white-space: nowrap;
+    }
+    .gn-dev-confidence-reason {
+        flex: 1;
+        color: @gn-text-muted;
+        font-size: 11px;
+        line-height: 1.35;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    &--high { .gn-dev-confidence-dot { background: #1f8a4b; } }
+    &--medium { .gn-dev-confidence-dot { background: #c97a16; } }
+    &--low {
+        .gn-dev-confidence-dot { background: #c92a2a; }
+        background: rgba(201, 42, 42, 0.04);
+    }
+}
+
 .gn-modal-title {
     font-size: 14px;
     font-weight: 600;

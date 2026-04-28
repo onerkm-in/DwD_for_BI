@@ -507,6 +507,14 @@ function App(props: AppProps) {
     const [confidencePending, setConfidencePending] = useState(false);
     const [showConfidencePanel, setShowConfidencePanel] = useState(false);
 
+    // BUG-017: per-space "stage 1 Insights conversationId" capture. When a
+    // user clicks an Insights-derived follow-up chip in the Chat tab, we
+    // pre-seed conversationMap[spaceKey] from this map so runAssistant
+    // continues the existing Genie conversation instead of starting fresh.
+    // Stage 1 (HEADLINE + KPI SNAPSHOT) is the most context-rich stage and
+    // the most semantically aligned with downstream questions.
+    const [insightsStage1ConvId, setInsightsStage1ConvId] = useState<Record<string, string>>({});
+
     // Copy-button feedback — Power BI Desktop's WebView2 sandbox blocks the
     // Clipboard API and execCommand can succeed silently; the user needs a
     // visible signal that the click took. Each Copy button writes its key
@@ -1479,6 +1487,13 @@ function App(props: AppProps) {
                 { kbFlags }
             );
             const start = await client.startConversation(req, { intent: "summary", contextText: "" });
+            // BUG-017: capture stage-1 conversationId so a later Chat-tab
+            // follow-up click can continue this conversation rather than
+            // starting fresh. Stored per space so multi-space switches don't
+            // clobber each other's continuation point.
+            if (index === 0 && start.conversationId) {
+                setInsightsStage1ConvId(prev => ({ ...prev, [spaceKey]: start.conversationId }));
+            }
             const response = await client.waitForMessageWithProgress(
                 start.conversationId,
                 start.messageId,
@@ -1852,51 +1867,12 @@ function App(props: AppProps) {
                             </button>
                         );
                     })()}
-                    {/* Confidence indicator — always shown once at least one answer exists.
-                        BUG-006: suppressed when the latest chat message is a system FAILED, so a
-                        stale score from an earlier successful answer doesn't render alongside an error. */}
-                    {(() => {
-                        const latest = messages[messages.length - 1];
-                        const latestFailed = !!latest && latest.role === "system" && latest.status === "FAILED";
-                        return !latestFailed && (confidencePending || confidenceLog.length > 0);
-                    })() && (() => {
-                        const sessionLevel: ConfidenceLevel = (() => {
-                            if (confidencePending && confidenceLog.length === 0) return "high";
-                            const avg = confidenceLog.reduce((s, r) => s + r.score, 0) / (confidenceLog.length || 1);
-                            return avg >= 80 ? "high" : avg >= 50 ? "medium" : "low";
-                        })();
-                        const sessionScore = confidenceLog.length
-                            ? Math.round(confidenceLog.reduce((s, r) => s + r.score, 0) / confidenceLog.length)
-                            : null;
-                        const lastEntry = confidenceLog[confidenceLog.length - 1];
-                        const tooltipLines: string[] = [];
-                        if (confidencePending) tooltipLines.push("Evaluating confidence…");
-                        if (lastEntry) {
-                            tooltipLines.push(`Latest answer: ${lastEntry.score}% confidence`);
-                            if (lastEntry.businessReason) tooltipLines.push(lastEntry.businessReason);
-                            else lastEntry.signals.slice(0, 2).forEach(s => tooltipLines.push(`• ${s}`));
-                        }
-                        if (confidenceLog.length > 1) tooltipLines.push(`Session average: ${sessionScore}%`);
-                        tooltipLines.push("Click for full details");
-                        return (
-                            <button
-                                type="button"
-                                className={`gn-confidence gn-confidence--${sessionLevel}${confidencePending ? " gn-confidence--pending" : ""}`}
-                                title={tooltipLines.join("\n")}
-                                aria-label={`Data confidence: ${sessionLevel}${sessionScore !== null ? ` (${sessionScore}%)` : ""}. Click for details.`}
-                                onClick={() => setShowConfidencePanel(p => !p)}
-                            >
-                                <span className="gn-confidence-dot" aria-hidden="true" />
-                                <span className="gn-confidence-label">
-                                    {confidencePending && confidenceLog.length === 0
-                                        ? "Checking…"
-                                        : sessionScore !== null
-                                            ? `${sessionScore}% confidence`
-                                            : "Confidence"}
-                                </span>
-                            </button>
-                        );
-                    })()}
+                    {/* BUG-017: Confidence indicator removed from the header strip.
+                        It was misleadingly prominent — viewers saw "40% confidence"
+                        without context for *why*. Now lives inside the Developer Tools
+                        modal (Connect-pill popup) above the tab buttons, where it's
+                        accessible to authors/testers without putting a misleading
+                        signal in front of every report viewer. */}
                 </div>
             </div>
 
@@ -2310,8 +2286,17 @@ function App(props: AppProps) {
                                             key={`fu-${i}`}
                                             className="gn-pill gn-pill--from-insights"
                                             disabled={!isConfigured || busy}
-                                            title={`${q}\n\n✨ Carried over from AI Insights`}
+                                            title={`${q}\n\n✨ Carried over from AI Insights — will continue the same Genie conversation`}
                                             onClick={() => {
+                                                // BUG-017: continue the Insights stage-1 conversation
+                                                // rather than starting fresh. Pre-seed conversationMap
+                                                // before calling runAssistant; the existing branch in
+                                                // runAssistant already routes via sendMessage when the
+                                                // conversationId is set.
+                                                const insightsConv = insightsStage1ConvId[activeSpaceKey];
+                                                if (insightsConv && !conversationMap[activeSpaceKey]) {
+                                                    setConversationMap(prev => ({ ...prev, [activeSpaceKey]: insightsConv }));
+                                                }
                                                 // Single-use: drop this clarifier so it doesn't
                                                 // persist after the user has acted on it.
                                                 setInsightsFollowUps(prev => ({
@@ -2498,6 +2483,47 @@ function App(props: AppProps) {
                             <span className="gn-modal-title">Developer Tools</span>
                             <button className="gn-modal-close" onClick={() => setShowDevModal(false)}>✕</button>
                         </div>
+                        {/* BUG-017: Confidence indicator demoted from chat header into
+                            this modal. Renders above the tab strip (before Setup) so
+                            authors/testers can still see it; viewers don't. */}
+                        {(() => {
+                            const latest = messages[messages.length - 1];
+                            const latestFailed = !!latest && latest.role === "system" && latest.status === "FAILED";
+                            const visible = !latestFailed && (confidencePending || confidenceLog.length > 0);
+                            if (!visible) return null;
+                            const sessionLevel: ConfidenceLevel = (() => {
+                                if (confidencePending && confidenceLog.length === 0) return "high";
+                                const avg = confidenceLog.reduce((s, r) => s + r.score, 0) / (confidenceLog.length || 1);
+                                return avg >= 80 ? "high" : avg >= 50 ? "medium" : "low";
+                            })();
+                            const sessionScore = confidenceLog.length
+                                ? Math.round(confidenceLog.reduce((s, r) => s + r.score, 0) / confidenceLog.length)
+                                : null;
+                            const lastEntry = confidenceLog[confidenceLog.length - 1];
+                            const reason = lastEntry?.businessReason
+                                ?? (lastEntry?.signals?.[0] ?? (confidencePending ? "Evaluating…" : "No signals available"));
+                            return (
+                                <div className={`gn-dev-confidence-row gn-dev-confidence-row--${sessionLevel}`}>
+                                    <span className="gn-dev-confidence-dot" aria-hidden="true" />
+                                    <strong className="gn-dev-confidence-label">
+                                        {confidencePending && confidenceLog.length === 0
+                                            ? "Confidence — checking…"
+                                            : sessionScore !== null
+                                                ? `Confidence — ${sessionScore}% (${sessionLevel})`
+                                                : "Confidence"}
+                                    </strong>
+                                    <span className="gn-dev-confidence-reason">{reason}</span>
+                                    <button
+                                        type="button"
+                                        className="gn-pill gn-pill--compact"
+                                        onClick={() => setShowConfidencePanel(p => !p)}
+                                        title="Open the per-answer confidence panel for this session"
+                                    >
+                                        {showConfidencePanel ? "Hide details" : "View details"}
+                                    </button>
+                                </div>
+                            );
+                        })()}
                         <div className="gn-dev-bar-buttons">
                             <button
                                 className={`gn-dev-btn${devPanel === "diagnostics" ? " gn-dev-btn--active" : ""}`}
