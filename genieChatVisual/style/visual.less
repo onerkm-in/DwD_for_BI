@@ -4300,6 +4300,26 @@
     }
 }
 
+.gn-setup-section-g-sync-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 8px 10px;
+    background: @gn-surface;
+    border: 1px solid @gn-border-subtle;
+    border-radius: @gn-radius-sm;
+    margin-bottom: 8px;
+}
+
+.gn-btn--danger {
+    background: #c92a2a !important;
+    color: white !important;
+    border-color: #c92a2a !important;
+
+    &:hover { background: #a82020 !important; }
+    &:disabled { background: lighten(#c92a2a, 25%) !important; }
+}
+
 .gn-setup-section-g-sync-info {
     padding: 6px 10px;
     background: @gn-surface;

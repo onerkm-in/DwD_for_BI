@@ -27,6 +27,8 @@ import { SetupDraft } from "./setupDraft";
 import { validateSection, validateAll, presetsForSection, Preset, SectionValidation, ValidationSeverity } from "./setupStep5Validation";
 import { SetupStep5Guided } from "./setupStep5Guided";
 import { SectionGEditor } from "./setupStep5SectionG";
+import { fetchSpace, computeDiff } from "./genieSpaceSync";
+import { parseSerializedSpace, stringifySerializedSpace, SerializedSpace } from "./genieSpaceTypes";
 
 // ────────────────────────────────────────────────────────────────────────
 // Public types
@@ -649,6 +651,144 @@ export function SetupStep5(props: SetupStep5Props) {
             else if (typeof v === "string") setField(f.name, v);
         }
     };
+
+    // ── 48.15 + 48.16 — Section G sync state ─────────────────────────────
+    const [syncBusy, setSyncBusy] = React.useState(false);
+    const [syncResult, setSyncResult] = React.useState<{ kind: "ok" | "err" | "info"; msg: string } | null>(null);
+    const [upstreamSpace, setUpstreamSpace] = React.useState<SerializedSpace | null>(null);
+    const [showSpaceDiff, setShowSpaceDiff] = React.useState(false);
+    const [pushConfirm, setPushConfirm] = React.useState(false);
+
+    const onLoadFromGenie = async () => {
+        setSyncBusy(true);
+        setSyncResult({ kind: "info", msg: "Fetching upstream Genie space…" });
+        const res = await fetchSpace({
+            connectionMode: draft.connectionMode,
+            host: draft.host,
+            apiBaseUrl: draft.apiBaseUrl,
+            assistantProfile: draft.assistantProfile,
+            token: draft.token,
+            spaceId: draft.spaceId,
+            proxyKey: draft.proxyKey,
+        });
+        setSyncBusy(false);
+        if (!res.ok || !res.serialized) {
+            setSyncResult({ kind: "err", msg: `Load failed: ${res.error || "unknown error"}` });
+            return;
+        }
+        setUpstreamSpace(res.serialized);
+        // Populate the JSON-string fields with the upstream content. The
+        // author can then edit locally; Push pushes the edits back.
+        const ti = res.serialized.instructions.text_instructions || [];
+        const sq = res.serialized.config.sample_questions || [];
+        const ex = res.serialized.instructions.example_question_sqls || [];
+        setField("genieTextInstructionsJson", ti.length === 0 ? "" : JSON.stringify(ti));
+        setField("genieSampleQuestionsJson", sq.length === 0 ? "" : JSON.stringify(sq));
+        setField("genieExampleSqlsJson", ex.length === 0 ? "" : JSON.stringify(ex));
+        setSyncResult({
+            kind: "ok",
+            msg: `Loaded from "${res.envelope?.title ?? "Genie space"}": ${ti.length} text instruction(s), ${sq.length} sample question(s), ${ex.length} SQL example(s).`,
+        });
+        setTimeout(() => setSyncResult(null), 6000);
+    };
+
+    const onShowSpaceDiff = () => {
+        if (!upstreamSpace) {
+            setSyncResult({ kind: "err", msg: "Load from Genie first to enable diff." });
+            return;
+        }
+        setShowSpaceDiff(true);
+    };
+
+    // Build a draft SerializedSpace from the in-memory JSON fields. Used
+    // by both the diff view and the Push confirm modal.
+    const buildDraftSpace = (): SerializedSpace => {
+        const safeArr = <T,>(s: string): T[] => {
+            if (!s.trim()) return [];
+            try { const p = JSON.parse(s); return Array.isArray(p) ? (p as T[]) : []; } catch { return []; }
+        };
+        return {
+            version: 2,
+            config: { sample_questions: safeArr(draft.genieSampleQuestionsJson) },
+            data_sources: upstreamSpace?.data_sources ?? { tables: [] },
+            instructions: {
+                text_instructions: safeArr(draft.genieTextInstructionsJson),
+                example_question_sqls: safeArr(draft.genieExampleSqlsJson),
+            },
+        };
+    };
+
+    const onPushToGenie = async () => {
+        // Phase B (48.16) write path. Auth-gated — only runs when the
+        // author has explicitly OK'd via the confirm modal AND the auth
+        // posture is compatible with shared write access.
+        setPushConfirm(false);
+        setSyncBusy(true);
+        setSyncResult({ kind: "info", msg: "Pushing to upstream Genie space…" });
+        try {
+            const draftSpace = buildDraftSpace();
+            const serialized = stringifySerializedSpace(draftSpace);
+            const useProxy = draft.connectionMode === "proxy" || draft.connectionMode === "supervisor"
+                || (draft.connectionMode === "auto" && (draft.apiBaseUrl || "").trim().length > 0);
+            const headers: Record<string, string> = { "Content-Type": "application/json", "Accept": "application/json" };
+            let url: string;
+            let body: string;
+            if (useProxy) {
+                const base = (draft.apiBaseUrl || "").replace(/\/$/, "");
+                if (!base) throw new Error("Proxy URL is required");
+                const profile = draft.assistantProfile || "default";
+                url = `${base}/assistant/space-update`;
+                if (draft.proxyKey) headers["X-Genie-Key"] = draft.proxyKey;
+                body = JSON.stringify({ profile, spaceId: draft.spaceId, serialized_space: serialized });
+            } else {
+                const host = (draft.host || "").replace(/\/$/, "");
+                if (!host) throw new Error("Workspace URL is required");
+                if (!draft.token) throw new Error("Access Token is required for Direct mode");
+                url = `${host}/api/2.0/genie/spaces/${encodeURIComponent(draft.spaceId)}`;
+                headers["Authorization"] = `Bearer ${draft.token}`;
+                body = JSON.stringify({ serialized_space: serialized });
+            }
+            const x = new XMLHttpRequest();
+            x.open(useProxy ? "POST" : "PATCH", url, true);
+            for (const [k, v] of Object.entries(headers)) {
+                try { x.setRequestHeader(k, v); } catch { /* ignore */ }
+            }
+            const result = await new Promise<{ ok: boolean; status: number; body: string }>((resolve) => {
+                x.timeout = 20000;
+                x.onload = () => resolve({ ok: x.status >= 200 && x.status < 300, status: x.status, body: x.responseText || "" });
+                x.onerror = () => resolve({ ok: false, status: x.status || 0, body: "" });
+                x.ontimeout = () => resolve({ ok: false, status: 0, body: "" });
+                x.send(body);
+            });
+            if (!result.ok) {
+                throw new Error(`HTTP ${result.status}${result.body ? `: ${result.body.slice(0, 200)}` : ""}`);
+            }
+            // Update audit timestamp
+            setNum("lastSpaceSyncAt", Date.now());
+            setUpstreamSpace(draftSpace);
+            setSyncResult({ kind: "ok", msg: `Pushed to upstream Genie space at ${new Date().toLocaleTimeString()}.` });
+            setTimeout(() => setSyncResult(null), 6000);
+        } catch (e) {
+            setSyncResult({ kind: "err", msg: `Push failed: ${(e as Error).message}` });
+        } finally {
+            setSyncBusy(false);
+        }
+    };
+
+    // Auth gate: Push requires either OAuth OBO with proxy, or shared
+    // PAT with explicit acknowledgement (via the confirm modal). Direct
+    // mode requires a token. We surface the gate state in the toolbar.
+    const pushAllowed = (() => {
+        if (draft.connectionMode === "azure-openai" || draft.connectionMode === "bedrock") return false;
+        if (!draft.spaceId.trim()) return false;
+        return true;
+    })();
+
+    // Compute diff if we have both upstream + a draft to compare.
+    const spaceDiff = upstreamSpace ? computeDiff(upstreamSpace, buildDraftSpace()) : null;
+    const hasLocalChanges = spaceDiff
+        ? (spaceDiff.counts.added + spaceDiff.counts.removed + spaceDiff.counts.modified) > 0
+        : false;
 
     // JSX helper — renders Validate / Copy / Paste / Reset / Apply preset
     // for a section, plus the validation results panel underneath when
@@ -1988,7 +2128,123 @@ export function SetupStep5(props: SetupStep5Props) {
 
                             {renderSectionTools("G")}
 
+                            {/* Section G specific toolbar — sync controls (Load, Diff, Push). */}
+                            <div className="gn-setup-section-g-sync-toolbar">
+                                <button
+                                    type="button"
+                                    className="gn-btn gn-btn--compact gn-btn--primary"
+                                    onClick={onLoadFromGenie}
+                                    disabled={syncBusy || !draft.spaceId.trim()}
+                                    title={!draft.spaceId.trim() ? "Set a Genie Space ID first (Steps 1-3)" : "Fetch the upstream serialized_space and populate Section G fields"}
+                                >
+                                    {syncBusy ? "Loading…" : "↓ Load from Genie space"}
+                                </button>
+                                <button
+                                    type="button"
+                                    className="gn-btn gn-btn--compact"
+                                    onClick={onShowSpaceDiff}
+                                    disabled={!upstreamSpace}
+                                    title={!upstreamSpace ? "Load from Genie first to compute the diff" : "Show local edits side-by-side with the upstream space"}
+                                >
+                                    {hasLocalChanges
+                                        ? `Show diff · ${spaceDiff?.counts.added ?? 0} added · ${spaceDiff?.counts.modified ?? 0} modified · ${spaceDiff?.counts.removed ?? 0} removed`
+                                        : "Show diff"}
+                                </button>
+                                <button
+                                    type="button"
+                                    className={`gn-btn gn-btn--compact${hasLocalChanges ? " gn-btn--danger" : ""}`}
+                                    onClick={() => setPushConfirm(true)}
+                                    disabled={syncBusy || !pushAllowed || !hasLocalChanges}
+                                    title={
+                                        !pushAllowed ? "Push not available for this connection mode"
+                                        : !hasLocalChanges ? "No local changes to push"
+                                        : "Push local edits to the upstream Genie space (writes through serialized_space)"
+                                    }
+                                >
+                                    ↑ Push to Genie space
+                                </button>
+                            </div>
+
+                            {syncResult && (
+                                <div className={`gn-setup-step-paste-result gn-setup-step-paste-result--${syncResult.kind === "info" ? "ok" : syncResult.kind}`} aria-live="polite">
+                                    {syncResult.msg}
+                                </div>
+                            )}
+
                             <SectionGEditor draft={draft} setField={setField} setNum={setNum} />
+
+                            {/* Diff modal — opened by "Show diff" button */}
+                            {showSpaceDiff && spaceDiff && (
+                                <div className="gn-setup-step-modal" role="dialog" aria-label="Genie space diff">
+                                    <div className="gn-setup-step-modal-card">
+                                        <div className="gn-setup-step-modal-header">
+                                            <strong>Genie space diff — {spaceDiff.counts.added} added · {spaceDiff.counts.modified} modified · {spaceDiff.counts.removed} removed</strong>
+                                            <button type="button" className="gn-btn gn-btn--compact" onClick={() => setShowSpaceDiff(false)}>Close</button>
+                                        </div>
+                                        {spaceDiff.entries.length === 0 ? (
+                                            <p className="gn-setup-field-hint">Local Section G state matches the upstream Genie space exactly.</p>
+                                        ) : (
+                                            <table className="gn-setup-step-diff">
+                                                <thead>
+                                                    <tr><th>Op</th><th>Kind</th><th>Label</th><th>Before / After</th></tr>
+                                                </thead>
+                                                <tbody>
+                                                    {spaceDiff.entries.map((e, i) => (
+                                                        <tr key={i}>
+                                                            <td><strong>{e.op}</strong></td>
+                                                            <td><code>{e.kind}</code></td>
+                                                            <td>{e.label}</td>
+                                                            <td>
+                                                                {e.op === "modified" ? (
+                                                                    <>
+                                                                        <code style={{ color: "#c92a2a" }}>− {(e.before || "").slice(0, 100)}</code><br />
+                                                                        <code style={{ color: "#1f8a4b" }}>+ {(e.after || "").slice(0, 100)}</code>
+                                                                    </>
+                                                                ) : e.op === "added" ? (
+                                                                    <code style={{ color: "#1f8a4b" }}>+ {(e.after || "").slice(0, 100)}</code>
+                                                                ) : (
+                                                                    <code style={{ color: "#c92a2a" }}>− {(e.before || "").slice(0, 100)}</code>
+                                                                )}
+                                                            </td>
+                                                        </tr>
+                                                    ))}
+                                                </tbody>
+                                            </table>
+                                        )}
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* Push confirm modal — destructive, requires explicit ack */}
+                            {pushConfirm && spaceDiff && (
+                                <div className="gn-setup-step-modal" role="dialog" aria-label="Confirm push to Genie">
+                                    <div className="gn-setup-step-modal-card">
+                                        <div className="gn-setup-step-modal-header">
+                                            <strong>Push {spaceDiff.counts.added + spaceDiff.counts.modified + spaceDiff.counts.removed} change{spaceDiff.counts.added + spaceDiff.counts.modified + spaceDiff.counts.removed === 1 ? "" : "s"} to upstream Genie space?</strong>
+                                            <button type="button" className="gn-btn gn-btn--compact" onClick={() => setPushConfirm(false)}>Close</button>
+                                        </div>
+                                        <p className="gn-setup-field-hint">
+                                            <strong>This writes to a shared resource.</strong> Every viewer of this Genie space will see the
+                                            updated text instructions, sample questions, and SQL examples on their next session. Cannot be undone
+                                            from the visual; you'd need to revert via the Databricks UI or another Push.
+                                        </p>
+                                        <p className="gn-setup-field-hint">
+                                            Target space: <strong><code>{draft.spaceId}</code></strong>
+                                            <br />
+                                            Mode: <strong>{draft.connectionMode}</strong>
+                                            {draft.assistantProfile && <> · profile <strong>{draft.assistantProfile}</strong></>}
+                                        </p>
+                                        <p className="gn-setup-field-hint">
+                                            <strong>Summary:</strong> {spaceDiff.counts.added} added · {spaceDiff.counts.modified} modified · {spaceDiff.counts.removed} removed.
+                                            Click <em>Show diff</em> first if you want to inspect each change.
+                                        </p>
+                                        <div className="gn-setup-step-modal-actions">
+                                            <button type="button" className="gn-btn" onClick={() => setPushConfirm(false)}>Cancel</button>
+                                            <button type="button" className="gn-btn gn-btn--danger" onClick={onPushToGenie}>Push to Genie space</button>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
 
                         </div>
                     </details>

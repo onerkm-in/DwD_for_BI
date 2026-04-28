@@ -808,6 +808,47 @@ app.get('/assistant/space-fetch', async (req, res) => {
     }
 });
 
+// Phase B (48.16) — write path. Pushes a fresh serialized_space blob to
+// the upstream Genie space. Same auth posture as the read passthrough
+// (rateLimitMiddleware + sharedKeyMiddleware via the /assistant prefix).
+// The visual gates this at the UI level with a confirm modal; the proxy
+// trusts the visual to have done so by the time the request lands here.
+app.post('/assistant/space-update', async (req, res) => {
+    const resolved = resolveProfile(req.body, {}, req.headers);
+    if (!resolved) return res.status(400).json({ error: 'No matching profile configured' });
+
+    const spaceId = String(req.body.spaceId || resolved.profile.spaceId || '').trim();
+    if (!spaceId) return res.status(400).json({ error: 'spaceId is required' });
+
+    const serialized = req.body.serialized_space;
+    if (!serialized || typeof serialized !== 'string') {
+        return res.status(400).json({ error: 'serialized_space (JSON string) is required' });
+    }
+    // Light validation — confirm it's parseable. Genie will do its own
+    // schema validation but we want to fail fast on obviously broken input.
+    try {
+        const parsed = JSON.parse(serialized);
+        if (!parsed || parsed.version !== 2) {
+            return res.status(400).json({ error: 'serialized_space must be a v2 JSON object' });
+        }
+    } catch (e) {
+        return res.status(400).json({ error: `serialized_space JSON parse failed: ${e.message}` });
+    }
+
+    try {
+        const data = await databricksRequest(
+            resolved.profile, 'PATCH',
+            `/api/2.0/genie/spaces/${encodeURIComponent(spaceId)}`,
+            { serialized_space: serialized }
+        );
+        console.log(`[space-update] profile=${resolved.name} space=${spaceId} serialized=${serialized.length} bytes`);
+        res.json(data);
+    } catch (err) {
+        console.error('[space-update]', err.message);
+        res.status(500).json({ error: err.message });
+    }
+});
+
 app.post('/assistant/conversations/start', async (req, res) => {
     const resolved = resolveProfile(req.body, {}, req.headers);
     if (!resolved) return res.status(400).json({ error: 'No matching profile configured' });
