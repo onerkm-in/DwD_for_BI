@@ -3531,33 +3531,65 @@
     }
 }
 
-// Step-level scaffolding for 48.6 — declared here so the JSX in 48.6 is
-// behaviour-only. Search bar (sticky), summary card, diff modal stubs.
+// Step-level UI (48.6) — search bar (sticky), summary card with toolbar,
+// import/diff/reset modals.
 .gn-setup-step-search {
     position: sticky;
     top: 0;
     z-index: 4;
     background: @gn-bg;
-    padding: 6px 8px;
+    padding: 6px 10px;
     border: 1px solid @gn-border-subtle;
     border-radius: @gn-radius-sm;
     margin-bottom: 8px;
     font-size: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
 
     > input {
-        width: 100%;
+        flex: 1 1 auto;
         border: none;
         background: transparent;
         outline: none;
         font: inherit;
+        min-width: 0;
+    }
+
+    .gn-setup-step-search-hits {
+        font-size: 10px;
+        color: @gn-text-muted;
+        white-space: nowrap;
+    }
+
+    .gn-setup-step-search-clear {
+        background: transparent;
+        border: none;
+        font-size: 16px;
+        color: @gn-text-muted;
+        cursor: pointer;
+        line-height: 1;
+        padding: 0 4px;
+        &:hover { color: @gn-text; }
     }
 }
 
+.gn-setup-step-search-empty {
+    padding: 16px 14px;
+    text-align: center;
+    color: @gn-text-muted;
+    font-size: 12px;
+    border: 1px dashed @gn-border-subtle;
+    border-radius: @gn-radius-sm;
+
+    strong { color: @gn-text; }
+}
+
 .gn-setup-step-summary {
-    display: grid;
-    grid-template-columns: 1fr auto;
+    display: flex;
     align-items: center;
-    gap: 10px;
+    justify-content: space-between;
+    gap: 12px;
     padding: 8px 12px;
     background: @gn-surface;
     border: 1px solid @gn-border-subtle;
@@ -3565,8 +3597,115 @@
     margin-bottom: 8px;
     font-size: 11px;
     color: @gn-text-muted;
+    flex-wrap: wrap;
 
     strong { color: @gn-text; font-weight: 600; }
+}
+
+.gn-setup-step-summary-toolbar {
+    display: inline-flex;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.gn-setup-step-paste-result {
+    padding: 6px 10px;
+    border-radius: @gn-radius-sm;
+    font-size: 11px;
+    margin-bottom: 8px;
+
+    &--ok {
+        background: rgba(31, 138, 75, 0.08);
+        color: #1f8a4b;
+        border: 1px solid rgba(31, 138, 75, 0.3);
+    }
+    &--err {
+        background: rgba(201, 42, 42, 0.06);
+        color: #c92a2a;
+        border: 1px solid rgba(201, 42, 42, 0.3);
+    }
+}
+
+// Step-level modal — fullscreen overlay over the Setup pane.
+.gn-setup-step-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    background: rgba(0, 0, 0, 0.42);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+}
+
+.gn-setup-step-modal-card {
+    background: @gn-bg;
+    border: 1px solid @gn-border;
+    border-radius: @gn-radius;
+    box-shadow: 0 16px 48px rgba(0, 0, 0, 0.24);
+    padding: 16px 18px;
+    max-width: 720px;
+    width: 100%;
+    max-height: 80vh;
+    overflow: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+
+    > textarea {
+        font-family: ui-monospace, "SF Mono", Consolas, monospace;
+        font-size: 11px;
+        min-height: 240px;
+    }
+}
+
+.gn-setup-step-modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    border-bottom: 1px solid @gn-border-subtle;
+    padding-bottom: 8px;
+    margin-bottom: 4px;
+
+    strong { font-size: 13px; color: @gn-text; }
+}
+
+.gn-setup-step-modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 4px;
+}
+
+.gn-setup-step-diff {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11px;
+
+    th, td {
+        padding: 4px 8px;
+        text-align: left;
+        border-bottom: 1px solid @gn-border-subtle;
+        vertical-align: top;
+    }
+
+    th {
+        font-weight: 600;
+        color: @gn-text;
+        background: @gn-surface;
+        position: sticky;
+        top: 0;
+    }
+
+    td > code {
+        font-family: ui-monospace, "SF Mono", Consolas, monospace;
+        font-size: 10px;
+        color: @gn-text;
+        background: transparent;
+        padding: 0;
+        word-break: break-word;
+    }
 }
 
 // Callout under Step 5 explaining where presentation settings (header,

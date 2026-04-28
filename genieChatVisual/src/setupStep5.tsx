@@ -480,6 +480,126 @@ export interface SetupStep5Props {
 
 export function SetupStep5(props: SetupStep5Props) {
     const { draft, setField, setBool, setNum } = props;
+    const setDraftField = props as unknown as { setDraftField?: (name: keyof SetupDraft, value: unknown) => void };
+
+    // ── 48.6 step-level state ────────────────────────────────────────────
+    const [searchQuery, setSearchQuery] = React.useState("");
+    const [showDiff, setShowDiff] = React.useState(false);
+    const [pasteOpen, setPasteOpen] = React.useState(false);
+    const [pasteBuffer, setPasteBuffer] = React.useState("");
+    const [pasteResult, setPasteResult] = React.useState<{ kind: "ok" | "err"; msg: string } | null>(null);
+    const [confirmReset, setConfirmReset] = React.useState(false);
+    const [openSections, setOpenSections] = React.useState<Record<Step5Section, boolean>>({
+        "0": true, "A": true, "B": false, "C": false, "D": false, "E": false, "F": false,
+    });
+
+    // Filter logic — case-insensitive substring on label, hint, or name.
+    const q = searchQuery.trim().toLowerCase();
+    const fieldMatches = (f: FieldMeta) =>
+        !q
+        || f.label.toLowerCase().includes(q)
+        || (typeof f.hint === "string" && f.hint.toLowerCase().includes(q))
+        || String(f.name).toLowerCase().includes(q);
+    const matchingFields = STEP5_FIELDS.filter(fieldMatches);
+    const matchingSections = new Set<Step5Section>(matchingFields.map(f => f.section));
+    const totalMatches = matchingFields.length;
+    const totalFields = STEP5_FIELDS.length;
+
+    // When search is active, force the matching sections open and the
+    // non-matching sections closed. When inactive, fall back to the
+    // user-toggled openSections state.
+    const isOpen = (s: Step5Section): boolean =>
+        q ? matchingSections.has(s) : openSections[s];
+
+    // Per-section toggle handler — only updates userOpen state when search
+    // is inactive (otherwise the user's click would conflict with the
+    // search-driven open state).
+    const onSectionToggle = (s: Step5Section) => (e: React.SyntheticEvent<HTMLDetailsElement>) => {
+        if (q) return;
+        const isNowOpen = (e.target as HTMLDetailsElement).open;
+        setOpenSections(prev => ({ ...prev, [s]: isNowOpen }));
+    };
+
+    // Step-level summary stats.
+    const customisedTotal = STEP5_FIELDS.filter(f => isFieldCustomised(f, draft)).length;
+    const sectionsNeedingAttention = (() => {
+        // "Needs attention" today = master toggle ON but a dependent slot/field
+        // looks incomplete. Only Section D currently has this signal — multi-space
+        // enabled but a slot has a label without spaceId/profile.
+        const out: Step5Section[] = [];
+        if (draft.multiSpaceEnabled) {
+            const visible = Math.min(Math.max(draft.multiSpaceCount, 1), 9);
+            for (let n = 2; n <= 1 + visible; n++) {
+                const lbl = String(draft[`space${n}Label` as keyof SetupDraft] ?? "").trim();
+                const prof = String(draft[`space${n}AssistantProfile` as keyof SetupDraft] ?? "").trim();
+                const sid = String(draft[`space${n}SpaceId` as keyof SetupDraft] ?? "").trim();
+                if (lbl && !prof && !sid) {
+                    out.push("D");
+                    break;
+                }
+            }
+        }
+        return out;
+    })();
+
+    // ── Step-level toolbar handlers ──────────────────────────────────────
+    const exportJson = (): string => {
+        // Export ONLY customised fields (everything that diverges from
+        // defaults) — keeps the JSON portable and avoids over-writing
+        // defaults on import.
+        const out: Record<string, unknown> = {};
+        for (const f of STEP5_FIELDS) {
+            if (isFieldCustomised(f, draft)) {
+                out[String(f.name)] = draft[f.name];
+            }
+        }
+        return JSON.stringify(out, null, 2);
+    };
+    const onCopyJson = async () => {
+        const json = exportJson();
+        try {
+            await navigator.clipboard.writeText(json);
+            setPasteResult({ kind: "ok", msg: `Copied ${Object.keys(JSON.parse(json)).length} customised field(s)` });
+            setTimeout(() => setPasteResult(null), 3000);
+        } catch {
+            // Clipboard API can fail in some sandboxes; fall back to opening
+            // the paste modal pre-populated with the JSON for manual copy.
+            setPasteBuffer(json);
+            setPasteOpen(true);
+        }
+    };
+    const onPaste = () => {
+        try {
+            const obj = JSON.parse(pasteBuffer);
+            if (typeof obj !== "object" || obj == null) throw new Error("Expected an object");
+            let applied = 0;
+            const validNames = new Set(STEP5_FIELDS.map(f => String(f.name)));
+            for (const [k, v] of Object.entries(obj)) {
+                if (!validNames.has(k)) continue;
+                if (typeof v === "boolean") setBool(k as keyof SetupDraft, v);
+                else if (typeof v === "number") setNum(k as keyof SetupDraft, v);
+                else if (typeof v === "string") setField(k as keyof SetupDraft, v);
+                applied++;
+            }
+            setPasteResult({ kind: "ok", msg: `Applied ${applied} field(s) from JSON` });
+            setPasteOpen(false);
+            setPasteBuffer("");
+            setTimeout(() => setPasteResult(null), 3000);
+        } catch (err) {
+            setPasteResult({ kind: "err", msg: `Parse failed: ${(err as Error).message}` });
+        }
+    };
+    const onResetAll = () => {
+        // Reset every field in the metadata table to its declared default.
+        for (const f of STEP5_FIELDS) {
+            const v = f.defaultValue;
+            if (typeof v === "boolean") setBool(f.name, v);
+            else if (typeof v === "number") setNum(f.name, v);
+            else if (typeof v === "string") setField(f.name, v);
+        }
+        setConfirmReset(false);
+    };
+    void setDraftField; // reserved for future targeted setters
 
     return (
         <section className="gn-setup-step gn-setup-step--advanced">
@@ -491,10 +611,138 @@ export function SetupStep5(props: SetupStep5Props) {
                 </div>
             </header>
 
+            {/* Step-level search bar. Auto-opens any section containing a
+                matching field; collapses the rest. Type to filter; clear to
+                restore manual section state. */}
+            <div className="gn-setup-step-search" role="search">
+                <input
+                    type="text"
+                    role="searchbox"
+                    placeholder={`Search ${totalFields} fields by label, hint, or name…`}
+                    value={searchQuery}
+                    onChange={e => setSearchQuery(e.target.value)}
+                    aria-label="Search Step 5 fields"
+                />
+                {q && (
+                    <span className="gn-setup-step-search-hits" aria-live="polite">
+                        {totalMatches} of {totalFields} fields match
+                    </span>
+                )}
+                {q && (
+                    <button type="button" className="gn-setup-step-search-clear" onClick={() => setSearchQuery("")} aria-label="Clear search">×</button>
+                )}
+            </div>
+
+            {/* Step-level summary card. Surfaces "X of N customised" + jumps
+                to sections needing attention. Hidden when search is active
+                (results header takes its place). */}
+            {!q && (
+                <div className="gn-setup-step-summary">
+                    <div>
+                        <strong>{customisedTotal}</strong> of {totalFields} fields customised
+                        {sectionsNeedingAttention.length > 0 && (
+                            <> · <strong style={{ color: "#c97a16" }}>{sectionsNeedingAttention.length} section{sectionsNeedingAttention.length === 1 ? "" : "s"} need attention</strong></>
+                        )}
+                    </div>
+                    <div className="gn-setup-step-summary-toolbar">
+                        <button type="button" className="gn-btn gn-btn--compact" onClick={onCopyJson} title="Copy customised fields as JSON to clipboard">Export JSON</button>
+                        <button type="button" className="gn-btn gn-btn--compact" onClick={() => { setPasteOpen(true); setPasteBuffer(""); setPasteResult(null); }} title="Paste JSON to bulk-apply field values">Import JSON</button>
+                        <button type="button" className="gn-btn gn-btn--compact" onClick={() => setShowDiff(true)} title="Show every customised field side-by-side with its default" disabled={customisedTotal === 0}>Show diff…</button>
+                        <button type="button" className="gn-btn gn-btn--compact" onClick={() => setConfirmReset(true)} title="Reset every Step 5 field to its default" disabled={customisedTotal === 0}>Reset all</button>
+                    </div>
+                </div>
+            )}
+
+            {pasteResult && (
+                <div className={`gn-setup-step-paste-result gn-setup-step-paste-result--${pasteResult.kind}`} aria-live="polite">
+                    {pasteResult.msg}
+                </div>
+            )}
+
+            {/* Import-JSON modal. Opens via the toolbar; user pastes a JSON
+                blob from a previous export and clicks Apply. Invalid JSON
+                surfaces an error inline rather than failing silently. */}
+            {pasteOpen && (
+                <div className="gn-setup-step-modal" role="dialog" aria-label="Import JSON">
+                    <div className="gn-setup-step-modal-card">
+                        <div className="gn-setup-step-modal-header">
+                            <strong>Import Step 5 from JSON</strong>
+                            <button type="button" className="gn-btn gn-btn--compact" onClick={() => setPasteOpen(false)}>Close</button>
+                        </div>
+                        <p className="gn-setup-field-hint">Paste a JSON object whose keys are field names from STEP5_FIELDS. Unknown keys are ignored. Booleans, numbers, and strings are applied; everything else is skipped.</p>
+                        <textarea
+                            rows={12}
+                            value={pasteBuffer}
+                            onChange={e => setPasteBuffer(e.target.value)}
+                            placeholder={`{\n  "domainGuidance": "## Business rules\\n- Revenue = Net Sales",\n  "kbEnabled": true,\n  "multiSpaceEnabled": true\n}`}
+                            spellCheck={false}
+                        />
+                        <div className="gn-setup-step-modal-actions">
+                            <button type="button" className="gn-btn" onClick={() => setPasteOpen(false)}>Cancel</button>
+                            <button type="button" className="gn-btn gn-btn--primary" onClick={onPaste} disabled={!pasteBuffer.trim()}>Apply</button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Diff modal — every customised field side-by-side with its
+                declared default. Useful for handovers, code review, and
+                "what did I actually change?". */}
+            {showDiff && (
+                <div className="gn-setup-step-modal" role="dialog" aria-label="Diff vs defaults">
+                    <div className="gn-setup-step-modal-card">
+                        <div className="gn-setup-step-modal-header">
+                            <strong>Customised fields ({customisedTotal})</strong>
+                            <button type="button" className="gn-btn gn-btn--compact" onClick={() => setShowDiff(false)}>Close</button>
+                        </div>
+                        <table className="gn-setup-step-diff">
+                            <thead>
+                                <tr>
+                                    <th>Section</th>
+                                    <th>Field</th>
+                                    <th>Default</th>
+                                    <th>Current</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {STEP5_FIELDS.filter(f => isFieldCustomised(f, draft)).map(f => (
+                                    <tr key={String(f.name)}>
+                                        <td>{f.section}</td>
+                                        <td><code>{String(f.name)}</code></td>
+                                        <td><code>{JSON.stringify(f.defaultValue)}</code></td>
+                                        <td><code>{JSON.stringify(draft[f.name])}</code></td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            )}
+
+            {/* Reset-all confirm modal. Destructive operation — defaults
+                only, never the connection fields from Steps 1-3. */}
+            {confirmReset && (
+                <div className="gn-setup-step-modal" role="dialog" aria-label="Confirm reset">
+                    <div className="gn-setup-step-modal-card">
+                        <div className="gn-setup-step-modal-header">
+                            <strong>Reset {customisedTotal} field{customisedTotal === 1 ? "" : "s"} to defaults?</strong>
+                            <button type="button" className="gn-btn gn-btn--compact" onClick={() => setConfirmReset(false)}>Close</button>
+                        </div>
+                        <p className="gn-setup-field-hint">This resets every Step 5 field across Sections 0 + A through F to its declared default value. Steps 1–3 connection fields are not touched. Cannot be undone — use Export JSON first if you want a backup.</p>
+                        <div className="gn-setup-step-modal-actions">
+                            <button type="button" className="gn-btn" onClick={() => setConfirmReset(false)}>Cancel</button>
+                            <button type="button" className="gn-btn gn-btn--primary" onClick={onResetAll}>Reset all to defaults</button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
             {/* Section 0 — Enabled features (IDEA-022). Pinned at the top of Step 5
                 because it gates which tabs the rest of the configuration applies to.
                 Radio (not checkbox) — single-choice at the input level so the
-                invalid "neither" state is impossible. */}
+                invalid "neither" state is impossible. Hidden during search if no
+                Section 0 field matches the query. */}
+            {(q ? matchingSections.has("0") : true) && (
             <fieldset className="gn-setup-features-gate" role="radiogroup" aria-label="Enabled features">
                 <legend>0 · Enabled features <span className="gn-setup-advanced-summary-hint">choose which tabs the visual exposes</span></legend>
                 <p className="gn-setup-features-gate-intro">Decide whether viewers see AI Insights, Chat, or both. Picks below shape every other section: chat-only skips AI Insights pipelines entirely, insights-only hides the chat compose bar.</p>
@@ -540,13 +788,14 @@ export function SetupStep5(props: SetupStep5Props) {
                     }</strong>
                 </span>
             </fieldset>
+            )}
 
             {/* Section A — AI behaviour. Migrated to <FieldRow> in 48.2: rich
                 popovers, live preview chips, status badge, intro callout, and
                 a section toolbar reserved for Validate / Reset / Copy / Paste.
                 Reference implementation; Sections B–F follow this pattern in
                 48.3 → 48.5. */}
-            {(() => {
+            {(q ? matchingSections.has("A") : true) && (() => {
                 const sectionA_state =
                     countCustomised("A", draft) > 0 ? "customised" : "defaults";
                 const findMeta = (n: keyof SetupDraft) =>
@@ -558,7 +807,7 @@ export function SetupStep5(props: SetupStep5Props) {
                 const fCacheTtl = findMeta("insightsCacheTtlMinutes");
                 const fRefresh = findMeta("refreshInsights");
                 return (
-                    <details className="gn-setup-advanced-section" open>
+                    <details className="gn-setup-advanced-section" open={isOpen("A")} onToggle={onSectionToggle("A")}>
                         <summary>
                             A · AI behaviour
                             <SectionStatus state={sectionA_state} />
@@ -732,7 +981,7 @@ export function SetupStep5(props: SetupStep5Props) {
                 When master is OFF the sub-rules render disabled (visually
                 clear they have no effect). Live preview chip shows the count
                 of active rules — quick way to see "did I leave KB on or off?". */}
-            {(() => {
+            {(q ? matchingSections.has("B") : true) && (() => {
                 const sectionB_state =
                     countCustomised("B", draft) > 0 ? "customised" : "defaults";
                 const findMeta = (n: keyof SetupDraft) =>
@@ -746,7 +995,7 @@ export function SetupStep5(props: SetupStep5Props) {
                     ? `${activeRules} of 3 rule sets active`
                     : "Disabled — domain guidance only";
                 return (
-                    <details className="gn-setup-advanced-section">
+                    <details className="gn-setup-advanced-section" open={isOpen("B")} onToggle={onSectionToggle("B")}>
                         <summary>
                             B · Knowledge base
                             <SectionStatus state={sectionB_state} />
@@ -859,7 +1108,7 @@ export function SetupStep5(props: SetupStep5Props) {
                 callout up top — easy to confuse the badge for an access control.
                 Live preview shows the resulting posture badge so the author sees
                 exactly what their report will display. */}
-            {(() => {
+            {(q ? matchingSections.has("C") : true) && (() => {
                 const sectionC_state =
                     countCustomised("C", draft) > 0 ? "customised" : "defaults";
                 const findMeta = (n: keyof SetupDraft) =>
@@ -877,7 +1126,7 @@ export function SetupStep5(props: SetupStep5Props) {
                     return "🛡 Scope-only";
                 })();
                 return (
-                    <details className="gn-setup-advanced-section">
+                    <details className="gn-setup-advanced-section" open={isOpen("C")} onToggle={onSectionToggle("C")}>
                         <summary>
                             C · Security &amp; access
                             <SectionStatus state={sectionC_state} />
@@ -970,7 +1219,7 @@ export function SetupStep5(props: SetupStep5Props) {
                 still need attention. Slots beyond multiSpaceCount are hidden
                 but their values preserved — bumping the count back up restores
                 them. */}
-            {(() => {
+            {(q ? matchingSections.has("D") : true) && (() => {
                 const sectionD_state =
                     countCustomised("D", draft) > 0 ? "customised" : "defaults";
                 const findMeta = (n: keyof SetupDraft) =>
@@ -1005,7 +1254,7 @@ export function SetupStep5(props: SetupStep5Props) {
                 })();
 
                 return (
-                    <details className="gn-setup-advanced-section">
+                    <details className="gn-setup-advanced-section" open={isOpen("D")} onToggle={onSectionToggle("D")}>
                         <summary>
                             D · Multi-space
                             <SectionStatus state={sectionD_state} />
@@ -1181,7 +1430,7 @@ export function SetupStep5(props: SetupStep5Props) {
             {/* Section E — Supervisor. Endpoint Validate stub (wired in 48.7
                 via HEAD probe through proxy). Display preview shows whether the
                 supervisor will run remote-agent or local-fusion. */}
-            {(() => {
+            {(q ? matchingSections.has("E") : true) && (() => {
                 const sectionE_state =
                     countCustomised("E", draft) > 0 ? "customised" : "defaults";
                 const findMeta = (n: keyof SetupDraft) =>
@@ -1195,7 +1444,7 @@ export function SetupStep5(props: SetupStep5Props) {
                     ? "Remote agent endpoint"
                     : "Local fusion (proxy-side)";
                 return (
-                    <details className="gn-setup-advanced-section">
+                    <details className="gn-setup-advanced-section" open={isOpen("E")} onToggle={onSectionToggle("E")}>
                         <summary>
                             E · Supervisor
                             <SectionStatus state={sectionE_state} />
@@ -1339,7 +1588,7 @@ export function SetupStep5(props: SetupStep5Props) {
                 exactly which connection modes honour it (the noOp metadata on
                 STEP5_FIELDS). Bulk on/off buttons in the toolbar so authors
                 can flip the entire dev surface in one click before publishing. */}
-            {(() => {
+            {(q ? matchingSections.has("F") : true) && (() => {
                 const sectionF_state =
                     countCustomised("F", draft) > 0 ? "customised" : "defaults";
                 const findMeta = (n: keyof SetupDraft) =>
@@ -1358,7 +1607,7 @@ export function SetupStep5(props: SetupStep5Props) {
                     setBool("showGuidedFilters", value);
                 };
                 return (
-                    <details className="gn-setup-advanced-section">
+                    <details className="gn-setup-advanced-section" open={isOpen("F")} onToggle={onSectionToggle("F")}>
                         <summary>
                             F · Developer surface
                             <SectionStatus state={sectionF_state} />
@@ -1486,9 +1735,17 @@ export function SetupStep5(props: SetupStep5Props) {
                 );
             })()}
 
-            <div className="gn-setup-advanced-footnote">
-                <strong>Header &amp; display settings</strong> (visual title / subtitle / UI scale / compact mode / Show Setup access toggle) live in the Power BI <strong>Format pane → Header &amp; Layout</strong> group. They're presentation, not operational, so the Setup tab keeps focused on AI behaviour and infrastructure.
-            </div>
+            {!q && (
+                <div className="gn-setup-advanced-footnote">
+                    <strong>Header &amp; display settings</strong> (visual title / subtitle / UI scale / compact mode / Show Setup access toggle) live in the Power BI <strong>Format pane → Header &amp; Layout</strong> group. They're presentation, not operational, so the Setup tab keeps focused on AI behaviour and infrastructure.
+                </div>
+            )}
+
+            {q && totalMatches === 0 && (
+                <div className="gn-setup-step-search-empty">
+                    No fields match <strong>"{searchQuery}"</strong>. Try a shorter query or clear the search.
+                </div>
+            )}
         </section>
     );
 }
