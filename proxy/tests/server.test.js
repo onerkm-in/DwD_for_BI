@@ -1027,3 +1027,118 @@ describe('env-var profile layering — overrides config.json fields per-profile'
         }
     });
 });
+
+// ── BUG-015 follow-up: every cost-bearing route is gated by both middlewares ───
+//
+// The Session 46 fix mounted rateLimitMiddleware + sharedKeyMiddleware against
+// each cost-bearing prefix. The Session 48 commits 48.12 (/assistant/space-fetch)
+// and 48.16 (/assistant/space-update) inherit the gating via the /assistant
+// prefix mount — but that's only true if the prefix mount is preserved. These
+// invariants catch a regression where:
+//   (a) someone adds a new prefix (e.g. /vertex, /anthropic) and forgets the
+//       middleware lines, OR
+//   (b) someone refactors the middleware mount block and accidentally drops
+//       a prefix, OR
+//   (c) someone moves /assistant/space-* off the /assistant prefix and out
+//       from under the gating.
+//
+// Two flavours: structural (introspect the Express router stack) and
+// behavioural (every gated path returns 401 when sharedKey is set and the
+// header is missing).
+
+describe('BUG-015 — cost-bearing route gating invariants', () => {
+    // The full set of prefixes that must carry rateLimitMiddleware. Update
+    // this list when adding a new cost-bearing backend (e.g. /vertex).
+    const RATE_LIMITED_PREFIXES = ['/assistant', '/warehouse', '/supervisor', '/confidence', '/openai', '/bedrock'];
+    // The full set of prefixes that must carry sharedKeyMiddleware. /feedback
+    // and /history are not rate-limited but are still gated.
+    const SHARED_KEY_PREFIXES = ['/assistant', '/warehouse', '/supervisor', '/confidence', '/openai', '/bedrock', '/feedback', '/history'];
+
+    // Walk the Express app's router stack and collect every (prefix, layer-name)
+    // pair from `app.use(prefix, middleware)` mounts. Express stores prefix
+    // mounts as layers whose `regexp` matches the prefix and whose `handle.name`
+    // is the middleware function name. This covers Express 4.x layouts.
+    function collectPrefixMounts(app) {
+        const out = [];
+        const stack = (app._router && app._router.stack) || (app.router && app.router.stack) || [];
+        for (const layer of stack) {
+            // Only look at app.use() mounts — these have a `regexp` and no `route`.
+            if (layer.route) continue;
+            // Express stores the mount path on `layer.regexp` — convert via the
+            // `path` getter when available, else regex source. Prefer the
+            // explicit `path` set by some Express versions; otherwise scrape.
+            let prefix = null;
+            if (typeof layer.path === 'string') {
+                prefix = layer.path;
+            } else if (layer.regexp && typeof layer.regexp.source === 'string') {
+                // Source looks like '^\/assistant\/?(?=\/|$)' — extract the
+                // first segment, unescape, prefix with '/'.
+                const m = layer.regexp.source.match(/^\^\\\/([\w\-]+)\\\//);
+                if (m) prefix = '/' + m[1];
+            }
+            const handleName = (layer.handle && layer.handle.name) || '';
+            if (prefix) out.push({ prefix, handleName });
+        }
+        return out;
+    }
+
+    describe('structural — middleware is mounted at the right prefix', () => {
+        const mounts = collectPrefixMounts(app);
+
+        it.each(RATE_LIMITED_PREFIXES)('rateLimitMiddleware mounted at %s', (prefix) => {
+            const found = mounts.some(m => m.prefix === prefix && m.handleName === 'rateLimitMiddleware');
+            // Failure message is the test name (it.each interpolates %s) — the
+            // assertion below will read "expected false to be true" but the
+            // describe + test row identifies the missing prefix.
+            expect(found).toBe(true);
+        });
+
+        it.each(SHARED_KEY_PREFIXES)('sharedKeyMiddleware mounted at %s', (prefix) => {
+            const found = mounts.some(m => m.prefix === prefix && m.handleName === 'sharedKeyMiddleware');
+            expect(found).toBe(true);
+        });
+    });
+
+    describe('behavioural — sharedKey gating actually fires on each cost-bearing path', () => {
+        const SECRET = 'bug015-coverage-secret';
+        const withKeyConfig = JSON.stringify({ ...MOCK_CONFIG_BASE, sharedKey: SECRET });
+        beforeEach(() => fs.readFileSync.mockReturnValue(withKeyConfig));
+        afterEach(() => fs.readFileSync.mockReturnValue(JSON.stringify(MOCK_CONFIG_BASE)));
+
+        // Representative path under each prefix. Pick the cheapest verb that
+        // exists and is reachable without a real Databricks call. The
+        // assertion is "401 returned because sharedKey is missing" — no
+        // need to exercise the full happy path.
+        const SAMPLE_PATHS = [
+            { method: 'get',  url: '/assistant/capabilities?assistantProfile=default' },
+            { method: 'get',  url: '/assistant/space-fetch?profile=default&spaceId=space-default-123' }, // 48.12 new route
+            { method: 'post', url: '/assistant/space-update', body: { profile: 'default', spaceId: 'space-default-123', serialized_space: '{"version":2}' } }, // 48.16 new route
+            { method: 'get',  url: '/warehouse/status' },
+            { method: 'post', url: '/supervisor/conversations/start', body: { content: 'test' } },
+            { method: 'post', url: '/confidence', body: { question: 'q', attachments: [] } },
+            { method: 'post', url: '/openai/chat', body: { messages: [] } },
+            { method: 'post', url: '/bedrock/retrieve', body: { input: 'q' } },
+            { method: 'post', url: '/feedback', body: { rating: 'up' } },
+            { method: 'post', url: '/history', body: { conversationId: 'x' } },
+        ];
+
+        it.each(SAMPLE_PATHS)('$method $url → 401 when sharedKey header missing', async ({ method, url, body }) => {
+            const req = body ? request(app)[method](url).send(body) : request(app)[method](url);
+            const res = await req;
+            expect(res.status).toBe(401);
+        });
+
+        it('the new /assistant/space-fetch route lets a correctly-keyed request through to profile resolution', async () => {
+            // Confirms the gating is the only thing blocking — the route
+            // itself exists and runs past the auth layer when authenticated.
+            // The downstream call would hit Databricks, which we don't mock,
+            // so we accept either a 200 (cached) or 5xx (network) — both
+            // prove the auth layer let the call through.
+            const res = await request(app)
+                .get('/assistant/space-fetch')
+                .set('x-genie-key', SECRET)
+                .query({ profile: 'default', spaceId: 'space-default-123' });
+            expect(res.status).not.toBe(401);
+        });
+    });
+});
