@@ -24,7 +24,7 @@ export type FieldValidation = {
 };
 
 export type SectionValidation = {
-    section: "0" | "A" | "B" | "C" | "D" | "E" | "F";
+    section: "0" | "A" | "B" | "C" | "D" | "E" | "F" | "G";
     overall: ValidationSeverity;
     fields: FieldValidation[];
 };
@@ -143,6 +143,33 @@ function validateSectionE(d: SetupDraft): FieldValidation[] {
     return out;
 }
 
+function validateSectionG(d: SetupDraft): FieldValidation[] {
+    const out: FieldValidation[] = [];
+    const checkJsonArray = (name: keyof SetupDraft, label: string) => {
+        const raw = String(d[name] ?? "").trim();
+        if (!raw) return;
+        try {
+            const parsed = JSON.parse(raw);
+            if (!Array.isArray(parsed)) {
+                out.push({ name, severity: "err", message: `${label} JSON must be an array.` });
+                return;
+            }
+            for (const item of parsed) {
+                if (!item.id || !/^[0-9a-f]{32}$/.test(item.id)) {
+                    out.push({ name, severity: "warn", message: `${label} contains an entry with a missing or malformed id (must be 32-char lowercase hex).` });
+                    return;
+                }
+            }
+        } catch (e) {
+            out.push({ name, severity: "err", message: `${label} JSON parse failed: ${(e as Error).message}` });
+        }
+    };
+    checkJsonArray("genieTextInstructionsJson", "Text instructions");
+    checkJsonArray("genieSampleQuestionsJson", "Sample questions");
+    checkJsonArray("genieExampleSqlsJson", "Example SQLs");
+    return out;
+}
+
 function validateSectionF(d: SetupDraft): FieldValidation[] {
     const out: FieldValidation[] = [];
     const enabledCount = [d.devMode, d.showSql, d.showTrace, d.showGuidedFilters].filter(Boolean).length;
@@ -164,6 +191,7 @@ const VALIDATORS: Record<SectionValidation["section"], (d: SetupDraft) => FieldV
     "D": validateSectionD,
     "E": validateSectionE,
     "F": validateSectionF,
+    "G": validateSectionG,
 };
 
 /**
@@ -189,7 +217,7 @@ export function validateSection(section: SectionValidation["section"], draft: Se
  * when the overall result is "err".
  */
 export function validateAll(draft: SetupDraft): SectionValidation[] {
-    return (["0", "A", "B", "C", "D", "E", "F"] as const).map(s => validateSection(s, draft));
+    return (["0", "A", "B", "C", "D", "E", "F", "G"] as const).map(s => validateSection(s, draft));
 }
 
 // ────────────────────────────────────────────────────────────────────────

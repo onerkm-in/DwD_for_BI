@@ -26,12 +26,13 @@ import { ConnectionMode } from "./settings";
 import { SetupDraft } from "./setupDraft";
 import { validateSection, validateAll, presetsForSection, Preset, SectionValidation, ValidationSeverity } from "./setupStep5Validation";
 import { SetupStep5Guided } from "./setupStep5Guided";
+import { SectionGEditor } from "./setupStep5SectionG";
 
 // ────────────────────────────────────────────────────────────────────────
 // Public types
 // ────────────────────────────────────────────────────────────────────────
 
-export type Step5Section = "0" | "A" | "B" | "C" | "D" | "E" | "F";
+export type Step5Section = "0" | "A" | "B" | "C" | "D" | "E" | "F" | "G";
 
 /**
  * Metadata entry for a single editable field. The metadata table powers
@@ -280,6 +281,13 @@ const SECTION_F: FieldMeta[] = [
     { name: "allowReportActions", section: "F", label: "Allow visual to apply report filters", hint: "When ON, guided filters can push to the surrounding PBI page.",                     defaultValue: true  },
 ];
 
+const SECTION_G: FieldMeta[] = [
+    { name: "genieTextInstructionsJson", section: "G", label: "Genie text instructions",  hint: "JSON-stringified array of {id, content[]} pushed to the upstream Genie space.", defaultValue: "" },
+    { name: "genieSampleQuestionsJson",  section: "G", label: "Genie sample questions",   hint: "JSON-stringified array of {id, question[]} curated suggestions.",                defaultValue: "" },
+    { name: "genieExampleSqlsJson",      section: "G", label: "Genie trusted SQL examples", hint: "JSON-stringified array of {id, question, sql, parameters[]} entries.",       defaultValue: "" },
+    { name: "lastSpaceSyncAt",           section: "G", label: "Last space sync (epoch ms)",  hint: "Timestamp of the last Push-to-Genie write. 0 = never synced.",                  defaultValue: 0 },
+];
+
 export const STEP5_FIELDS: FieldMeta[] = [
     ...SECTION_0,
     ...SECTION_A,
@@ -288,6 +296,7 @@ export const STEP5_FIELDS: FieldMeta[] = [
     ...SECTION_D,
     ...SECTION_E,
     ...SECTION_F,
+    ...SECTION_G,
 ];
 
 /**
@@ -364,7 +373,7 @@ export function SectionToolbar(props: { children: ReactNode }) {
  * the preset's partial draft via the parent's setField/setBool/setNum.
  */
 export function SectionPresetsMenu(props: {
-    section: "0" | "A" | "B" | "C" | "D" | "E" | "F";
+    section: "0" | "A" | "B" | "C" | "D" | "E" | "F" | "G";
     onApply: (preset: Preset) => void;
 }) {
     const [open, setOpen] = React.useState(false);
@@ -692,7 +701,7 @@ export function SetupStep5(props: SetupStep5Props) {
     const [pasteResult, setPasteResult] = React.useState<{ kind: "ok" | "err"; msg: string } | null>(null);
     const [confirmReset, setConfirmReset] = React.useState(false);
     const [openSections, setOpenSections] = React.useState<Record<Step5Section, boolean>>({
-        "0": true, "A": true, "B": false, "C": false, "D": false, "E": false, "F": false,
+        "0": true, "A": true, "B": false, "C": false, "D": false, "E": false, "F": false, "G": false,
     });
 
     // Filter logic — case-insensitive substring on label, hint, or name.
@@ -1949,6 +1958,37 @@ export function SetupStep5(props: SetupStep5Props) {
                                     onChange={e => setBool("allowReportActions", e.target.checked)}
                                 />
                             </FieldRow>
+
+                        </div>
+                    </details>
+                );
+            })()}
+
+            {/* Section G — Genie space sync. Edits to the upstream Genie space
+                stored as JSON-string fields. Phase A (48.13-48.15) ships
+                read-only sync (Load + Diff); Phase B (48.16) adds the gated
+                push-to-space write path. */}
+            {(q ? matchingSections.has("G") : true) && (() => {
+                const sectionG_state = sectionState("G");
+                return (
+                    <details className="gn-setup-advanced-section" open={isOpen("G")} onToggle={onSectionToggle("G")}>
+                        <summary>
+                            G · Genie space sync
+                            <SectionStatus state={sectionG_state} />
+                            <span className="gn-setup-advanced-summary-hint">text instructions · sample questions · trusted SQL examples (push to upstream Genie)</span>
+                        </summary>
+                        <div className="gn-setup-advanced-body">
+
+                            <SectionIntro audience="Genie space owner — anyone who curates the upstream space's instructions, sample questions, and trusted queries.">
+                                <strong>Most powerful hallucination-reducer Genie offers.</strong> The fields below are the
+                                same fields the Databricks Genie UI exposes for the upstream space — text instructions,
+                                sample questions, and trusted SQL examples. Edits made here can be pushed back to
+                                Databricks via the Push button (gated, lands in 48.16).
+                            </SectionIntro>
+
+                            {renderSectionTools("G")}
+
+                            <SectionGEditor draft={draft} setField={setField} setNum={setNum} />
 
                         </div>
                     </details>

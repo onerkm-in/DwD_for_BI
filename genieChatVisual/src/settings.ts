@@ -153,6 +153,16 @@ export interface GenieVisualSettings {
     uiScale: UiScale;
     compactMode: CompactMode;
     showSetupAccess: boolean;
+    // Section G — Genie space sync (IDEA-022 follow-up).
+    // Stored as JSON strings because the format pane only accepts primitives.
+    /** JSON-stringified TextInstruction[] — domain guidance pushed upstream. */
+    genieTextInstructionsJson: string;
+    /** JSON-stringified SampleQuestion[] — curated suggestions. */
+    genieSampleQuestionsJson: string;
+    /** JSON-stringified ExampleQuestionSQL[] — trusted SQL examples (48.14). */
+    genieExampleSqlsJson: string;
+    /** Epoch ms of the last Push-to-Genie write. 0 = never written through. */
+    lastSpaceSyncAt: number;
 }
 
 // ─── Group 1 · Connection ──────────────────────────────────────────────────────
@@ -687,6 +697,56 @@ class DeveloperGroup extends FormattingSettingsGroup {
     ];
 }
 
+// ─── Group 8 · Genie Space Sync (Section G) ──────────────────────────────────
+// Local edits to upstream Genie space text_instructions / sample_questions /
+// example_question_sqls — round-tripped through persistProperties as JSON
+// strings because the format pane only accepts primitives. Edited from the
+// Setup tab Section G; never shown in the format pane (visible: false).
+class GenieSpaceSyncGroup extends FormattingSettingsGroup {
+    name = "genieSpaceSync";
+    displayName = "🔁 8 · Genie Space Sync";
+    description = "Local edits to the upstream Genie space (text instructions, sample questions, trusted SQL examples). Edited from the Setup tab Section G. Stored as JSON strings.";
+    visible = false;
+
+    genieTextInstructionsJson = new formattingSettings.TextInput({
+        name: "genieTextInstructionsJson",
+        displayName: "Genie text instructions (JSON)",
+        description: "JSON-stringified array of {id, content[]} entries. Edited via Setup tab Section G.1.",
+        placeholder: "[]",
+        value: ""
+    });
+
+    genieSampleQuestionsJson = new formattingSettings.TextInput({
+        name: "genieSampleQuestionsJson",
+        displayName: "Genie sample questions (JSON)",
+        description: "JSON-stringified array of {id, question[]} entries. Edited via Setup tab Section G.2.",
+        placeholder: "[]",
+        value: ""
+    });
+
+    genieExampleSqlsJson = new formattingSettings.TextInput({
+        name: "genieExampleSqlsJson",
+        displayName: "Genie example SQLs (JSON)",
+        description: "JSON-stringified array of trusted SQL example entries. Edited via Setup tab Section G.3.",
+        placeholder: "[]",
+        value: ""
+    });
+
+    lastSpaceSyncAt = new formattingSettings.NumUpDown({
+        name: "lastSpaceSyncAt",
+        displayName: "Last space sync (epoch ms)",
+        description: "Timestamp of the last write-through to the upstream Genie space. 0 = never written.",
+        value: 0
+    });
+
+    slices = [
+        this.genieTextInstructionsJson,
+        this.genieSampleQuestionsJson,
+        this.genieExampleSqlsJson,
+        this.lastSpaceSyncAt
+    ];
+}
+
 // ─── Group 1b · Additional Spaces ────────────────────────────────────────────
 // Each additional space is activated by filling in its Label field. Spaces
 // share the primary Connection Mode, Proxy URL, and proxy key; only the
@@ -914,6 +974,7 @@ class GenieSettingsCard extends FormattingSettingsCompositeCard {
     header          = new HeaderGroup({} as any);
     knowledgeBase   = new KnowledgeBaseGroup({} as any);
     developer       = new DeveloperGroup({} as any);
+    genieSpaceSync  = new GenieSpaceSyncGroup({} as any);
 
     // All groups must stay in this array so the Power BI formatting service walks
     // them when populating values from the dataView. Operational groups are
@@ -929,7 +990,8 @@ class GenieSettingsCard extends FormattingSettingsCompositeCard {
         this.appearance,
         this.header,
         this.knowledgeBase,
-        this.developer
+        this.developer,
+        this.genieSpaceSync
     ];
 }
 
@@ -1038,6 +1100,11 @@ export function toGenieVisualSettings(model: VisualFormattingSettingsModel): Gen
         headerSubtitle:        g.header.headerSubtitle.value,
         uiScale:               (g.header.uiScale.value?.value ?? "normal") as UiScale,
         compactMode:           (g.header.compactMode.value?.value ?? "auto") as CompactMode,
-        showSetupAccess:       g.header.showSetupAccess.value
+        showSetupAccess:       g.header.showSetupAccess.value,
+        // Section G — Genie space sync (JSON-stringified storage)
+        genieTextInstructionsJson: g.genieSpaceSync.genieTextInstructionsJson.value,
+        genieSampleQuestionsJson:  g.genieSpaceSync.genieSampleQuestionsJson.value,
+        genieExampleSqlsJson:      g.genieSpaceSync.genieExampleSqlsJson.value,
+        lastSpaceSyncAt:           Math.max(0, parseInt(String(g.genieSpaceSync.lastSpaceSyncAt.value ?? 0), 10) || 0)
     };
 }

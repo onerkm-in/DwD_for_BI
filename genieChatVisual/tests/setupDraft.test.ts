@@ -89,6 +89,10 @@ function fullySetSettings(): GenieVisualSettings {
         uiScale: "large",
         compactMode: "on",
         showSetupAccess: true,
+        genieTextInstructionsJson: `[{"id":"${"a".repeat(32)}","content":["Use FISCAL_YEAR"]}]`,
+        genieSampleQuestionsJson: `[{"id":"${"b".repeat(32)}","question":["What is total revenue?"]}]`,
+        genieExampleSqlsJson: "[]",
+        lastSpaceSyncAt: 0,
     };
 }
 
@@ -123,6 +127,8 @@ const EDITABLE_FIELDS_IN_DRAFT: (keyof SetupDraft)[] = [
     "headerTitle", "headerSubtitle", "uiScale", "compactMode", "showSetupAccess",
     // Section F — Developer surface
     "devMode", "showSql", "showTrace", "showGuidedFilters", "allowReportActions",
+    // Section G — Genie space sync (48.13+)
+    "genieTextInstructionsJson", "genieSampleQuestionsJson", "genieExampleSqlsJson", "lastSpaceSyncAt",
 ];
 
 // ────────────────────────────────────────────────────────────────────────
@@ -145,7 +151,7 @@ describe("Setup tab Step 5 — settings model coverage (A)", () => {
         const groupNames = model.genieSettings.groups.map(g => g.name);
         // Operational groups required by Setup tab Step 5 — must all be present
         // (even though visible=false) so the formatting service round-trips them.
-        ["connection", "instructions", "aiInsights", "knowledgeBase", "securityPosture", "multiSpace", "supervisor", "developer"].forEach(name => {
+        ["connection", "instructions", "aiInsights", "knowledgeBase", "securityPosture", "multiSpace", "supervisor", "developer", "genieSpaceSync"].forEach(name => {
             expect(groupNames).toContain(name);
         });
     });

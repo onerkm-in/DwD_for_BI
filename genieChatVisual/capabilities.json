@@ -136,6 +136,26 @@
                         { "value": "chatOnly",     "displayName": "Chat only — no auto Insights" }
                     ] }
                 },
+                "genieTextInstructionsJson": {
+                    "displayName": "Genie text instructions (JSON)",
+                    "description": "JSON-stringified array of {id, content[]} entries pushed to the upstream Genie space. Edited via Setup tab Section G.1.",
+                    "type": { "text": true }
+                },
+                "genieSampleQuestionsJson": {
+                    "displayName": "Genie sample questions (JSON)",
+                    "description": "JSON-stringified array of {id, question[]} entries. Edited via Setup tab Section G.2.",
+                    "type": { "text": true }
+                },
+                "genieExampleSqlsJson": {
+                    "displayName": "Genie example SQLs (JSON)",
+                    "description": "JSON-stringified array of trusted SQL example entries. Edited via Setup tab Section G.3.",
+                    "type": { "text": true }
+                },
+                "lastSpaceSyncAt": {
+                    "displayName": "Last space sync (epoch ms)",
+                    "description": "Timestamp of the last write-through to the upstream Genie space. 0 = never written.",
+                    "type": { "numeric": true }
+                },
                 "ucRowFiltersEnforced": {
                     "displayName": "UC Row Filters Enforced",
                     "description": "Declare that Unity Catalog row filter functions are applied to the tables Genie reads (typically keyed on current_user()). Updates the header security badge and adds a governance hint to every Genie prompt. Does not enforce anything on its own.",

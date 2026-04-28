@@ -4102,6 +4102,169 @@
     }
 }
 
+// Section G — Genie space sync editor (48.13-48.16)
+.gn-setup-section-g {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.gn-setup-section-g-slots {
+    padding: 6px 10px;
+    background: @gn-surface;
+    border: 1px solid @gn-border-subtle;
+    border-radius: @gn-radius-sm;
+    font-size: 11px;
+    color: @gn-text-muted;
+
+    strong { color: @gn-text; font-weight: 600; }
+    em { font-style: italic; }
+
+    &--warn { border-color: #c97a16; color: #c97a16; }
+    &--full { border-color: #c92a2a; color: #c92a2a; }
+}
+
+.gn-setup-section-g-area {
+    border: 1px solid @gn-border-subtle;
+    border-radius: @gn-radius-sm;
+    background: @gn-bg;
+
+    > summary {
+        cursor: pointer;
+        list-style: none;
+        padding: 8px 12px;
+        font-size: 12px;
+        font-weight: 600;
+        color: @gn-text;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+
+        &::-webkit-details-marker { display: none; }
+        &::before {
+            content: "▸";
+            display: inline-block;
+            margin-right: 6px;
+            transition: transform 120ms ease;
+            color: @gn-text-muted;
+            font-size: 10px;
+        }
+    }
+
+    &[open] > summary::before { transform: rotate(90deg); }
+}
+
+.gn-setup-section-g-body {
+    padding: 8px 12px 12px;
+    border-top: 1px solid @gn-border-subtle;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+
+    > .gn-setup-field-hint {
+        margin-bottom: 4px;
+    }
+}
+
+.gn-setup-section-g-empty {
+    padding: 14px;
+    background: @gn-surface;
+    border: 1px dashed @gn-border-subtle;
+    border-radius: @gn-radius-sm;
+    font-size: 11px;
+    color: @gn-text-muted;
+    text-align: center;
+}
+
+.gn-setup-section-g-card {
+    border: 1px solid @gn-border-subtle;
+    border-radius: @gn-radius-sm;
+    padding: 8px 10px 10px;
+    margin: 0;
+    background: @gn-surface;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+
+    > legend {
+        padding: 0 6px;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 10px;
+        color: @gn-text-muted;
+
+        > code {
+            background: @gn-bg;
+            padding: 1px 5px;
+            border-radius: 2px;
+            font-family: ui-monospace, "SF Mono", Consolas, monospace;
+            font-size: 10px;
+        }
+    }
+
+    .gn-setup-section-g-card-warning {
+        color: #c97a16;
+        font-size: 10px;
+    }
+
+    .gn-setup-section-g-card-actions {
+        margin-left: auto;
+        display: inline-flex;
+        gap: 4px;
+
+        > .gn-btn--compact {
+            padding: 2px 8px;
+            font-size: 11px;
+        }
+    }
+}
+
+.gn-setup-section-g-stub-list {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+
+    > li {
+        background: @gn-surface;
+        border: 1px solid @gn-border-subtle;
+        border-radius: @gn-radius-sm;
+        padding: 8px 10px;
+        font-size: 11px;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+
+        > strong {
+            color: @gn-text;
+            font-weight: 600;
+        }
+
+        > code {
+            background: @gn-bg;
+            padding: 2px 6px;
+            border-radius: 2px;
+            font-family: ui-monospace, "SF Mono", Consolas, monospace;
+            font-size: 10px;
+        }
+    }
+}
+
+.gn-setup-section-g-sync-info {
+    padding: 6px 10px;
+    background: @gn-surface;
+    border: 1px solid @gn-border-subtle;
+    border-radius: @gn-radius-sm;
+    font-size: 11px;
+    color: @gn-text-muted;
+
+    strong { color: @gn-text; }
+}
+
 // Callout under Step 5 explaining where presentation settings (header,
 // theme, UI scale) actually live. Keeps the discoverability promise
 // without duplicating UI.

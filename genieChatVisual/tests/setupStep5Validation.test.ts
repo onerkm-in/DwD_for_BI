@@ -79,7 +79,7 @@ describe("validateAll — covers every section (B)", () => {
     it("returns one entry per section", () => {
         const all = validateAll(baseDraft());
         const sections = all.map(r => r.section).sort();
-        expect(sections).toEqual(["0", "A", "B", "C", "D", "E", "F"]);
+        expect(sections).toEqual(["0", "A", "B", "C", "D", "E", "F", "G"]);
     });
 
     it("a fresh-defaults draft validates clean across every section", () => {

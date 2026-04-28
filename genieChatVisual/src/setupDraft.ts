@@ -77,6 +77,11 @@ export type SetupDraft = {
     showTrace: boolean;
     showGuidedFilters: boolean;
     allowReportActions: boolean;
+    // Step 5 Section G — Genie space sync (48.13–48.16)
+    genieTextInstructionsJson: string;
+    genieSampleQuestionsJson: string;
+    genieExampleSqlsJson: string;
+    lastSpaceSyncAt: number;
 };
 
 /**
@@ -137,5 +142,9 @@ export function setupDraftFromSettings(s: GenieVisualSettings): SetupDraft {
         showTrace: s.showTrace,
         showGuidedFilters: s.showGuidedFilters,
         allowReportActions: s.allowReportActions,
+        genieTextInstructionsJson: s.genieTextInstructionsJson,
+        genieSampleQuestionsJson: s.genieSampleQuestionsJson,
+        genieExampleSqlsJson: s.genieExampleSqlsJson,
+        lastSpaceSyncAt: s.lastSpaceSyncAt,
     };
 }

@@ -39,9 +39,9 @@ const STEP1_3_FIELDS: (keyof SetupDraft)[] = [
 ];
 
 describe("Step 5 metadata table — STEP5_FIELDS (A)", () => {
-    it("contains at least one entry per documented section (0, A, B, C, D, E, F)", () => {
+    it("contains at least one entry per documented section (0, A, B, C, D, E, F, G)", () => {
         const sections = new Set<Step5Section>(STEP5_FIELDS.map(f => f.section));
-        ["0", "A", "B", "C", "D", "E", "F"].forEach(s => {
+        ["0", "A", "B", "C", "D", "E", "F", "G"].forEach(s => {
             expect(sections.has(s as Step5Section), `section ${s} has no fields`).toBe(true);
         });
     });
