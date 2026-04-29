@@ -687,6 +687,30 @@
     z-index: 10;
     min-height: 44px;
 }
+// 49.10 — two-row variant. Row 1 carries branding + status capsules; row 2
+// carries the surface controls (tabs + Adjust). Total stacked height ~80px.
+.gn-header--two-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    padding: 6px 12px 6px;
+    min-height: auto;
+}
+.gn-header-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+}
+.gn-header-row--top {
+    min-height: 36px;
+}
+.gn-header-row--bottom {
+    min-height: 32px;
+    padding-top: 2px;
+    border-top: 1px dashed @gn-border-subtle;
+}
 
 .gn-header-left {
     display: flex;
@@ -994,6 +1018,32 @@
     border-color: @gn-accent;
     color: @gn-accent;
     background: @gn-accent-subtle;
+}
+// 49.10 — explicit dark-mode overrides for the Adjust pill. The default
+// border + text colours are too dim against the dark surface; bump contrast.
+.gn-shell--dark .gn-header-adjust {
+    border-color: rgba(255, 255, 255, 0.25);
+    color: rgba(255, 255, 255, 0.92);
+    background: rgba(255, 255, 255, 0.04);
+
+    &:hover:not(:disabled) {
+        border-color: var(--gn-accent, #4691e0);
+        color: #fff;
+        background: rgba(70, 145, 224, 0.18);
+    }
+}
+.gn-shell--dark .gn-header-adjust--open {
+    border-color: var(--gn-accent, #4691e0);
+    color: #fff;
+    background: rgba(70, 145, 224, 0.25);
+}
+.gn-shell--dark .gn-header-tab {
+    color: rgba(255, 255, 255, 0.72);
+
+    &:hover:not(:disabled) {
+        color: #fff;
+        background: rgba(255, 255, 255, 0.06);
+    }
 }
 
 /* ── Space selector (multi-space mode) ── */
@@ -4816,6 +4866,22 @@
 
 .gn-insights-sql-toggle {
     margin-left: auto;
+}
+// 49.10 — floating variant for the Insights bubble. Sits at the top-right
+// of the bubble (absolute) since the sender-row that previously hosted it
+// has been removed.
+.gn-insights-sql-toggle--floating {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    z-index: 2;
+}
+.gn-insights-content .gn-bubble {
+    position: relative;
+}
+// Dark-mode override for header-row--bottom dashed separator
+.gn-shell--dark .gn-header-row--bottom {
+    border-top-color: rgba(255, 255, 255, 0.08);
 }
 
 /* ── Status chips inside KPI tables ──────────────────────────── */

@@ -1748,7 +1748,11 @@ function App(props: AppProps) {
             className={`gn-shell${props.settings.darkMode ? " gn-shell--dark" : ""}${compact ? " gn-compact" : ""}`}
             style={themeStyle}
         >
-            <div className="gn-header">
+            <div className="gn-header gn-header--two-row">
+                {/* Row 1 — branding + status capsules. Title block on the left,
+                    connection pill on the right. Multi-space switcher (when
+                    enabled) sits between title and right-side status. */}
+                <div className="gn-header-row gn-header-row--top">
                 {(() => {
                     // Logo + title only render when the author has set a header
                     // title. Default is no title so the header stays compact.
@@ -1797,75 +1801,13 @@ function App(props: AppProps) {
                         )}
                     </div>
                 )}
-                {enabledFeatures === "both" && (
-                    <div className="gn-header-tabs">
-                        <button
-                            className={`gn-header-tab${activeTab === "insights" ? " gn-header-tab--active" : ""}`}
-                            onClick={() => setActiveTab("insights")}
-                        >
-                            ✨ AI Insights
-                        </button>
-                        <button
-                            className={`gn-header-tab${activeTab === "chat" ? " gn-header-tab--active" : ""}`}
-                            onClick={() => setActiveTab("chat")}
-                        >
-                            💬 Chat
-                        </button>
-                    </div>
-                )}
-                {/* Adjust button — peer to the tabs but visually separated; only
-                    shown when AI Insights is the active surface. Acts on the
-                    Insights view; controls the chip strip below. */}
-                {activeTab === "insights" && isConfigured && (
-                    <button
-                        type="button"
-                        className={`gn-header-adjust${showAdjustChips ? " gn-header-adjust--open" : ""}`}
-                        onClick={toggleAdjustChips}
-                        aria-expanded={showAdjustChips}
-                        title={showAdjustChips ? "Hide adjust-summary chips" : "Show adjust-summary chips"}
-                    >
-                        Adjust {showAdjustChips ? "▴" : "▾"}
-                    </button>
-                )}
                 <div className="gn-header-right">
-                    {(() => {
-                        // Compose the security-posture badge from the author's
-                        // declarations. Tiers:
-                        //   Shared PAT + UC off          -> 🛡 Scope-only (default, honest)
-                        //   Shared PAT + UC row/mask on  -> 🔒 UC-enforced (service)
-                        //   OAuth OBO + UC row/mask on   -> 🔐 UC-enforced (per-user)
-                        // Anything else falls back to Scope-only so the badge
-                        // never overpromises.
-                        const s = props.settings;
-                        const ucAny = s.ucRowFiltersEnforced || s.ucColumnMasksEnforced;
-                        const obo = s.authMode === "oauthObo";
-                        let icon = "🛡";
-                        let label = "Scope-only";
-                        let tooltip = "🛡 Genie answers respect your active report filters (page filters, slicers, and cross-filters).\n\nGenie does not apply row-level or column-level security rules — it uses a shared data connection. If your data has sensitivity restrictions, ask your report author to enable additional data governance settings.";
-                        if (obo && ucAny) {
-                            icon = "🔐";
-                            label = "UC-enforced (per-user)";
-                            tooltip = "🔐 Genie answers are personalised to you — only data you are permitted to see will be included in any analysis or summary.\n\nYour active report filters also apply.";
-                        } else if (ucAny) {
-                            icon = "🔒";
-                            label = "UC-enforced (service)";
-                            tooltip = "🔒 Genie answers are governed — data access rules set by your organisation are applied before any analysis is shown.\n\nYour active report filters also apply.";
-                        }
-                        return (
-                            <button
-                                type="button"
-                                className="gn-security-badge"
-                                title={tooltip}
-                                aria-label={`Data access — ${label}. Click for details.`}
-                                onClick={() => setShowDevModal(true)}
-                            >
-                                <span aria-hidden="true">{icon}</span>
-                                <span className="gn-security-badge-label">{label}</span>
-                            </button>
-                        );
-                    })()}
+                    {/* Scope-only / UC-enforced badge removed (49.10) — the
+                        security-posture detail is still reachable via the
+                        Connected pill, which opens the same Developer Tools
+                        modal where the full posture is documented. */}
                     {/* IDEA-003: gn-info-btn removed; the diagnostics modal is reachable
-                        from the security badge above and the connection status pill below.
+                        from the connection status pill below.
                         The status pill's tooltip already says 'Click for diagnostics.' */}
                     {(() => {
                         const status = computeConnectionStatus(
@@ -1893,6 +1835,39 @@ function App(props: AppProps) {
                         modal (Connect-pill popup) above the tab buttons, where it's
                         accessible to authors/testers without putting a misleading
                         signal in front of every report viewer. */}
+                </div>
+                </div>
+                {/* Row 2 — surface controls. Tabs (Insights / Chat) and the
+                    Adjust button live here so row 1 stays focused on branding
+                    + status. Adjust only renders when AI Insights is active. */}
+                <div className="gn-header-row gn-header-row--bottom">
+                    {enabledFeatures === "both" && (
+                        <div className="gn-header-tabs">
+                            <button
+                                className={`gn-header-tab${activeTab === "insights" ? " gn-header-tab--active" : ""}`}
+                                onClick={() => setActiveTab("insights")}
+                            >
+                                ✨ AI Insights
+                            </button>
+                            <button
+                                className={`gn-header-tab${activeTab === "chat" ? " gn-header-tab--active" : ""}`}
+                                onClick={() => setActiveTab("chat")}
+                            >
+                                💬 Chat
+                            </button>
+                        </div>
+                    )}
+                    {activeTab === "insights" && isConfigured && (
+                        <button
+                            type="button"
+                            className={`gn-header-adjust${showAdjustChips ? " gn-header-adjust--open" : ""}`}
+                            onClick={toggleAdjustChips}
+                            aria-expanded={showAdjustChips}
+                            title={showAdjustChips ? "Hide adjust-summary chips" : "Show adjust-summary chips"}
+                        >
+                            Adjust {showAdjustChips ? "▴" : "▾"}
+                        </button>
+                    )}
                 </div>
             </div>
 
@@ -1983,6 +1958,11 @@ function App(props: AppProps) {
                                 elapsedMs={insightsElapsed * 1000}
                                 isComplete={insightsAllDone}
                                 isFailed={insightsAnyError}
+                                /* 49.10 — collapse the moment first content arrives, even
+                                   though later stages are still running. Remaining stages
+                                   keep ticking in the now-slim header capsule; user can
+                                   chevron-expand any time to see the full list. */
+                                collapseEarly={!!(insightsResult?.content && insightsResult.content.trim())}
                                 activeOverride={!insightsAllDone && insightsResult?.currentStatus ? describeGenieStatus(insightsResult.currentStatus).label : undefined}
                             />
                         </div>
@@ -2013,23 +1993,24 @@ function App(props: AppProps) {
                         <div className="gn-insights-content">
                             <div className="gn-msg gn-msg--assistant">
                                 <div className="gn-bubble">
-                                    <div className="gn-msg-header gn-msg-header--compact">
-                                        <span className="gn-msg-sender">AI for BI</span>
-                                        <span className="gn-msg-time">just now</span>
-                                        {canShowSql && insightsResult.sqlQuery && (
-                                            <button
-                                                type="button"
-                                                className="gn-pill gn-pill--compact gn-insights-sql-toggle"
-                                                title="Toggle the SQL query used to generate this snapshot"
-                                                onClick={() => setSpaceInsightsResult(activeSpaceKey, prev => prev ? {
-                                                    ...prev,
-                                                    viewMode: prev.viewMode === "sql" ? "narrative" : "sql"
-                                                } : prev)}
-                                            >
-                                                {insightsResult.viewMode === "sql" ? "← Back" : "View SQL"}
-                                            </button>
-                                        )}
-                                    </div>
+                                    {/* 49.10 — sender label "AI for BI · just now" removed
+                                        from the Insights bubble. Insights is single-source
+                                        auto-generated content; the label was redundant.
+                                        View SQL toggle (when applicable) is rendered as a
+                                        floating pill at the top-right of the bubble. */}
+                                    {canShowSql && insightsResult.sqlQuery && (
+                                        <button
+                                            type="button"
+                                            className="gn-pill gn-pill--compact gn-insights-sql-toggle gn-insights-sql-toggle--floating"
+                                            title="Toggle the SQL query used to generate this snapshot"
+                                            onClick={() => setSpaceInsightsResult(activeSpaceKey, prev => prev ? {
+                                                ...prev,
+                                                viewMode: prev.viewMode === "sql" ? "narrative" : "sql"
+                                            } : prev)}
+                                        >
+                                            {insightsResult.viewMode === "sql" ? "← Back" : "View SQL"}
+                                        </button>
+                                    )}
                                     {insightsResult.viewMode === "sql" && insightsResult.sqlQuery ? (
                                         <pre className="gn-code" dangerouslySetInnerHTML={{ __html: highlightSql(insightsResult.sqlQuery) }} />
                                     ) : (

@@ -35,23 +35,35 @@ export interface ProgressIndicatorProps {
     activeOverride?: string;
     /** Optional className for outer container. */
     className?: string;
+    /** Early-collapse signal. When this transitions to true the widget
+     *  collapses (overlaying the existing isComplete trigger). Used by the
+     *  Insights pane so the indicator demotes to a slim line as soon as the
+     *  first stage's content paints, even though later stages keep running. */
+    collapseEarly?: boolean;
 }
 
 export function ProgressIndicator(props: ProgressIndicatorProps) {
-    const { steps, elapsedMs, isComplete, isFailed, helperChips, activeOverride } = props;
+    const { steps, elapsedMs, isComplete, isFailed, helperChips, activeOverride, collapseEarly } = props;
     // Expanded while running (so the user watches progress live), auto-
     // collapses on transition into the COMPLETED state (so the answer
-    // area isn't cluttered with the now-finished timeline). Failed runs
-    // stay expanded — the user needs to see which step actually broke.
-    // The chevron toggle below lets the user override either way.
-    const [expanded, setExpanded] = useState(!isComplete);
+    // area isn't cluttered with the now-finished timeline). Also collapses
+    // when `collapseEarly` flips true (e.g. first content paints in the
+    // Insights pane). Failed runs stay expanded — the user needs to see
+    // which step actually broke. The chevron toggle below lets the user
+    // override either way.
+    const [expanded, setExpanded] = useState(!isComplete && !collapseEarly);
     const prevCompleteRef = useRef(isComplete);
+    const prevEarlyRef = useRef(collapseEarly);
     useEffect(() => {
         if (!prevCompleteRef.current && isComplete && !isFailed) {
             setExpanded(false);
         }
+        if (!prevEarlyRef.current && collapseEarly && !isFailed) {
+            setExpanded(false);
+        }
         prevCompleteRef.current = isComplete;
-    }, [isComplete, isFailed]);
+        prevEarlyRef.current = collapseEarly;
+    }, [isComplete, isFailed, collapseEarly]);
 
     const total = steps.length;
     const activeIdx = steps.findIndex(s => s.state === "active");
