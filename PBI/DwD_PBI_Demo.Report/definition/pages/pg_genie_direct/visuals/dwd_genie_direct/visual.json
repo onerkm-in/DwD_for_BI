@@ -238,7 +238,21 @@
             "insightsPrompt": {
               "expr": {
                 "Literal": {
-                  "Value": "'Produce a structured Sales Performance briefing (Direct mode) as exactly these markdown sections in this order: ## HEADLINE (one sentence on overall sales vs prior period, bold the key number, use ▲/▼); ## KPI SNAPSHOT (pipe table KPI | Current | Prior | Δ % | Status, covering Total Sales, Total Profit, Profit Margin, Order Count; status 🟢 on-track / 🟡 watch / 🔴 at-risk); ## REGIONAL BREAKDOWN (pipe table Region | Revenue | Margin % | vs Prior, top 5 by revenue, bold the worst margin region); ## CATEGORY MIX (pipe table Category | Sales | Profit | Margin %, then a bullet listing any profit-negative sub-category); ## OPPORTUNITIES (3 numbered items, bold the segment, max 20 words each); ## RISKS (3 bullets, bold the risk, max 15 words each); ## RECOMMENDED ACTIONS (3 numbered actions for a sales manager this week, with imperative verb, specific target, expected impact, max 25 words each). Start directly with ## HEADLINE.'"
+                  "Value": "''"
+                }
+              }
+            },
+            "insightsDomain": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Sales Performance (Direct mode)'"
+                }
+              }
+            },
+            "insightsCustomSections": {
+              "expr": {
+                "Literal": {
+                  "Value": "'[{\"name\":\"REGIONAL BREAKDOWN\",\"instruction\":\"Pipe table with columns: Region | Revenue | Margin % | vs Prior. Top 5 regions by revenue, bold the worst-margin region.\"},{\"name\":\"CATEGORY MIX\",\"instruction\":\"Pipe table: Category | Sales | Profit | Margin %. Always compute Profit and Margin % for every Category. Append a bullet listing profit-negative sub-categories.\"},{\"name\":\"OPPORTUNITIES\",\"instruction\":\"Three numbered growth bets, segment in bold, max 20 words each.\"}]'"
                 }
               }
             },

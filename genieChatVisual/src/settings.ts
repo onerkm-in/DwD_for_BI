@@ -72,6 +72,16 @@ export interface GenieVisualSettings {
     allowReportActions: boolean;
     devMode: boolean;
     insightsPrompt: string;
+    /** 49.17 — IDEA-037 hybrid prompt. Short label naming the analytics domain
+     *  (e.g. "Sales Performance", "Supply Chain Operations", "Hospital Operations").
+     *  Used to color the universal pipeline sections with the right vocabulary
+     *  without coupling the prompt to specific column names. */
+    insightsDomain: string;
+    /** 49.17 — IDEA-037 hybrid prompt. JSON-stringified array of
+     *  { name, instruction } entries. Each becomes a domain-specific stage in
+     *  the AI Insights pipeline, sandwiched between universal HEADLINE+KPI/
+     *  TRENDS and RISKS/RECOMMENDED ACTIONS. Empty array → universal pipeline only. */
+    insightsCustomSections: string;
     refreshInsights: boolean;
     /** IDEA-009: AI Insights cache TTL in minutes. 0 = disabled. */
     insightsCacheTtlMinutes: number;
@@ -406,10 +416,31 @@ class InsightsGroup extends FormattingSettingsGroup {
 
     insightsPrompt = new formattingSettings.TextArea({
         name: "insightsPrompt",
-        displayName: "Custom Insights Prompt  (optional)",
-        description: "Override the auto-generated prompt for the AI Insights tab. Leave blank to auto-build a descriptive summary from bound fields. Examples: 'Summarise top sales drivers and flag any anomalies.' or 'Focus on margin trends by region and recommend actions.'",
-        placeholder: "e.g. Summarise key KPIs, highlight trends, and flag any risks or anomalies in this dataset.",
+        displayName: "Custom Insights Prompt  (advanced override)",
+        description: "Power-user escape hatch. When set, this prompt is sent verbatim to the AI as a single call — no progressive paint, no auto-adapt to bound dataset. For most use cases, leave blank and use Domain + Custom Sections (below) instead — those produce a portable, dataset-aware, multi-stage progressive run.",
+        placeholder: "(leave blank — prefer Domain + Custom Sections below for a portable, dataset-aware run)",
         value: ""
+    });
+
+    // 49.17 / IDEA-037 — Hybrid prompt: the visual auto-builds a portable,
+    // dataset-aware multi-stage pipeline using Domain + Custom Sections. The
+    // universal sections (HEADLINE, KPI SNAPSHOT, TRENDS, RISKS, RECOMMENDED
+    // ACTIONS) are always emitted with the right domain vocabulary; Custom
+    // Sections inject author-defined domain expertise in the middle.
+    insightsDomain = new formattingSettings.TextInput({
+        name: "insightsDomain",
+        displayName: "Analytics Domain  (optional)",
+        description: "Short label naming the domain so the AI uses the right vocabulary in HEADLINE / TRENDS / RISKS / RECOMMENDED ACTIONS. Examples: 'Sales Performance', 'Supply Chain Operations', 'Hospital Operations', 'Customer Success', 'HR Analytics'. Leave blank for a generic 'analytics' framing.",
+        placeholder: "e.g. Sales Performance · Supply Chain Operations · Hospital Operations",
+        value: ""
+    });
+
+    insightsCustomSections = new formattingSettings.TextArea({
+        name: "insightsCustomSections",
+        displayName: "Custom Insights Sections  (JSON, optional)",
+        description: "JSON array of { name, instruction } entries. Each becomes a domain-specific section in the AI Insights output, between TRENDS and RISKS. Example: [{\"name\":\"GAP ANALYSIS\",\"instruction\":\"Identify the largest gap between target and actual OTIF; bold the affected SKU family\"}]. Leave [] for universal sections only.",
+        placeholder: "[]",
+        value: "[]"
     });
 
     refreshInsights = new formattingSettings.ToggleSwitch({
@@ -456,7 +487,7 @@ class InsightsGroup extends FormattingSettingsGroup {
         value: { value: "both", displayName: "Both — AI Insights + Chat (default)" }
     });
 
-    slices = [this.insightsPrompt, this.refreshInsights, this.insightsCacheTtlMinutes, this.enabledFeatures];
+    slices = [this.insightsPrompt, this.insightsDomain, this.insightsCustomSections, this.refreshInsights, this.insightsCacheTtlMinutes, this.enabledFeatures];
 }
 
 // ─── Group 5 · Appearance & Theme ────────────────────────────────────────────
@@ -1023,6 +1054,8 @@ export function toGenieVisualSettings(model: VisualFormattingSettingsModel): Gen
         allowReportActions:    g.developer.allowReportActions.value,
         devMode:               g.developer.devMode.value,
         insightsPrompt:        g.aiInsights.insightsPrompt.value,
+        insightsDomain:        g.aiInsights.insightsDomain.value,
+        insightsCustomSections: g.aiInsights.insightsCustomSections.value,
         refreshInsights:       g.aiInsights.refreshInsights.value,
         insightsCacheTtlMinutes: Math.max(0, parseInt(String(g.aiInsights.insightsCacheTtlMinutes.value?.value ?? "30"), 10) || 30),
         enabledFeatures:       (g.aiInsights.enabledFeatures.value?.value ?? "both") as EnabledFeatures,

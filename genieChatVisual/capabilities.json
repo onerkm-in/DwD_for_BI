@@ -111,8 +111,18 @@
                     "type": { "bool": true }
                 },
                 "insightsPrompt": {
-                    "displayName": "AI Insights Prompt (Optional)",
-                    "description": "Custom prompt for the AI Insights tab. Leave blank to auto-generate a descriptive analytics summary from bound fields.",
+                    "displayName": "AI Insights Prompt (Advanced override)",
+                    "description": "Power-user escape hatch — sent verbatim to AI as a single call. For most use cases, prefer Domain + Custom Sections (auto-adapts to bound dataset).",
+                    "type": { "text": true }
+                },
+                "insightsDomain": {
+                    "displayName": "Analytics Domain (Optional)",
+                    "description": "Short label naming the analytics domain so the AI uses the right vocabulary. Examples: Sales Performance, Supply Chain Operations, Hospital Operations.",
+                    "type": { "text": true }
+                },
+                "insightsCustomSections": {
+                    "displayName": "Custom Insights Sections (JSON)",
+                    "description": "JSON array of {name, instruction} entries. Each becomes a domain-specific section between TRENDS and RISKS in the auto-built pipeline.",
                     "type": { "text": true }
                 },
                 "insightsCacheTtlMinutes": {

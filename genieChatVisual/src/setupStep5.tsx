@@ -113,12 +113,35 @@ const SECTION_A: FieldMeta[] = [
         defaultValue: true,
     },
     {
-        name: "insightsPrompt", section: "A",
-        label: "Custom AI Insights prompt",
-        hint: "Leave blank → default 5-stage pipeline (HEADLINE · KPI SNAPSHOT · TRENDS · DRIVERS · RISKS · RECOMMENDED ACTIONS). Set a prompt → single call; you control the section structure and focus entirely.",
-        example: "## REVENUE SUMMARY\nTop-line revenue and margin trend vs prior period.\n\n## KEY RISKS\nTop 3 risks with estimated impact.",
+        name: "insightsDomain", section: "A",
+        label: "Analytics domain",
+        hint: "Short label naming the analytics domain so the AI uses the right vocabulary in HEADLINE / TRENDS / RISKS / RECOMMENDED ACTIONS. Examples: 'Sales Performance', 'Supply Chain Operations', 'Hospital Operations'. Leave blank for generic 'analytics' framing.",
+        example: "Sales Performance · Supply Chain Operations · Hospital Operations",
         defaultValue: "",
-        preview: d => (d.insightsPrompt || "").trim() ? "Custom prompt active — single-stage mode" : "Default 5-stage pipeline",
+        preview: d => (d.insightsDomain || "").trim() ? `Domain: ${d.insightsDomain}` : "Generic analytics framing",
+    },
+    {
+        name: "insightsCustomSections", section: "A",
+        label: "Custom AI Insights sections (JSON)",
+        hint: "JSON array of {name, instruction} entries. Each becomes a domain-specific section in the AI Insights output, between TRENDS and RISKS. Empty [] → universal sections only.",
+        example: "[{\"name\":\"GAP ANALYSIS\",\"instruction\":\"Identify largest gap between target and actual OTIF; bold the affected SKU family.\"}]",
+        defaultValue: "[]",
+        preview: d => {
+            try {
+                const parsed = JSON.parse(d.insightsCustomSections || "[]");
+                return Array.isArray(parsed) && parsed.length > 0
+                    ? `${parsed.length} custom section${parsed.length === 1 ? "" : "s"}`
+                    : "Universal sections only";
+            } catch { return "⚠ Invalid JSON"; }
+        },
+    },
+    {
+        name: "insightsPrompt", section: "A",
+        label: "Custom AI Insights prompt (advanced override)",
+        hint: "Power-user escape hatch. When set, this prompt is sent verbatim to the AI as a single call — no progressive paint, no auto-adapt to bound dataset. For most use cases, leave blank and use Domain + Custom Sections (above) for a portable, dataset-aware multi-stage progressive run.",
+        example: "(leave blank — prefer Domain + Custom Sections above)",
+        defaultValue: "",
+        preview: d => (d.insightsPrompt || "").trim() ? "Advanced override active — single call" : "Using hybrid pipeline",
     },
     {
         name: "insightsCacheTtlMinutes", section: "A",

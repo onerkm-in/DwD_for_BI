@@ -308,7 +308,21 @@
             "insightsPrompt": {
               "expr": {
                 "Literal": {
-                  "Value": "'Produce a structured Sales Performance briefing as exactly these markdown sections in this order: ## HEADLINE (one sentence on overall sales vs prior period, bold the key number, use ▲/▼); ## KPI SNAPSHOT (pipe table KPI | Current | Prior | Δ % | Status, covering Total Sales, Total Profit, Profit Margin, Order Count; status 🟢 on-track / 🟡 watch / 🔴 at-risk); ## REGIONAL BREAKDOWN (pipe table Region | Revenue | Margin % | vs Prior, top 5 by revenue, bold the worst margin region); ## CATEGORY MIX (pipe table Category | Sales | Profit | Margin %, then a bullet listing any profit-negative sub-category); ## OPPORTUNITIES (3 numbered items, bold the segment, max 20 words each); ## RISKS (3 bullets, bold the risk, max 15 words each); ## RECOMMENDED ACTIONS (3 numbered actions for a sales manager this week, with imperative verb, specific target, expected impact, max 25 words each). Start directly with ## HEADLINE.'"
+                  "Value": "''"
+                }
+              }
+            },
+            "insightsDomain": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Sales Performance'"
+                }
+              }
+            },
+            "insightsCustomSections": {
+              "expr": {
+                "Literal": {
+                  "Value": "'[{\"name\":\"REGIONAL BREAKDOWN\",\"instruction\":\"Pipe table with columns: Region | Revenue | Margin % | vs Prior. Show top 5 regions by revenue, ranked. Bold the worst-performing region by margin.\"},{\"name\":\"CATEGORY MIX\",\"instruction\":\"Pipe table with columns: Category | Sales | Profit | Margin %. Always compute Profit and Margin % for every Category — never use em-dashes or N/A. Append a bullet beneath the table listing any profit-negative sub-category by name.\"},{\"name\":\"OPPORTUNITIES\",\"instruction\":\"Three numbered growth bets, each with the segment in bold and a one-clause expected impact. Max 20 words per item.\"}]'"
                 }
               }
             },

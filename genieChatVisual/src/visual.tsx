@@ -58,6 +58,8 @@ import {
     buildHomeContextPayload,
     buildInsightsPrompt,
     buildInsightsStagePrompts,
+    buildHybridInsightsStagePrompts,
+    parseCustomSections,
     buildLinePoints,
     buildLocalHomeModel,
     CHART_OPTIONS,
@@ -643,8 +645,11 @@ function App(props: AppProps) {
     const computeInsightsCacheKey = useCallback((spaceKey: SpaceKey): string => {
         const space = activeSpaces.find(s => s.key === spaceKey);
         // Runtime Adjust box takes precedence; fall back to the settings-level
-        // insightsPrompt so a change in Setup tab also busts the cache.
-        const effectivePromptText = insightsCustomPrompt || props.settings.insightsPrompt.trim();
+        // insightsPrompt + 49.17 hybrid fields (insightsDomain + insightsCustomSections)
+        // so any Setup tab change busts the cache and triggers a fresh run.
+        const effectivePromptText = insightsCustomPrompt
+            || props.settings.insightsPrompt.trim()
+            || `domain:${(props.settings.insightsDomain || "").trim()}|sections:${(props.settings.insightsCustomSections || "").trim()}`;
         return buildInsightsCacheKey({
             spaceKey,
             assistantProfile: space?.genieConfig.assistantProfile || "",
@@ -656,7 +661,7 @@ function App(props: AppProps) {
             customPromptText: effectivePromptText,
             kbFlags
         });
-    }, [activeSpaces, roleMode, selectedFilters, insightsActivePromptId, insightsCustomPrompt, props.settings.insightsPrompt, kbFlags]);
+    }, [activeSpaces, roleMode, selectedFilters, insightsActivePromptId, insightsCustomPrompt, props.settings.insightsPrompt, props.settings.insightsDomain, props.settings.insightsCustomSections, kbFlags]);
     const sessionLogRef = useRef<string[]>([]);
     const [sessionLogVersion, setSessionLogVersion] = useState(0);
     const logSession = useCallback((level: "INFO" | "ERROR" | "WARN", message: string) => {
@@ -1443,23 +1448,46 @@ function App(props: AppProps) {
             statusSteps: ["Connecting to Genie…"]
         });
 
-        // Runtime override (chip click / Adjust box) takes full precedence.
-        // Settings-level insightsPrompt collapses to a single call too — the
-        // author has declared exactly what output they want and the fixed
-        // 5-stage structure should not override that intent.
+        // 49.17 / IDEA-037 — priority chain for AI Insights pipeline:
+        //   1. Runtime override (chip click / Adjust box) → single call,
+        //      full takeover. Used for ad-hoc questions during a run.
+        //   2. Legacy `insightsPrompt` setting (advanced override) → single call,
+        //      full takeover. Power-user escape hatch; sent verbatim to AI.
+        //   3. Hybrid pipeline (NEW DEFAULT) → multi-stage progressive paint.
+        //      Universal sections (HEADLINE+KPI / TRENDS / RISKS / RECOMMENDED
+        //      ACTIONS) coloured by `insightsDomain`, with `insightsCustomSections`
+        //      injected in the middle. Auto-adapts to bound dataset.
+        //   4. Default 5-stage pipeline (legacy fallback) → fires when domain
+        //      is blank AND custom sections is empty AND insightsPrompt is blank.
         const runtimeOverride = (overridePrompt && overridePrompt.trim()) ? overridePrompt.trim() : null;
         const settingsPrompt = props.settings.insightsPrompt.trim();
-        const effectiveOverride = runtimeOverride || settingsPrompt || null;
-        const hasOverride = !!effectiveOverride;
-        const stagePrompts = buildInsightsStagePrompts(props.context, roleMode, kbFlags);
-        const prompts: string[] = hasOverride
-            ? [buildInsightsPrompt(props.context, effectiveOverride!, roleMode)]
-            : stagePrompts.stages;
-        // For chip / Adjust overrides use the chip label. For settings-level prompt
-        // use "Custom Insights" as the progress title. Default pipeline uses stage titles.
-        const titles: string[] = hasOverride
-            ? [runtimeOverride ? (overrideTitle?.trim() || "Custom request") : "Custom Insights"]
-            : stagePrompts.titles;
+        const settingsDomain = (props.settings.insightsDomain || "").trim();
+        const customSections = parseCustomSections(props.settings.insightsCustomSections);
+        const hasHybridConfig = !!(settingsDomain || customSections.length > 0);
+
+        let prompts: string[];
+        let titles: string[];
+
+        if (runtimeOverride) {
+            // Runtime override → single call.
+            prompts = [buildInsightsPrompt(props.context, runtimeOverride, roleMode)];
+            titles = [overrideTitle?.trim() || "Custom request"];
+        } else if (settingsPrompt) {
+            // Legacy `insightsPrompt` advanced override → single call.
+            prompts = [buildInsightsPrompt(props.context, settingsPrompt, roleMode)];
+            titles = ["Custom Insights"];
+        } else if (hasHybridConfig) {
+            // NEW: Hybrid pipeline — universal + author domain customization.
+            const hybrid = buildHybridInsightsStagePrompts(props.context, settingsDomain, customSections, roleMode, kbFlags);
+            prompts = hybrid.stages;
+            titles = hybrid.titles;
+        } else {
+            // Default 5-stage pipeline (no domain, no custom sections, no prompt).
+            const stagePrompts = buildInsightsStagePrompts(props.context, roleMode, kbFlags);
+            prompts = stagePrompts.stages;
+            titles = stagePrompts.titles;
+        }
+        const hasOverride = prompts.length === 1;
 
         // Initialise per-stage status. Stage 0 starts "running", the rest
         // "pending" so skeleton cards render immediately.

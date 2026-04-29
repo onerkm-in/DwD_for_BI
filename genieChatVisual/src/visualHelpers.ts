@@ -769,6 +769,165 @@ export function buildInsightsStagePrompts(
     };
 }
 
+// ────────────────────────────────────────────────────────────────────────
+// 49.17 / IDEA-037 — Hybrid prompt pipeline
+// ────────────────────────────────────────────────────────────────────────
+//
+// Universal section names + author-defined domain sections + auto-injection
+// of bound dimensions/measures from props.context. Produces a portable,
+// dataset-aware pipeline that doesn't bias toward any specific schema.
+//
+// Floor (zero authoring): the universal arc — HEADLINE+KPI / TRENDS / RISKS /
+// RECOMMENDED ACTIONS — works on any dataset. Default `domain` framing is
+// generic.
+//
+// Ceiling (full domain customization): author sets `domain` (label) and
+// `customSections` (a list of section name + instruction). The visual weaves
+// these into the universal arc with the right vocabulary.
+//
+// Pipeline order:
+//   1. HEADLINE + KPI SNAPSHOT  (universal, domain-coloured, auto-bound)
+//   2. TRENDS                   (universal, domain-coloured)
+//   3. {custom sections}        (0..N from author)
+//   4. RISKS                    (universal, domain-coloured)
+//   5. RECOMMENDED ACTIONS      (universal, domain-coloured)
+
+export interface HybridCustomSection {
+    /** Section heading — emitted as `## NAME` (auto-uppercased). */
+    name: string;
+    /** Instruction text that tells the AI what to put in the section. */
+    instruction: string;
+}
+
+/**
+ * Parse the JSON-stringified `insightsCustomSections` setting into a typed list.
+ * Returns [] on parse failure — never throws — so a malformed setting can't
+ * break the AI Insights run.
+ */
+export function parseCustomSections(raw: string | undefined | null): HybridCustomSection[] {
+    if (!raw || !raw.trim()) return [];
+    try {
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed)) return [];
+        return parsed
+            .filter((s: unknown): s is { name?: unknown; instruction?: unknown } =>
+                typeof s === "object" && s !== null)
+            .map(s => ({
+                name: String((s as { name?: unknown }).name ?? "").trim(),
+                instruction: String((s as { instruction?: unknown }).instruction ?? "").trim()
+            }))
+            .filter(s => s.name && s.instruction);
+    } catch { return []; }
+}
+
+/**
+ * Build the hybrid AI Insights pipeline. Universal sections are domain-coloured
+ * via the `domain` label and bound `dims`/`meas` from context. Custom author
+ * sections sit in the middle.
+ */
+export function buildHybridInsightsStagePrompts(
+    context: ContextSummary,
+    domain: string,
+    customSections: HybridCustomSection[],
+    _roleMode: UserMode,
+    kbFlags?: { enabled: boolean; charts: boolean; stats: boolean; reporting: boolean }
+): InsightsStagePrompts {
+    const dims = Object.keys(context.dimensions).length > 0 ? Object.keys(context.dimensions).join(", ") : "available dimensions";
+    const meas = Object.keys(context.measures).length > 0 ? Object.keys(context.measures).join(", ") : "available measures";
+
+    const domainLabel = domain.trim() || "this dataset";
+    const ownerLabel = domain.trim()
+        ? `${domain.trim()} owner`
+        : "data owner";
+
+    const kb = kbFlags ?? { enabled: true, charts: true, stats: true, reporting: true };
+    const kbBlock = kb.enabled ? getKBSystemPrompt(kb.charts, kb.stats, kb.reporting) : "";
+    const noAsk = "Rules: Never ask a clarifying question. Never offer alternatives. Use all available data and state any assumptions inline.";
+
+    // Stage 1 — universal: HEADLINE + KPI SNAPSHOT, domain-coloured, auto-bound.
+    const sHeadlineKpi = [
+        ...(kbBlock ? [kbBlock, ""] : []),
+        `You are an analytics assistant for a ${domainLabel} report.`,
+        `The current scope binds these measures: ${meas}.`,
+        `And these dimensions: ${dims}.`,
+        "",
+        "Produce EXACTLY two markdown sections in this order and nothing else.",
+        "",
+        "## HEADLINE",
+        `One sentence (max 25 words) stating the single most important number from the current period for ${domainLabel}, its change vs the prior period, and whether overall performance is on-track, at-risk, or off-track. Use bold for the headline number. Use ▲/▼ to indicate direction.`,
+        "Rules: Never ask a clarifying question. Never offer alternatives. If data is ambiguous, pick the most prominent metric and state your assumption inline.",
+        "",
+        "## KPI SNAPSHOT",
+        `A markdown pipe table with columns: KPI | Current | Prior | Δ % / Δ pp | Status. Cover each bound metric: ${meas}. Status column: 🟢 on-track / 🟡 watch / 🔴 at-risk using thresholds appropriate for ${domainLabel}. Use ▲/▼ in the Δ column.`,
+        "",
+        "Start directly with ## HEADLINE — no preamble, no questions, no extra sections."
+    ].join("\n");
+
+    // Stage 2 — universal: TRENDS, domain-coloured.
+    const sTrends = [
+        `You are an analytics assistant for a ${domainLabel} report.`,
+        "",
+        "Produce EXACTLY one markdown section and nothing else.",
+        "",
+        "## TRENDS",
+        `3 to 5 short bullets describing directional movement in the key metrics (${meas}) for ${domainLabel}. Each bullet: one metric, direction (▲/▼), magnitude, and the most likely cause in one clause.`,
+        "",
+        noAsk,
+        "Do not restate the headline or KPIs. Start directly with `## TRENDS`."
+    ].join("\n");
+
+    // Custom author-defined stages (0..N). Each gets the domain framing.
+    const customStages = customSections.map(s => {
+        const upperName = s.name.trim().toUpperCase();
+        return [
+            `You are an analytics assistant for a ${domainLabel} report.`,
+            `The current scope binds these measures: ${meas}.`,
+            `And these dimensions: ${dims}.`,
+            "",
+            "Produce EXACTLY one markdown section and nothing else.",
+            "",
+            `## ${upperName}`,
+            s.instruction,
+            "",
+            noAsk,
+            `Do not include other sections. Start directly with \`## ${upperName}\`.`
+        ].join("\n");
+    });
+
+    // Stage N-1 — universal: RISKS, domain-coloured.
+    const sRisks = [
+        `You are an analytics assistant for a ${domainLabel} report.`,
+        "",
+        "Produce EXACTLY one markdown section and nothing else.",
+        "",
+        "## RISKS",
+        `Top 3 risks or warning signs in the current ${domainLabel} data — declining metrics, concentration risk, anomalies in (${meas}). One bullet each, ≤20 words, lead with the risk in **bold**.`,
+        "",
+        noAsk,
+        "Do not restate trends or drivers. Start directly with `## RISKS`."
+    ].join("\n");
+
+    // Stage N — universal: RECOMMENDED ACTIONS, domain-coloured.
+    const sActions = [
+        `You are an analytics assistant for a ${domainLabel} report.`,
+        "",
+        "Produce EXACTLY one markdown section and nothing else.",
+        "",
+        "## RECOMMENDED ACTIONS",
+        `Exactly 3 numbered actions a ${ownerLabel} can take this week. Each action: imperative verb, specific target (metric or segment from the bound data), expected impact. ≤25 words per action.`,
+        "",
+        noAsk,
+        "Do not restate risks. Start directly with `## RECOMMENDED ACTIONS`."
+    ].join("\n");
+
+    const customTitles = customSections.map(s => s.name.trim().toUpperCase());
+
+    return {
+        stages: [sHeadlineKpi, sTrends, ...customStages, sRisks, sActions],
+        titles: ["HEADLINE + KPI SNAPSHOT", "TRENDS", ...customTitles, "RISKS", "RECOMMENDED ACTIONS"]
+    };
+}
+
 /**
  * Copilot-style suggested prompts shown as quick-chip buttons above the
  * narrative. These are intentionally short, action-oriented, and cover the

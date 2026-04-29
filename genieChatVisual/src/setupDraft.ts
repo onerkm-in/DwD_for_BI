@@ -35,6 +35,10 @@ export type SetupDraft = {
     domainGuidance: string;
     sendContextToGenie: boolean;
     insightsPrompt: string;
+    /** 49.17 / IDEA-037 — domain label for the hybrid pipeline. */
+    insightsDomain: string;
+    /** 49.17 / IDEA-037 — JSON-stringified array of {name, instruction}. */
+    insightsCustomSections: string;
     insightsCacheTtlMinutes: number;
     refreshInsights: boolean;
     // Step 5B — Knowledge Base
@@ -107,6 +111,8 @@ export function setupDraftFromSettings(s: GenieVisualSettings): SetupDraft {
         domainGuidance: s.domainGuidance,
         sendContextToGenie: s.sendContextToGenie,
         insightsPrompt: s.insightsPrompt,
+        insightsDomain: s.insightsDomain ?? "",
+        insightsCustomSections: s.insightsCustomSections ?? "[]",
         insightsCacheTtlMinutes: s.insightsCacheTtlMinutes,
         refreshInsights: s.refreshInsights,
         kbEnabled: s.kbEnabled,
