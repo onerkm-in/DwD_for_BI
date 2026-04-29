@@ -711,6 +711,62 @@
     padding-top: 2px;
     border-top: 1px dashed @gn-border-subtle;
 }
+.gn-header-spacer {
+    flex: 1 1 auto;
+    min-width: 8px;
+}
+// 49.11 — run-state cluster on the right of header row 2. Holds the meta
+// strip (clock + copy + refresh) and the always-on ProgressIndicator capsule
+// inline. The progress capsule's collapsed form is one line; its expanded
+// step list drops down ABOVE the content area (absolute positioned).
+.gn-header-run-state {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+    position: relative;
+}
+.gn-insights-progress-wrap--header {
+    position: relative;
+    min-width: 0;
+
+    // The collapsed indicator should fit on one line in the header. When
+    // expanded (chevron clicked), it grows; let it flow but keep max width.
+    .gn-progress {
+        max-width: 320px;
+    }
+    // When the user expands the step list, lift it out of the row flow as a
+    // dropdown anchored to the chevron so the row 2 height doesn't jump.
+    .gn-progress--complete .gn-progress-steps,
+    .gn-progress--active .gn-progress-steps {
+        position: absolute;
+        top: calc(100% + 4px);
+        right: 0;
+        background: @gn-surface;
+        border: 1px solid @gn-border;
+        border-radius: @gn-radius-sm;
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+        padding: 8px 10px;
+        min-width: 280px;
+        max-width: 360px;
+        z-index: 20;
+    }
+}
+.gn-shell--dark .gn-insights-progress-wrap--header {
+    .gn-progress--complete .gn-progress-steps,
+    .gn-progress--active .gn-progress-steps {
+        background: @gn-dark-surface;
+        border-color: rgba(255, 255, 255, 0.12);
+        box-shadow: 0 6px 24px rgba(0, 0, 0, 0.55);
+    }
+}
+.gn-insights-suggestions--standalone {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px 0;
+}
 
 .gn-header-left {
     display: flex;

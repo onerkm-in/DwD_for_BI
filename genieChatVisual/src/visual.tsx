@@ -1837,9 +1837,10 @@ function App(props: AppProps) {
                         signal in front of every report viewer. */}
                 </div>
                 </div>
-                {/* Row 2 — surface controls. Tabs (Insights / Chat) and the
-                    Adjust button live here so row 1 stays focused on branding
-                    + status. Adjust only renders when AI Insights is active. */}
+                {/* Row 2 — surface controls + run state. Tabs + Adjust on the
+                    left; meta strip (clock / copy / refresh) and the always-on
+                    ProgressIndicator on the right. All transient/run-state UI
+                    stays in this row so the content area below is pure narrative. */}
                 <div className="gn-header-row gn-header-row--bottom">
                     {enabledFeatures === "both" && (
                         <div className="gn-header-tabs">
@@ -1868,20 +1869,14 @@ function App(props: AppProps) {
                             Adjust {showAdjustChips ? "▴" : "▾"}
                         </button>
                     )}
-                </div>
-            </div>
-
-            {activeTab === "insights" && (
-                <div className="gn-insights-pane" ref={activeTab === "insights" ? chatRef : undefined}>
-                    {/* Copilot-style suggested prompt chips — always visible when the
-                        connection is ready. Clicking a chip re-runs the narrative
-                        with the chip's prompt as the override. */}
-                    {isConfigured && (
-                        <div className="gn-insights-toolbar gn-insights-toolbar--ghost" role="toolbar" aria-label="AI Insights controls">
-                            {/* 49.8 — Adjust button moved to the main header. Toolbar is now
-                                a ghost strip carrying only the right-aligned meta (clock
-                                timestamp + copy + refresh) plus the expandable chip strip
-                                when the user toggles Adjust. */}
+                    {/* Spacer to push the run-state cluster to the far right. */}
+                    {activeTab === "insights" && <div className="gn-header-spacer" />}
+                    {/* Insights run-state cluster: clock + copy + refresh, then
+                        the always-on ProgressIndicator capsule. Only renders on
+                        the Insights tab — Chat has its own per-message progress
+                        rendered in-bubble. */}
+                    {activeTab === "insights" && isConfigured && (
+                        <div className="gn-header-run-state">
                             <div className="gn-insights-meta">
                                 {insightsGeneratedAt && (
                                     <span
@@ -1920,51 +1915,49 @@ function App(props: AppProps) {
                                     ↻
                                 </button>
                             </div>
-                            {showAdjustChips && (
-                                <div className="gn-insights-suggestions gn-insights-suggestions--expanded" role="region" aria-label="Adjust summary suggestions">
-                                    {INSIGHTS_PROMPT_SUGGESTIONS.map(sug => (
-                                        <button
-                                            key={sug.id}
-                                            type="button"
-                                            className={`gn-pill gn-pill--compact${insightsActivePromptId === sug.id ? " gn-pill--active" : ""}`}
-                                            disabled={insightsBusy}
-                                            title={sug.prompt}
-                                            onClick={() => {
-                                                setInsightsActivePromptId(sug.id);
-                                                setInsightsCustomPrompt("");
-                                                runInsights(sug.prompt, sug.label);
-                                            }}
-                                        >
-                                            {sug.label}
-                                        </button>
-                                    ))}
+                            {(stageStatuses.length > 0 || insightsBusy) && (
+                                <div className="gn-insights-progress-wrap gn-insights-progress-wrap--header">
+                                    <ProgressIndicator
+                                        className="gn-insights-progress"
+                                        steps={stageStatuses.length > 0
+                                            ? insightsProgressSteps
+                                            : [{ id: "warming", label: describeGenieStatus(insightsResult?.currentStatus || "PENDING").label, icon: describeGenieStatus(insightsResult?.currentStatus || "PENDING").icon, state: "active" }]}
+                                        elapsedMs={insightsElapsed * 1000}
+                                        isComplete={insightsAllDone}
+                                        isFailed={insightsAnyError}
+                                        collapseEarly={!!(insightsResult?.content && insightsResult.content.trim())}
+                                        activeOverride={!insightsAllDone && insightsResult?.currentStatus ? describeGenieStatus(insightsResult.currentStatus).label : undefined}
+                                    />
                                 </div>
                             )}
                         </div>
                     )}
-                    {/* 49.9 — Always-on progress capsule. While running it shows
-                        the active step + elapsed time + chip strip. On completion
-                        it auto-collapses (built into ProgressIndicator) to a
-                        slim "✓ Done · Step N of N · 0:00" line with a chevron;
-                        click to expand the full step list. Survives the branch
-                        swap below so the user can always inspect what ran. */}
-                    {(stageStatuses.length > 0 || insightsBusy) && isConfigured && (
-                        <div className="gn-insights-progress-wrap">
-                            <ProgressIndicator
-                                className="gn-insights-progress"
-                                steps={stageStatuses.length > 0
-                                    ? insightsProgressSteps
-                                    : [{ id: "warming", label: describeGenieStatus(insightsResult?.currentStatus || "PENDING").label, icon: describeGenieStatus(insightsResult?.currentStatus || "PENDING").icon, state: "active" }]}
-                                elapsedMs={insightsElapsed * 1000}
-                                isComplete={insightsAllDone}
-                                isFailed={insightsAnyError}
-                                /* 49.10 — collapse the moment first content arrives, even
-                                   though later stages are still running. Remaining stages
-                                   keep ticking in the now-slim header capsule; user can
-                                   chevron-expand any time to see the full list. */
-                                collapseEarly={!!(insightsResult?.content && insightsResult.content.trim())}
-                                activeOverride={!insightsAllDone && insightsResult?.currentStatus ? describeGenieStatus(insightsResult.currentStatus).label : undefined}
-                            />
+                </div>
+            </div>
+
+            {activeTab === "insights" && (
+                <div className="gn-insights-pane" ref={activeTab === "insights" ? chatRef : undefined}>
+                    {/* 49.11 — Adjust chip strip. The meta + ProgressIndicator
+                        moved to header row 2 (49.11); only the expandable chip
+                        strip remains in the pane, and only while expanded. */}
+                    {isConfigured && showAdjustChips && (
+                        <div className="gn-insights-suggestions gn-insights-suggestions--standalone" role="region" aria-label="Adjust summary suggestions">
+                            {INSIGHTS_PROMPT_SUGGESTIONS.map(sug => (
+                                <button
+                                    key={sug.id}
+                                    type="button"
+                                    className={`gn-pill gn-pill--compact${insightsActivePromptId === sug.id ? " gn-pill--active" : ""}`}
+                                    disabled={insightsBusy}
+                                    title={sug.prompt}
+                                    onClick={() => {
+                                        setInsightsActivePromptId(sug.id);
+                                        setInsightsCustomPrompt("");
+                                        runInsights(sug.prompt, sug.label);
+                                    }}
+                                >
+                                    {sug.label}
+                                </button>
+                            ))}
                         </div>
                     )}
                     {!insightsResult && !insightsBusy ? (
@@ -2015,22 +2008,10 @@ function App(props: AppProps) {
                                         <pre className="gn-code" dangerouslySetInnerHTML={{ __html: highlightSql(insightsResult.sqlQuery) }} />
                                     ) : (
                                         <>
-                                            {/* Unified progress indicator (IDEA-020 Phase 2).
-                                                Replaces the old per-stage skeleton/error cards —
-                                                a single playful widget at the top tells the user
-                                                exactly what step is running and how long it's
-                                                been going. Collapses on completion with a
-                                                "View steps" toggle so the timeline can be
-                                                re-expanded for review. */}
-                                            {stageStatuses.length > 0 && (
-                                                <ProgressIndicator
-                                                    className="gn-insights-progress"
-                                                    steps={insightsProgressSteps}
-                                                    elapsedMs={insightsElapsed * 1000}
-                                                    isComplete={!insightsBusy && insightsAllDone}
-                                                    isFailed={insightsAnyError && !insightsBusy && insightsAllDone}
-                                                />
-                                            )}
+                                            {/* 49.11 — in-bubble ProgressIndicator removed.
+                                                The always-on indicator now lives in the
+                                                header row 2 (right side) so the bubble
+                                                contains only narrative content. */}
                                             {renderInsightsSections(insightsResult.content || "")}
                                         </>
                                     )}
