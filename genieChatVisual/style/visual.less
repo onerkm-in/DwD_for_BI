@@ -677,41 +677,43 @@
 .gn-header {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    padding: 10px 16px;
+    gap: 10px;
+    padding: 6px 12px;
     border-bottom: 1px solid @gn-border;
     background: @gn-surface;
     box-shadow: @gn-shadow-xs;
     flex-shrink: 0;
     position: relative;
     z-index: 10;
+    min-height: 44px;
 }
 
 .gn-header-left {
     display: flex;
     align-items: center;
-    gap: 10px;
-    flex: 1 1 0%;
+    gap: 8px;
     min-width: 0;
+    flex-shrink: 1;
+    margin-right: 4px;
 }
 
 .gn-logo {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 30px;
-    height: 30px;
-    border-radius: 9px;
+    width: 24px;
+    height: 24px;
+    border-radius: 7px;
     background: linear-gradient(135deg, var(--gn-accent, #1a6fd4) 0%, #1258a8 100%);
     color: #fff;
-    padding: 5px;
-    box-shadow: 0 2px 6px rgba(26, 111, 212, 0.35);
+    padding: 4px;
+    box-shadow: 0 1px 3px rgba(26, 111, 212, 0.3);
     flex-shrink: 0;
 
     svg {
         width: 100%;
         height: 100%;
-        color: #fff;
+        color: currentColor;
     }
 }
 
@@ -724,14 +726,14 @@
 }
 
 .gn-header-title {
-    font-size: 15px;
+    font-size: 13.5px;
     font-weight: 700;
     color: @gn-text;
     letter-spacing: -0.01em;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    max-width: 100%;
+    max-width: 220px;
 }
 
 .gn-header-subtitle {
@@ -931,9 +933,9 @@
 }
 
 .gn-header-tab {
-    min-height: 30px;
-    padding: 0 14px;
-    border: 1px solid @gn-border;
+    min-height: 28px;
+    padding: 0 12px;
+    border: 1px solid transparent;
     border-radius: @gn-radius-pill;
     background: transparent;
     color: @gn-text-muted;
@@ -946,21 +948,52 @@
 }
 
 .gn-header-tab:hover:not(:disabled) {
-    border-color: @gn-accent;
     color: @gn-accent;
     background: @gn-accent-subtle;
 }
 
-.gn-header-tab--active {
-    background: @gn-accent-subtle;
-    border-color: @gn-accent-border;
-    color: @gn-accent;
-    box-shadow: 0 0 0 3px @gn-accent-subtle;
+// Active tab — solid filled accent pill (matches reference design).
+.gn-header-tab--active,
+.gn-header-tab--active:hover:not(:disabled) {
+    background: var(--gn-accent, #1a6fd4);
+    border-color: var(--gn-accent, #1a6fd4);
+    color: #fff;
+    box-shadow: 0 1px 3px rgba(26, 111, 212, 0.35);
 }
 
 .gn-header-tab:disabled {
     opacity: 0.38;
     cursor: not-allowed;
+}
+
+// 49.8 — Adjust pill peers with the tab group on the same row. Visually
+// separated by a small left margin so it reads as a distinct control over
+// the active tab, not a third tab.
+.gn-header-adjust {
+    margin-left: 6px;
+    min-height: 28px;
+    padding: 0 12px;
+    border: 1px solid @gn-border;
+    border-radius: @gn-radius-pill;
+    background: transparent;
+    color: @gn-text;
+    font-family: @gn-font;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all @gn-t-base @gn-ease;
+    flex-shrink: 0;
+
+    &:hover:not(:disabled) {
+        border-color: @gn-accent;
+        color: @gn-accent;
+        background: @gn-accent-subtle;
+    }
+}
+.gn-header-adjust--open {
+    border-color: @gn-accent;
+    color: @gn-accent;
+    background: @gn-accent-subtle;
 }
 
 /* ── Space selector (multi-space mode) ── */
@@ -4846,6 +4879,17 @@
     padding: 4px 10px;
     gap: 6px;
     min-height: 32px;
+}
+// 49.8 — ghost variant. Adjust button has moved up to the main header. The
+// toolbar is now a borderless transparent strip carrying only the right-aligned
+// meta (clock + copy + refresh) and the expandable chip strip when toggled.
+.gn-insights-toolbar--ghost {
+    padding: 4px 12px;
+    gap: 6px;
+    min-height: 24px;
+    background: transparent;
+    border-bottom: none;
+    justify-content: flex-end;
 }
 .gn-insights-adjust-toggle {
     flex-shrink: 0;

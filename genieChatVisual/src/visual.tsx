@@ -1749,6 +1749,26 @@ function App(props: AppProps) {
             style={themeStyle}
         >
             <div className="gn-header">
+                {(() => {
+                    // Logo + title only render when the author has set a header
+                    // title. Default is no title so the header stays compact.
+                    // Subtitle is opt-in (settings.headerSubtitle) — never falls
+                    // back to space label so a single bold line is the norm.
+                    const title = (props.settings.headerTitle || "").trim();
+                    const subtitle = (props.settings.headerSubtitle || "").trim();
+                    if (!title) return null;
+                    return (
+                        <div className="gn-header-left">
+                            <span className="gn-logo" aria-hidden="true">
+                                <svg viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M3 3h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-4l-3 3v-3H3a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" fill="currentColor"/><path d="M10 5l.9 2.1L13 8l-2.1.9L10 11l-.9-2.1L7 8l2.1-.9L10 5z" fill="#fff"/></svg>
+                            </span>
+                            <div className="gn-header-titles">
+                                <span className="gn-header-title">{title}</span>
+                                {subtitle && <span className="gn-header-subtitle">{subtitle}</span>}
+                            </div>
+                        </div>
+                    );
+                })()}
                 {props.settings.multiSpaceEnabled && activeSpaces.length > 1 && (
                     <div className="gn-space-tabs" role="group" aria-label="Genie Space">
                         {compact ? (
@@ -1792,6 +1812,20 @@ function App(props: AppProps) {
                             💬 Chat
                         </button>
                     </div>
+                )}
+                {/* Adjust button — peer to the tabs but visually separated; only
+                    shown when AI Insights is the active surface. Acts on the
+                    Insights view; controls the chip strip below. */}
+                {activeTab === "insights" && isConfigured && (
+                    <button
+                        type="button"
+                        className={`gn-header-adjust${showAdjustChips ? " gn-header-adjust--open" : ""}`}
+                        onClick={toggleAdjustChips}
+                        aria-expanded={showAdjustChips}
+                        title={showAdjustChips ? "Hide adjust-summary chips" : "Show adjust-summary chips"}
+                    >
+                        Adjust {showAdjustChips ? "▴" : "▾"}
+                    </button>
                 )}
                 <div className="gn-header-right">
                     {(() => {
@@ -1868,26 +1902,18 @@ function App(props: AppProps) {
                         connection is ready. Clicking a chip re-runs the narrative
                         with the chip's prompt as the override. */}
                     {isConfigured && (
-                        <div className="gn-insights-toolbar gn-insights-toolbar--slim" role="toolbar" aria-label="AI Insights controls">
-                            {/* IDEA-031: single slim row, "Adjust" chips collapse behind an
-                                expander by default. Generated time + Copy + Refresh stay
-                                inline so total header height is ~32px. */}
-                            <button
-                                type="button"
-                                className={`gn-pill gn-pill--compact gn-insights-adjust-toggle${showAdjustChips ? " gn-insights-adjust-toggle--open" : ""}`}
-                                onClick={toggleAdjustChips}
-                                aria-expanded={showAdjustChips}
-                                title={showAdjustChips ? "Hide adjust-summary chips" : "Show adjust-summary chips"}
-                            >
-                                Adjust {showAdjustChips ? "▴" : "▾"}
-                            </button>
+                        <div className="gn-insights-toolbar gn-insights-toolbar--ghost" role="toolbar" aria-label="AI Insights controls">
+                            {/* 49.8 — Adjust button moved to the main header. Toolbar is now
+                                a ghost strip carrying only the right-aligned meta (clock
+                                timestamp + copy + refresh) plus the expandable chip strip
+                                when the user toggles Adjust. */}
                             <div className="gn-insights-meta">
                                 {insightsGeneratedAt && (
                                     <span
                                         className="gn-insights-timestamp"
-                                        title={new Date(insightsGeneratedAt).toLocaleString()}
+                                        title={`Generated ${new Date(insightsGeneratedAt).toLocaleString()}`}
                                     >
-                                        {formatRelativeTime(insightsGeneratedAt, nowTick)}
+                                        {new Date(insightsGeneratedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", hour12: true }).toLowerCase()}
                                     </span>
                                 )}
                                 <button
