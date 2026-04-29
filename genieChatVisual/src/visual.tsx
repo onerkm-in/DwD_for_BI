@@ -621,6 +621,9 @@ function App(props: AppProps) {
     const insightsFiredRef = useRef<Record<string, boolean>>({});
     const computeInsightsCacheKey = useCallback((spaceKey: SpaceKey): string => {
         const space = activeSpaces.find(s => s.key === spaceKey);
+        // Runtime Adjust box takes precedence; fall back to the settings-level
+        // insightsPrompt so a change in Setup tab also busts the cache.
+        const effectivePromptText = insightsCustomPrompt || props.settings.insightsPrompt.trim();
         return buildInsightsCacheKey({
             spaceKey,
             assistantProfile: space?.genieConfig.assistantProfile || "",
@@ -629,10 +632,10 @@ function App(props: AppProps) {
             roleMode,
             selectedFilters,
             customPromptId: insightsActivePromptId,
-            customPromptText: insightsCustomPrompt,
+            customPromptText: effectivePromptText,
             kbFlags
         });
-    }, [activeSpaces, roleMode, selectedFilters, insightsActivePromptId, insightsCustomPrompt, kbFlags]);
+    }, [activeSpaces, roleMode, selectedFilters, insightsActivePromptId, insightsCustomPrompt, props.settings.insightsPrompt, kbFlags]);
     const sessionLogRef = useRef<string[]>([]);
     const [sessionLogVersion, setSessionLogVersion] = useState(0);
     const logSession = useCallback((level: "INFO" | "ERROR" | "WARN", message: string) => {
@@ -1419,17 +1422,22 @@ function App(props: AppProps) {
             statusSteps: ["Connecting to Genie…"]
         });
 
-        const hasOverride = !!(overridePrompt && overridePrompt.trim());
+        // Runtime override (chip click / Adjust box) takes full precedence.
+        // Settings-level insightsPrompt collapses to a single call too — the
+        // author has declared exactly what output they want and the fixed
+        // 5-stage structure should not override that intent.
+        const runtimeOverride = (overridePrompt && overridePrompt.trim()) ? overridePrompt.trim() : null;
+        const settingsPrompt = props.settings.insightsPrompt.trim();
+        const effectiveOverride = runtimeOverride || settingsPrompt || null;
+        const hasOverride = !!effectiveOverride;
         const stagePrompts = buildInsightsStagePrompts(props.context, roleMode, kbFlags);
         const prompts: string[] = hasOverride
-            ? [buildInsightsPrompt(props.context, overridePrompt, roleMode)]
+            ? [buildInsightsPrompt(props.context, effectiveOverride!, roleMode)]
             : stagePrompts.stages;
-        // For chip / custom-prompt overrides, use the chip's friendly label as
-        // the stage title so the unified ProgressIndicator can show
-        // "Comparing periods…" instead of a generic "Response". progressVocab
-        // maps common chip phrases to friendly icon + verb forms.
+        // For chip / Adjust overrides use the chip label. For settings-level prompt
+        // use "Custom Insights" as the progress title. Default pipeline uses stage titles.
         const titles: string[] = hasOverride
-            ? [overrideTitle?.trim() || "Custom request"]
+            ? [runtimeOverride ? (overrideTitle?.trim() || "Custom request") : "Custom Insights"]
             : stagePrompts.titles;
 
         // Initialise per-stage status. Stage 0 starts "running", the rest
