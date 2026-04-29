@@ -29,6 +29,25 @@ import { SetupStep5Guided } from "./setupStep5Guided";
 import { SectionGEditor } from "./setupStep5SectionG";
 import { fetchSpace, computeDiff } from "./genieSpaceSync";
 import { parseSerializedSpace, stringifySerializedSpace, SerializedSpace } from "./genieSpaceTypes";
+import { parseCustomSections, HybridCustomSection, buildHybridInsightsStagePrompts } from "./visualHelpers";
+
+// 49.18 / IDEA-037 phase 2 — Common analytics domains the visual offers as a
+// dropdown in Section A so authors can pick a preset instead of typing free
+// text. "Custom…" reveals a text input for anything not in the list.
+export const DOMAIN_PRESETS: string[] = [
+    "Sales Performance",
+    "Marketing Analytics",
+    "Operations & Logistics",
+    "Supply Chain Operations",
+    "Customer Success",
+    "Financial Performance",
+    "HR Analytics",
+    "Hospital Operations",
+    "Retail Performance",
+    "Manufacturing Quality",
+    "Education Analytics",
+    "Public Sector Programs"
+];
 
 // ────────────────────────────────────────────────────────────────────────
 // Public types
@@ -583,6 +602,224 @@ export interface SetupStep5Props {
 }
 
 export type Step5Mode = "guided" | "advanced";
+// ────────────────────────────────────────────────────────────────────────
+// 49.18 / IDEA-037 phase 2 — Hybrid Insights authoring UI
+//
+// Three components let an author configure the AI Insights output without
+// knowing the prompt-engineering specifics:
+//   1. <DomainPicker>        — preset dropdown + Custom… escape hatch.
+//   2. <CustomSectionsEditor> — section-list editor with Add/Edit/Delete.
+//   3. <HybridPreview>        — collapsible synthesised stage prompt preview.
+// ────────────────────────────────────────────────────────────────────────
+
+export function DomainPicker(props: { value: string; onChange: (v: string) => void }) {
+    const trimmed = props.value.trim();
+    const isPreset = DOMAIN_PRESETS.includes(trimmed);
+    const [mode, setMode] = React.useState<"preset" | "custom">(
+        !trimmed ? "preset" : isPreset ? "preset" : "custom"
+    );
+    return (
+        <div className="gn-setup-domain-picker">
+            <select
+                value={mode === "custom" ? "__custom__" : trimmed}
+                onChange={e => {
+                    const v = e.target.value;
+                    if (v === "__custom__") { setMode("custom"); return; }
+                    setMode("preset");
+                    props.onChange(v);
+                }}
+            >
+                <option value="">— Pick a domain (or leave blank) —</option>
+                {DOMAIN_PRESETS.map(d => <option key={d} value={d}>{d}</option>)}
+                <option value="__custom__">Custom…</option>
+            </select>
+            {mode === "custom" && (
+                <input
+                    type="text"
+                    value={trimmed}
+                    onChange={e => props.onChange(e.target.value)}
+                    placeholder="e.g. Logistics, Supply Chain Operations"
+                    style={{ marginTop: "6px", width: "100%" }}
+                />
+            )}
+        </div>
+    );
+}
+
+export function CustomSectionsEditor(props: { value: string; onChange: (json: string) => void }) {
+    const sections = parseCustomSections(props.value);
+    const update = (next: HybridCustomSection[]) => props.onChange(JSON.stringify(next));
+    const [editingIdx, setEditingIdx] = React.useState<number | null>(null);
+    const [adding, setAdding] = React.useState(false);
+    const [draftName, setDraftName] = React.useState("");
+    const [draftInstr, setDraftInstr] = React.useState("");
+
+    const startAdd = () => {
+        setAdding(true);
+        setEditingIdx(null);
+        setDraftName("");
+        setDraftInstr("");
+    };
+    const startEdit = (i: number) => {
+        setEditingIdx(i);
+        setAdding(false);
+        setDraftName(sections[i].name);
+        setDraftInstr(sections[i].instruction);
+    };
+    const cancelDraft = () => {
+        setEditingIdx(null);
+        setAdding(false);
+        setDraftName("");
+        setDraftInstr("");
+    };
+    const saveDraft = () => {
+        const name = draftName.trim();
+        const instruction = draftInstr.trim();
+        if (!name || !instruction) return;
+        if (adding) {
+            update([...sections, { name, instruction }]);
+        } else if (editingIdx !== null) {
+            update(sections.map((s, j) => j === editingIdx ? { name, instruction } : s));
+        }
+        cancelDraft();
+    };
+    const deleteSection = (i: number) => update(sections.filter((_, j) => j !== i));
+    const moveUp = (i: number) => {
+        if (i === 0) return;
+        const next = [...sections];
+        [next[i - 1], next[i]] = [next[i], next[i - 1]];
+        update(next);
+    };
+    const moveDown = (i: number) => {
+        if (i === sections.length - 1) return;
+        const next = [...sections];
+        [next[i], next[i + 1]] = [next[i + 1], next[i]];
+        update(next);
+    };
+
+    return (
+        <div className="gn-setup-section-list">
+            {sections.length === 0 && !adding && (
+                <div className="gn-setup-section-list-empty">
+                    No custom sections yet. The AI will produce only the universal
+                    sections (HEADLINE + KPI SNAPSHOT, TRENDS, RISKS, RECOMMENDED ACTIONS).
+                </div>
+            )}
+            {sections.map((s, i) => (
+                <div key={i} className={`gn-setup-section-card${editingIdx === i ? " gn-setup-section-card--editing" : ""}`}>
+                    {editingIdx === i ? (
+                        <DraftForm
+                            name={draftName} setName={setDraftName}
+                            instr={draftInstr} setInstr={setDraftInstr}
+                            onSave={saveDraft} onCancel={cancelDraft}
+                        />
+                    ) : (
+                        <>
+                            <div className="gn-setup-section-card-head">
+                                <strong>## {s.name.toUpperCase()}</strong>
+                                <div className="gn-setup-section-card-actions">
+                                    <button type="button" onClick={() => moveUp(i)} disabled={i === 0} title="Move up">↑</button>
+                                    <button type="button" onClick={() => moveDown(i)} disabled={i === sections.length - 1} title="Move down">↓</button>
+                                    <button type="button" onClick={() => startEdit(i)} title="Edit">Edit</button>
+                                    <button type="button" onClick={() => deleteSection(i)} title="Delete" className="gn-setup-section-card-delete">Delete</button>
+                                </div>
+                            </div>
+                            <div className="gn-setup-section-card-instr">{s.instruction}</div>
+                        </>
+                    )}
+                </div>
+            ))}
+            {adding && (
+                <div className="gn-setup-section-card gn-setup-section-card--editing">
+                    <DraftForm
+                        name={draftName} setName={setDraftName}
+                        instr={draftInstr} setInstr={setDraftInstr}
+                        onSave={saveDraft} onCancel={cancelDraft}
+                    />
+                </div>
+            )}
+            {!adding && editingIdx === null && (
+                <button type="button" className="gn-setup-section-add" onClick={startAdd}>
+                    + Add custom section
+                </button>
+            )}
+        </div>
+    );
+}
+
+function DraftForm(props: {
+    name: string; setName: (v: string) => void;
+    instr: string; setInstr: (v: string) => void;
+    onSave: () => void; onCancel: () => void;
+}) {
+    return (
+        <div className="gn-setup-section-draft">
+            <label>
+                <span>Section name</span>
+                <input
+                    type="text"
+                    value={props.name}
+                    onChange={e => props.setName(e.target.value)}
+                    placeholder="e.g. GAP ANALYSIS · OTIF DRIVERS · ROOT CAUSES"
+                />
+            </label>
+            <label>
+                <span>Instruction</span>
+                <textarea
+                    rows={3}
+                    value={props.instr}
+                    onChange={e => props.setInstr(e.target.value)}
+                    placeholder="e.g. Identify the largest gap between target and actual OTIF; bold the affected SKU family. Max 25 words."
+                />
+            </label>
+            <div className="gn-setup-section-draft-actions">
+                <button type="button" onClick={props.onSave} disabled={!props.name.trim() || !props.instr.trim()} className="gn-pill gn-pill--primary">Save</button>
+                <button type="button" onClick={props.onCancel} className="gn-pill">Cancel</button>
+            </div>
+        </div>
+    );
+}
+
+export function HybridPreview(props: { domain: string; customSectionsJson: string }) {
+    const customSections = parseCustomSections(props.customSectionsJson);
+    if (!props.domain.trim() && customSections.length === 0) return null;
+    // Build a synthetic context with placeholders so the preview shows what
+    // the AI prompt will look like at runtime. Real bindings populate the
+    // {dims}/{meas} slots when the visual actually runs.
+    const synthContext = {
+        dimensions: { "[bound dimensions]": null } as Record<string, unknown>,
+        measures: { "[bound measures]": null } as Record<string, unknown>,
+        boundFieldNames: [],
+        availableFilters: [],
+        safeContextText: "",
+        mandatoryScopeText: ""
+    };
+    const stages = buildHybridInsightsStagePrompts(
+        synthContext as Parameters<typeof buildHybridInsightsStagePrompts>[0],
+        props.domain,
+        customSections,
+        "viewer" as Parameters<typeof buildHybridInsightsStagePrompts>[3],
+        { enabled: true, charts: true, stats: true, reporting: true }
+    );
+    return (
+        <details className="gn-setup-hybrid-preview">
+            <summary>🔍 Preview synthesized prompt ({stages.titles.length} stages)</summary>
+            <div className="gn-setup-hybrid-preview-body">
+                <p className="gn-setup-field-hint">
+                    What the AI will receive at runtime, with <code>[bound dimensions]</code>
+                    and <code>[bound measures]</code> replaced by your actual Power BI bindings.
+                </p>
+                {stages.titles.map((t, i) => (
+                    <details key={i} className="gn-setup-hybrid-preview-stage">
+                        <summary><strong>Stage {i + 1}</strong> — {t}</summary>
+                        <pre>{stages.stages[i]}</pre>
+                    </details>
+                ))}
+            </div>
+        </details>
+    );
+}
+
 const STEP5_MODE_LS_KEY = "dwd-setup-step5-mode";
 
 /** Read the persisted Step 5 mode from localStorage. New PBIPs default to
@@ -1231,6 +1468,8 @@ export function SetupStep5(props: SetupStep5Props) {
                 const fDomainGuidance = findMeta("domainGuidance");
                 const fSendContext = findMeta("sendContextToGenie");
                 const fInsightsPrompt = findMeta("insightsPrompt");
+                const fInsightsDomain = findMeta("insightsDomain");
+                const fInsightsCustomSections = findMeta("insightsCustomSections");
                 const fCacheTtl = findMeta("insightsCacheTtlMinutes");
                 const fRefresh = findMeta("refreshInsights");
                 return (
@@ -1319,27 +1558,76 @@ export function SetupStep5(props: SetupStep5Props) {
                                 />
                             </FieldRow>
 
+                            {/* 49.18 / IDEA-037 phase 2 — Hybrid Insights authoring.
+                                Domain dropdown + structured Custom Sections editor +
+                                synthesised prompt preview. The legacy insightsPrompt
+                                field below is now the "advanced override" escape hatch. */}
+                            <FieldRow
+                                name={fInsightsDomain.name as string}
+                                label={fInsightsDomain.label}
+                                optional
+                                hint={<>Pick a preset or type your own. Colours the universal AI Insights sections (HEADLINE / TRENDS / RISKS / RECOMMENDED ACTIONS) with the right vocabulary so the same visual works on any dataset.</>}
+                                example={fInsightsDomain.example}
+                                preview={fInsightsDomain.preview?.(draft)}
+                                helpBody={
+                                    <>
+                                        <p><strong>What it does:</strong> tells the AI what kind of analytics this is so it can frame the headline / drivers / risks / actions in the right business language.</p>
+                                        <p><strong>Generic sections, domain language:</strong> the visual always emits HEADLINE + KPI SNAPSHOT, TRENDS, RISKS, and RECOMMENDED ACTIONS — these work for any dataset. The Domain label just changes the vocabulary used inside them.</p>
+                                        <p><strong>Leave blank:</strong> AI uses generic "analytics" framing. Functional but plainer.</p>
+                                        <p><strong>Custom Sections (below):</strong> add domain-specific sections like GAP ANALYSIS or OTIF DRIVERS that sit between TRENDS and RISKS.</p>
+                                    </>
+                                }
+                            >
+                                <DomainPicker
+                                    value={draft.insightsDomain || ""}
+                                    onChange={v => setField("insightsDomain", v)}
+                                />
+                            </FieldRow>
+
+                            <FieldRow
+                                name={fInsightsCustomSections.name as string}
+                                label={fInsightsCustomSections.label}
+                                optional
+                                hint={<>Domain-specific sections injected between TRENDS and RISKS. Each section becomes a card in the AI Insights output.</>}
+                                preview={fInsightsCustomSections.preview?.(draft)}
+                                helpBody={
+                                    <>
+                                        <p><strong>Pipeline order:</strong> HEADLINE+KPI → TRENDS → <em>{`{your custom sections}`}</em> → RISKS → RECOMMENDED ACTIONS.</p>
+                                        <p><strong>Section name:</strong> short, all-caps preferred (auto-uppercased). Trend-pill decoration fires for measurement-flavoured names like KPI, METRICS, SCORECARD, PERFORMANCE — narrative names like GAP ANALYSIS or ROOT CAUSES are rendered without pill decoration.</p>
+                                        <p><strong>Instruction:</strong> tell the AI exactly what to put in this section. Specify format (pipe table / bullets / numbered list), columns, max-word count, what to bold. Reference bound metrics and dimensions; the visual will inject the actual column names automatically.</p>
+                                        <p><strong>Reorder:</strong> use ↑/↓ buttons. Empty list → universal sections only.</p>
+                                    </>
+                                }
+                            >
+                                <CustomSectionsEditor
+                                    value={draft.insightsCustomSections || "[]"}
+                                    onChange={v => setField("insightsCustomSections", v)}
+                                />
+                            </FieldRow>
+
+                            <HybridPreview
+                                domain={draft.insightsDomain || ""}
+                                customSectionsJson={draft.insightsCustomSections || "[]"}
+                            />
+
                             <FieldRow
                                 name={fInsightsPrompt.name as string}
                                 label={fInsightsPrompt.label}
                                 optional
-                                hint={<>Leave blank → default 5-stage pipeline. Set a prompt → single call; you own the section structure and focus entirely.</>}
+                                hint={<>Power-user escape hatch. Sent verbatim to the AI as a single call when set — bypasses Domain + Custom Sections entirely. For most use cases, leave blank and use Domain + Custom Sections (above) for a portable, dataset-aware multi-stage progressive run.</>}
                                 example={fInsightsPrompt.example}
                                 preview={fInsightsPrompt.preview?.(draft)}
                                 helpBody={
                                     <>
-                                        <p><strong>Two modes:</strong></p>
-                                        <ul>
-                                            <li><strong>Blank (default)</strong> — the visual runs a fixed 5-stage pipeline: <em>HEADLINE + KPI SNAPSHOT → TRENDS → DRIVERS → RISKS → RECOMMENDED ACTIONS</em>. Each stage is a separate Genie call; cards appear progressively as each returns.</li>
-                                            <li><strong>Prompt set</strong> — the visual makes a single Genie call using exactly your text. You define what comes back: sections, depth, tone, focus.</li>
-                                        </ul>
-                                        <p><strong>How to structure a custom prompt:</strong> use <code>## SECTION NAME</code> headings to tell Genie what sections to produce — the renderer automatically cards each one. Start each section instruction on the next line.</p>
-                                        <p><strong>Example — executive KPI dashboard:</strong></p>
-                                        <pre>{`## REVENUE SUMMARY\nTop-line sales and margin vs prior period. Use ▲/▼ and bold the key number.\n\n## REGIONAL BREAKDOWN\nPipe table: Region | Revenue | Margin % | vs Prior. Top 5 regions only.\n\n## KEY RISKS\nTop 3 risks as bullets. Lead each with the risk in bold, ≤15 words.`}</pre>
-                                        <p><strong>Trend pill decoration (▲/▼ on numbers):</strong> pills fire automatically in sections named <em>HEADLINE, KPI SNAPSHOT, TRENDS, RISKS, PERFORMANCE, METRICS, SCORECARD, SUMMARY, OVERVIEW, KPI</em>. Any other section name suppresses pills — so <em>## NEXT STEPS</em> or <em>## ACTION ITEMS</em> will never decorate imperative text with arrows.</p>
-                                        <p><strong>Priority order at runtime:</strong> Adjust-box or chip click overrides this setting for that run only. Setting a prompt here is the author-level default; viewers can still use Adjust to request a different view.</p>
-                                        <p><strong>Cache:</strong> changing this prompt busts the cache automatically — no manual refresh needed. Clearing it back to blank also busts the cache and restores the 5-stage pipeline.</p>
-                                        <p><strong>No effect</strong> in Chat-only mode (Section 0). Domain guidance (above) still applies to every call.</p>
+                                        <p><strong>Three modes (priority order at runtime):</strong></p>
+                                        <ol>
+                                            <li><strong>Adjust-box / chip click</strong> (runtime only) — single call.</li>
+                                            <li><strong>Custom prompt set here</strong> (advanced override) — single call, this prompt sent verbatim.</li>
+                                            <li><strong>Hybrid pipeline</strong> (default) — Domain + Custom Sections drive a multi-stage progressive run that auto-adapts to bound bindings. Used when this field is blank.</li>
+                                        </ol>
+                                        <p><strong>When to use the override:</strong> very specific output structures the hybrid pipeline can't produce, prompt-engineering experiments, or one-off comparisons. Otherwise prefer the hybrid above — it's portable across datasets.</p>
+                                        <p><strong>Cache:</strong> changing this prompt busts the cache automatically.</p>
+                                        <p><strong>No effect</strong> in Chat-only mode (Section 0).</p>
                                     </>
                                 }
                             >
@@ -1347,7 +1635,7 @@ export function SetupStep5(props: SetupStep5Props) {
                                     rows={4}
                                     value={draft.insightsPrompt}
                                     onChange={e => setField("insightsPrompt", e.target.value)}
-                                    placeholder="e.g. Summarise key KPIs, highlight trends, and flag any risks or anomalies."
+                                    placeholder="(leave blank — use Domain + Custom Sections above for portable, dataset-aware insights)"
                                 />
                             </FieldRow>
 
