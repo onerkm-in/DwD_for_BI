@@ -341,7 +341,7 @@
             "insightsPrompt": {
               "expr": {
                 "Literal": {
-                  "Value": "'Generate a board-ready cross-domain health report covering Sales, Customer, Operations and HSE. Format: (1) one-paragraph executive summary, (2) headline KPIs (Sales YTD, Sales YoY %, Profit Margin, Return Rate, Avg Days to Ship), (3) the single biggest opportunity, (4) the single biggest risk, (5) one recommended action. Cite which space supplied each fact.'"
+                  "Value": "'Produce a board-ready executive briefing as exactly these markdown sections in this order: ## EXECUTIVE SUMMARY (one paragraph max 40 words, bottom-line-up-front, bold the headline figure, lead with on-track / at-risk / off-track judgement); ## SCORECARD (pipe table Domain | Headline KPI | Status | Key Watchpoint with rows for Sales, Customer, Operations, HSE; status 🟢/🟡/🔴); ## TOP DRIVERS (3 bullets explaining what is moving the numbers, bold the driver, max 20 words each, cite which domain contributed); ## EMERGING RISKS (3 bullets ranked by severity, bold the risk, max 20 words each including likelihood and exposure size); ## STRATEGIC ACTIONS (3 numbered actions for the leadership team, each with imperative verb, owner function, expected outcome window, max 30 words each). Start directly with ## EXECUTIVE SUMMARY.'"
                 }
               }
             },
@@ -412,20 +412,6 @@
               "expr": {
                 "Literal": {
                   "Value": "false"
-                }
-              }
-            },
-            "supervisorSynthesisProfile": {
-              "expr": {
-                "Literal": {
-                  "Value": "'supervisor'"
-                }
-              }
-            },
-            "supervisorAutoFusion": {
-              "expr": {
-                "Literal": {
-                  "Value": "true"
                 }
               }
             }

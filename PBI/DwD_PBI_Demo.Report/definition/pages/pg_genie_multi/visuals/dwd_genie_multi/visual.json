@@ -370,7 +370,7 @@
             "insightsPrompt": {
               "expr": {
                 "Literal": {
-                  "Value": "'Generate a cross-domain operations & customer health summary. Cover: (1) revenue and margin headlines from Sales space, (2) segment-level returns from Customer space, (3) shipping SLA outliers from Ops space, (4) any HSE incident flag from HSE space if surfaced. End with one cross-functional recommendation. Keep to 8 bullets.'"
+                  "Value": "'Produce a cross-domain business health briefing as exactly these markdown sections in this order: ## CROSS-DOMAIN HEADLINE (one sentence, bold the most material number from any domain, use ▲/▼); ## SALES PULSE (pipe table Metric | Value | Δ vs Prior | Status with Total Sales, Profit Margin, Top Region; status 🟢/🟡/🔴); ## CUSTOMER PULSE (pipe table same columns with Active Customers, Repeat Rate, Top Segment); ## OPS PULSE (pipe table same columns with Avg Ship Days, Return Rate, Fulfilment Score); ## HSE PULSE (pipe table same columns with Incidents, Safety Score, Compliance %); ## CROSS-DOMAIN INSIGHTS (3 bullets, each leading with a bold cross-domain relationship, max 25 words, for example **High return rate in Tables** is dragging Furniture margin); ## RECOMMENDED ACTIONS (3 numbered actions, each tagged with the responsible function — Sales / Customer / Ops / HSE — max 25 words each). Start directly with ## CROSS-DOMAIN HEADLINE.'"
                 }
               }
             },
@@ -497,20 +497,6 @@
               "expr": {
                 "Literal": {
                   "Value": "''"
-                }
-              }
-            },
-            "supervisorSynthesisProfile": {
-              "expr": {
-                "Literal": {
-                  "Value": "'sales'"
-                }
-              }
-            },
-            "supervisorAutoFusion": {
-              "expr": {
-                "Literal": {
-                  "Value": "false"
                 }
               }
             }

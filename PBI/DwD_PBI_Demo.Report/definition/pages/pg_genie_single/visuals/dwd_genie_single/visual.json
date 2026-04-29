@@ -2,11 +2,11 @@
   "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.8.0/schema.json",
   "name": "dwd_genie_single",
   "position": {
-    "x": 412,
-    "y": 56,
+    "x": 411.87583041430122,
+    "y": 55.6588960019326,
     "z": 0,
-    "height": 556,
-    "width": 856
+    "height": 664.56721826307523,
+    "width": 856.03382050972334
   },
   "visual": {
     "visualType": "genieChatVisual87799D3556EA4890BCBE3FF9F9A095F5",
@@ -245,14 +245,14 @@
             "darkMode": {
               "expr": {
                 "Literal": {
-                  "Value": "false"
+                  "Value": "true"
                 }
               }
             },
             "useReportTheme": {
               "expr": {
                 "Literal": {
-                  "Value": "true"
+                  "Value": "false"
                 }
               }
             },
@@ -308,7 +308,7 @@
             "insightsPrompt": {
               "expr": {
                 "Literal": {
-                  "Value": "'Generate a board-ready insights summary of the current Sales Performance scope. Cover: (1) headline KPIs (Total Sales, Total Profit, Profit Margin), (2) top 3 regions by revenue and the worst-performing region by margin, (3) category mix and any sub-category that turned profit-negative, (4) one growth opportunity and one risk to flag. Keep to 6 bullets.'"
+                  "Value": "'Produce a structured Sales Performance briefing as exactly these markdown sections in this order: ## HEADLINE (one sentence on overall sales vs prior period, bold the key number, use ▲/▼); ## KPI SNAPSHOT (pipe table KPI | Current | Prior | Δ % | Status, covering Total Sales, Total Profit, Profit Margin, Order Count; status 🟢 on-track / 🟡 watch / 🔴 at-risk); ## REGIONAL BREAKDOWN (pipe table Region | Revenue | Margin % | vs Prior, top 5 by revenue, bold the worst margin region); ## CATEGORY MIX (pipe table Category | Sales | Profit | Margin %, then a bullet listing any profit-negative sub-category); ## OPPORTUNITIES (3 numbered items, bold the segment, max 20 words each); ## RISKS (3 bullets, bold the risk, max 15 words each); ## RECOMMENDED ACTIONS (3 numbered actions for a sales manager this week, with imperative verb, specific target, expected impact, max 25 words each). Start directly with ## HEADLINE.'"
                 }
               }
             },
@@ -376,6 +376,21 @@
               }
             },
             "multiSpaceEnabled": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
               "expr": {
                 "Literal": {
                   "Value": "false"

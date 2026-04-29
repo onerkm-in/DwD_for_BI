@@ -17,7 +17,11 @@
             {
               "field": {
                 "Column": {
-                  "Expression": { "SourceRef": { "Entity": "DimGeography" } },
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "DimGeography"
+                    }
+                  },
                   "Property": "region"
                 }
               },
@@ -26,7 +30,11 @@
             {
               "field": {
                 "Column": {
-                  "Expression": { "SourceRef": { "Entity": "DimProduct" } },
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "DimProduct"
+                    }
+                  },
                   "Property": "category"
                 }
               },
@@ -35,7 +43,11 @@
             {
               "field": {
                 "Column": {
-                  "Expression": { "SourceRef": { "Entity": "DimCustomer" } },
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "DimCustomer"
+                    }
+                  },
                   "Property": "segment"
                 }
               },
@@ -48,7 +60,11 @@
             {
               "field": {
                 "Measure": {
-                  "Expression": { "SourceRef": { "Entity": "_Measures" } },
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Measures"
+                    }
+                  },
                   "Property": "Total Sales"
                 }
               },
@@ -57,7 +73,11 @@
             {
               "field": {
                 "Measure": {
-                  "Expression": { "SourceRef": { "Entity": "_Measures" } },
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Measures"
+                    }
+                  },
                   "Property": "Total Profit"
                 }
               },
@@ -66,7 +86,11 @@
             {
               "field": {
                 "Measure": {
-                  "Expression": { "SourceRef": { "Entity": "_Measures" } },
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Measures"
+                    }
+                  },
                   "Property": "Profit Margin"
                 }
               },
@@ -75,7 +99,11 @@
             {
               "field": {
                 "Measure": {
-                  "Expression": { "SourceRef": { "Entity": "_Measures" } },
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Measures"
+                    }
+                  },
                   "Property": "Order Count"
                 }
               },
@@ -88,7 +116,11 @@
             {
               "field": {
                 "Measure": {
-                  "Expression": { "SourceRef": { "Entity": "_Measures" } },
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Measures"
+                    }
+                  },
                   "Property": "User Identity"
                 }
               },
@@ -101,7 +133,11 @@
             {
               "field": {
                 "Measure": {
-                  "Expression": { "SourceRef": { "Entity": "_Measures" } },
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Measures"
+                    }
+                  },
                   "Property": "User Role"
                 }
               },
@@ -115,39 +151,237 @@
       "genieSettings": [
         {
           "properties": {
-            "connectionMode":       { "expr": { "Literal": { "Value": "'direct'" } } },
-            "host":                 { "expr": { "Literal": { "Value": "'https://dbc-f88d29ce-4aa2.cloud.databricks.com'" } } },
-            "apiBaseUrl":           { "expr": { "Literal": { "Value": "''" } } },
-            "assistantProfile":     { "expr": { "Literal": { "Value": "''" } } },
-            "token":                { "expr": { "Literal": { "Value": "'dapiab25bc3ecd8f789192136ebddb9318b7'" } } },
-            "spaceId":              { "expr": { "Literal": { "Value": "'01f13fe275b515608abb4182d0a37373'" } } },
-            "warehouseId":          { "expr": { "Literal": { "Value": "'6510da50329f1e85'" } } },
-            "proxyKey":             { "expr": { "Literal": { "Value": "''" } } },
-            "authMode":             { "expr": { "Literal": { "Value": "'sharedPat'" } } },
-            "sendContextToGenie":   { "expr": { "Literal": { "Value": "true" } } },
-            "genieFields":          { "expr": { "Literal": { "Value": "'order_id, order_date, customer_id, customer_name, segment, product_id, product_name, category, sub_category, region, state, city, ship_mode, sales, quantity, discount, profit, profit_margin, is_returned'" } } },
-            "domainGuidance":       { "expr": { "Literal": { "Value": "'You are running in DIRECT mode against a single Genie space without a proxy. The browser holds the PAT — never expose it in answers, logs, or example SQL. Always answer in the context of selected report filters (region, category, segment, year). Cite figures with USD currency and 2 decimal places. When a question is ambiguous, ask for the missing dimension before generating SQL. Surface top opportunities (highest growth) and risks (negative-margin sub-categories). Never invent columns that are not in genieFields.'" } } },
-            "insightsPrompt":       { "expr": { "Literal": { "Value": "'Generate a board-ready insights summary of the current scope. Cover: (1) headline KPIs (Total Sales, Total Profit, Profit Margin), (2) top 3 regions by revenue and the worst-performing region by margin, (3) category mix and any sub-category that turned profit-negative, (4) one growth opportunity and one risk to flag. Keep to 6 bullets.'" } } },
-            "showSql":              { "expr": { "Literal": { "Value": "true" } } },
-            "showTrace":            { "expr": { "Literal": { "Value": "true" } } },
-            "showGuidedFilters":    { "expr": { "Literal": { "Value": "true" } } },
-            "allowReportActions":   { "expr": { "Literal": { "Value": "true" } } },
-            "devMode":              { "expr": { "Literal": { "Value": "true" } } },
-            "darkMode":             { "expr": { "Literal": { "Value": "false" } } },
-            "useReportTheme":       { "expr": { "Literal": { "Value": "true" } } },
-            "themeName":            { "expr": { "Literal": { "Value": "'default'" } } },
-            "kbEnabled":            { "expr": { "Literal": { "Value": "true" } } },
-            "kbChartRules":         { "expr": { "Literal": { "Value": "true" } } },
-            "kbStatRules":          { "expr": { "Literal": { "Value": "true" } } },
-            "kbReportingRules":     { "expr": { "Literal": { "Value": "true" } } },
-            "ucRowFiltersEnforced": { "expr": { "Literal": { "Value": "false" } } },
-            "ucColumnMasksEnforced":{ "expr": { "Literal": { "Value": "false" } } },
-            "showSetupAccess":      { "expr": { "Literal": { "Value": "true" } } },
-            "uiScale":              { "expr": { "Literal": { "Value": "'normal'" } } },
-            "compactMode":          { "expr": { "Literal": { "Value": "'auto'" } } },
-            "headerTitle":          { "expr": { "Literal": { "Value": "'Genie Direct (PAT)'" } } },
-            "headerSubtitle":       { "expr": { "Literal": { "Value": "'Browser → Genie REST. Fill PAT, Space ID, Warehouse via Setup tab.'" } } },
-            "multiSpaceEnabled":    { "expr": { "Literal": { "Value": "false" } } }
+            "connectionMode": {
+              "expr": {
+                "Literal": {
+                  "Value": "'direct'"
+                }
+              }
+            },
+            "host": {
+              "expr": {
+                "Literal": {
+                  "Value": "'https://dbc-f88d29ce-4aa2.cloud.databricks.com'"
+                }
+              }
+            },
+            "apiBaseUrl": {
+              "expr": {
+                "Literal": {
+                  "Value": "''"
+                }
+              }
+            },
+            "assistantProfile": {
+              "expr": {
+                "Literal": {
+                  "Value": "''"
+                }
+              }
+            },
+            "token": {
+              "expr": {
+                "Literal": {
+                  "Value": "'dapiab25bc3ecd8f789192136ebddb9318b7'"
+                }
+              }
+            },
+            "spaceId": {
+              "expr": {
+                "Literal": {
+                  "Value": "'01f13fe275b515608abb4182d0a37373'"
+                }
+              }
+            },
+            "warehouseId": {
+              "expr": {
+                "Literal": {
+                  "Value": "'6510da50329f1e85'"
+                }
+              }
+            },
+            "proxyKey": {
+              "expr": {
+                "Literal": {
+                  "Value": "''"
+                }
+              }
+            },
+            "authMode": {
+              "expr": {
+                "Literal": {
+                  "Value": "'sharedPat'"
+                }
+              }
+            },
+            "sendContextToGenie": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "genieFields": {
+              "expr": {
+                "Literal": {
+                  "Value": "'order_id, order_date, customer_id, customer_name, segment, product_id, product_name, category, sub_category, region, state, city, ship_mode, sales, quantity, discount, profit, profit_margin, is_returned'"
+                }
+              }
+            },
+            "domainGuidance": {
+              "expr": {
+                "Literal": {
+                  "Value": "'You are running in DIRECT mode against a single Genie space without a proxy. The browser holds the PAT — never expose it in answers, logs, or example SQL. Always answer in the context of selected report filters (region, category, segment, year). Cite figures with USD currency and 2 decimal places. When a question is ambiguous, ask for the missing dimension before generating SQL. Surface top opportunities (highest growth) and risks (negative-margin sub-categories). Never invent columns that are not in genieFields.'"
+                }
+              }
+            },
+            "insightsPrompt": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Produce a structured Sales Performance briefing (Direct mode) as exactly these markdown sections in this order: ## HEADLINE (one sentence on overall sales vs prior period, bold the key number, use ▲/▼); ## KPI SNAPSHOT (pipe table KPI | Current | Prior | Δ % | Status, covering Total Sales, Total Profit, Profit Margin, Order Count; status 🟢 on-track / 🟡 watch / 🔴 at-risk); ## REGIONAL BREAKDOWN (pipe table Region | Revenue | Margin % | vs Prior, top 5 by revenue, bold the worst margin region); ## CATEGORY MIX (pipe table Category | Sales | Profit | Margin %, then a bullet listing any profit-negative sub-category); ## OPPORTUNITIES (3 numbered items, bold the segment, max 20 words each); ## RISKS (3 bullets, bold the risk, max 15 words each); ## RECOMMENDED ACTIONS (3 numbered actions for a sales manager this week, with imperative verb, specific target, expected impact, max 25 words each). Start directly with ## HEADLINE.'"
+                }
+              }
+            },
+            "showSql": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "showTrace": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "showGuidedFilters": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "allowReportActions": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "devMode": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "darkMode": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            },
+            "useReportTheme": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "themeName": {
+              "expr": {
+                "Literal": {
+                  "Value": "'default'"
+                }
+              }
+            },
+            "kbEnabled": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "kbChartRules": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "kbStatRules": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "kbReportingRules": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "ucRowFiltersEnforced": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            },
+            "ucColumnMasksEnforced": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            },
+            "showSetupAccess": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "uiScale": {
+              "expr": {
+                "Literal": {
+                  "Value": "'normal'"
+                }
+              }
+            },
+            "compactMode": {
+              "expr": {
+                "Literal": {
+                  "Value": "'auto'"
+                }
+              }
+            },
+            "headerTitle": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Genie Direct (PAT)'"
+                }
+              }
+            },
+            "headerSubtitle": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Browser → Genie REST. Fill PAT, Space ID, Warehouse via Setup tab.'"
+                }
+              }
+            },
+            "multiSpaceEnabled": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            }
           }
         }
       ]
