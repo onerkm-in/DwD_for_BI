@@ -115,10 +115,10 @@ const SECTION_A: FieldMeta[] = [
     {
         name: "insightsPrompt", section: "A",
         label: "Custom AI Insights prompt",
-        hint: "Override the auto-generated prompt for the AI Insights tab. Leave blank for the default 5-stage descriptive summary.",
-        example: "e.g. Summarise key KPIs, highlight trends, flag risks.",
+        hint: "Leave blank → default 5-stage pipeline (HEADLINE · KPI SNAPSHOT · TRENDS · DRIVERS · RISKS · RECOMMENDED ACTIONS). Set a prompt → single call; you control the section structure and focus entirely.",
+        example: "## REVENUE SUMMARY\nTop-line revenue and margin trend vs prior period.\n\n## KEY RISKS\nTop 3 risks with estimated impact.",
         defaultValue: "",
-        preview: d => (d.insightsPrompt || "").trim() ? "Custom prompt active" : "Using default 5-stage prompt",
+        preview: d => (d.insightsPrompt || "").trim() ? "Custom prompt active — single-stage mode" : "Default 5-stage pipeline",
     },
     {
         name: "insightsCacheTtlMinutes", section: "A",
@@ -1300,15 +1300,23 @@ export function SetupStep5(props: SetupStep5Props) {
                                 name={fInsightsPrompt.name as string}
                                 label={fInsightsPrompt.label}
                                 optional
-                                hint={<>Override the auto-generated prompt for the AI Insights tab. Leave blank to let the visual build a default descriptive summary from bound fields.</>}
+                                hint={<>Leave blank → default 5-stage pipeline. Set a prompt → single call; you own the section structure and focus entirely.</>}
                                 example={fInsightsPrompt.example}
                                 preview={fInsightsPrompt.preview?.(draft)}
                                 helpBody={
                                     <>
-                                        <p><strong>What it does:</strong> replaces the default 5-stage descriptive analytics prompt that fires on visual load. Leave blank for the bundled default which auto-builds from bound fields.</p>
-                                        <p><strong>Good prompts:</strong> name the analysis you want — "Focus on margin trends by region and recommend actions" — rather than vague asks like "summarise this".</p>
-                                        <p><strong>Cache interaction:</strong> custom prompts produce a different cache key from the default. Switching back blanks the cache for this scope.</p>
-                                        <p><strong>No effect</strong> in Chat-only mode (Section 0).</p>
+                                        <p><strong>Two modes:</strong></p>
+                                        <ul>
+                                            <li><strong>Blank (default)</strong> — the visual runs a fixed 5-stage pipeline: <em>HEADLINE + KPI SNAPSHOT → TRENDS → DRIVERS → RISKS → RECOMMENDED ACTIONS</em>. Each stage is a separate Genie call; cards appear progressively as each returns.</li>
+                                            <li><strong>Prompt set</strong> — the visual makes a single Genie call using exactly your text. You define what comes back: sections, depth, tone, focus.</li>
+                                        </ul>
+                                        <p><strong>How to structure a custom prompt:</strong> use <code>## SECTION NAME</code> headings to tell Genie what sections to produce — the renderer automatically cards each one. Start each section instruction on the next line.</p>
+                                        <p><strong>Example — executive KPI dashboard:</strong></p>
+                                        <pre>{`## REVENUE SUMMARY\nTop-line sales and margin vs prior period. Use ▲/▼ and bold the key number.\n\n## REGIONAL BREAKDOWN\nPipe table: Region | Revenue | Margin % | vs Prior. Top 5 regions only.\n\n## KEY RISKS\nTop 3 risks as bullets. Lead each with the risk in bold, ≤15 words.`}</pre>
+                                        <p><strong>Trend pill decoration (▲/▼ on numbers):</strong> pills fire automatically in sections named <em>HEADLINE, KPI SNAPSHOT, TRENDS, RISKS, PERFORMANCE, METRICS, SCORECARD, SUMMARY, OVERVIEW, KPI</em>. Any other section name suppresses pills — so <em>## NEXT STEPS</em> or <em>## ACTION ITEMS</em> will never decorate imperative text with arrows.</p>
+                                        <p><strong>Priority order at runtime:</strong> Adjust-box or chip click overrides this setting for that run only. Setting a prompt here is the author-level default; viewers can still use Adjust to request a different view.</p>
+                                        <p><strong>Cache:</strong> changing this prompt busts the cache automatically — no manual refresh needed. Clearing it back to blank also busts the cache and restores the 5-stage pipeline.</p>
+                                        <p><strong>No effect</strong> in Chat-only mode (Section 0). Domain guidance (above) still applies to every call.</p>
                                     </>
                                 }
                             >
