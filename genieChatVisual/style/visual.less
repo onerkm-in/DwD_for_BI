@@ -2845,9 +2845,9 @@
 }
 
 .gn-modal {
-    width: 90%;
-    max-width: 600px;
-    max-height: 82%;
+    width: 92%;
+    max-width: 720px;
+    max-height: 88%;
     display: flex;
     flex-direction: column;
     border-radius: @gn-radius;
@@ -2858,8 +2858,53 @@
     animation: gn-modal-in @gn-t-slow @gn-ease;
 }
 
+// 49.13 — Setup modal uses near-fullscreen by default since the form is dense
+// and the visual itself can be wide. The author-only zoom toggle below scales
+// the body further when extra density is wanted.
 .gn-modal--setup {
-    max-width: 760px;
+    width: 96%;
+    max-width: 1280px;
+    height: 92%;
+    max-height: 92%;
+}
+
+// 49.13 — author-only zoom for the Setup body. Cycles 100% → 90% → 80%
+// via the .gn-modal--setup-zoom-{100|90|80} class on .gn-modal-body.
+.gn-modal--setup .gn-modal-body.gn-modal-body--zoom-90 {
+    font-size: 0.9em;
+    .gn-setup-advanced-section { zoom: 0.9; }
+}
+.gn-modal--setup .gn-modal-body.gn-modal-body--zoom-80 {
+    font-size: 0.8em;
+    .gn-setup-advanced-section { zoom: 0.8; }
+}
+.gn-modal-zoom-toggle {
+    margin-right: 6px;
+    min-height: 24px;
+    padding: 0 8px;
+    border: 1px solid @gn-border;
+    border-radius: @gn-radius-pill;
+    background: transparent;
+    color: @gn-text-muted;
+    font-family: @gn-font;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all @gn-t-base @gn-ease;
+
+    &:hover:not(:disabled) {
+        border-color: @gn-accent;
+        color: @gn-accent;
+    }
+}
+.gn-shell--dark .gn-modal-zoom-toggle {
+    border-color: rgba(255, 255, 255, 0.22);
+    color: rgba(255, 255, 255, 0.78);
+
+    &:hover:not(:disabled) {
+        border-color: var(--gn-accent, #4691e0);
+        color: #fff;
+    }
 }
 
 @keyframes gn-modal-in {
@@ -2948,6 +2993,32 @@
     flex: 1;
     overflow: auto;
     padding: 8px 16px 16px;
+}
+
+// 49.13 — themed scrollbar for the modal body. Light mode keeps the default;
+// dark mode gets a transparent track + brighter thumb so it reads against
+// the dark surface instead of fighting it as a flat gray bar.
+.gn-shell--dark .gn-modal-body {
+    scrollbar-color: rgba(255, 255, 255, 0.35) transparent;
+    scrollbar-width: thin;
+}
+.gn-shell--dark .gn-modal-body::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+}
+.gn-shell--dark .gn-modal-body::-webkit-scrollbar-track {
+    background: transparent;
+}
+.gn-shell--dark .gn-modal-body::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.28);
+    border-radius: 6px;
+    border: 2px solid transparent;
+    background-clip: padding-box;
+
+    &:hover {
+        background: rgba(255, 255, 255, 0.55);
+        background-clip: padding-box;
+    }
 }
 
 .gn-modal-hint {

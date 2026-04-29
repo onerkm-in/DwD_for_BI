@@ -484,6 +484,23 @@ function App(props: AppProps) {
     const [historyIncludeAll, setHistoryIncludeAll] = useState(false);
     const setupPanelVisible = props.settings.showSetupAccess && devPanel === "setup";
 
+    // 49.13 — author-only zoom toggle for the Setup body. Cycles
+    // 100 → 90 → 80 → 100. Persisted in localStorage so the choice survives
+    // visual reloads. Only ever applied when Setup is the active dev panel.
+    const [setupZoom, setSetupZoom] = useState<100 | 90 | 80>(() => {
+        try {
+            const v = parseInt(localStorage.getItem("dwd.setup.zoom") || "100", 10);
+            return v === 80 ? 80 : v === 90 ? 90 : 100;
+        } catch { return 100; }
+    });
+    const cycleSetupZoom = () => {
+        setSetupZoom(prev => {
+            const next: 100 | 90 | 80 = prev === 100 ? 90 : prev === 90 ? 80 : 100;
+            try { localStorage.setItem("dwd.setup.zoom", String(next)); } catch {}
+            return next;
+        });
+    };
+
     // Setup panel state lifted to App so it survives tab switches inside the
     // Developer Tools modal (Diagnostics ↔ Session Log ↔ Setup). Otherwise the
     // SetupPanel would unmount on every tab change and lose any in-progress
@@ -2454,7 +2471,20 @@ function App(props: AppProps) {
                     <div className={`gn-modal${setupPanelVisible ? " gn-modal--setup" : ""}`} onClick={e => e.stopPropagation()}>
                         <div className="gn-modal-header">
                             <span className="gn-modal-title">Developer Tools</span>
-                            <button className="gn-modal-close" onClick={() => setShowDevModal(false)}>✕</button>
+                            <div style={{ display: "flex", alignItems: "center", gap: 0 }}>
+                                {setupPanelVisible && (
+                                    <button
+                                        type="button"
+                                        className="gn-modal-zoom-toggle"
+                                        onClick={cycleSetupZoom}
+                                        title="Cycle Setup zoom level (100% → 90% → 80%) — author-only fit-to-page aid"
+                                        aria-label={`Setup zoom level. Current ${setupZoom}%. Click to cycle.`}
+                                    >
+                                        {setupZoom}%
+                                    </button>
+                                )}
+                                <button className="gn-modal-close" onClick={() => setShowDevModal(false)}>✕</button>
+                            </div>
                         </div>
                         {/* BUG-017: Confidence indicator demoted from chat header into
                             this modal. Renders above the tab strip (before Setup) so
@@ -2522,7 +2552,7 @@ function App(props: AppProps) {
                                 </button>
                             )}
                         </div>
-                        <div className="gn-modal-body">
+                        <div className={`gn-modal-body${setupPanelVisible && setupZoom !== 100 ? ` gn-modal-body--zoom-${setupZoom}` : ""}`}>
                             {devPanel === "diagnostics" && (
                                 <pre className="gn-dev-pre">{promptContextPreview}</pre>
                             )}
