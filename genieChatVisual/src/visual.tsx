@@ -19,6 +19,7 @@ import {
     GenieConfig,
     GenieHistoryEntry,
     GenieMessage,
+    InsightsConfigSuggestion,
     OutputMode,
     ProxyHealthInfo,
     UserMode
@@ -2671,6 +2672,18 @@ function App(props: AppProps) {
                                     proxyHealth={proxyHealth}
                                     proxyHealthProbing={proxyHealthProbing}
                                     onProbeProxyHealth={probeProxyHealth}
+                                    onSuggestInsightsConfig={async () => {
+                                        // 49.20 / IDEA-037 phase 4 — feed bound bindings to the
+                                        // active backend; let the LLM classify the domain and
+                                        // suggest custom sections. Returns null on any failure
+                                        // (no client, missing config, network issue, malformed
+                                        // response) so the panel can show a friendly error.
+                                        if (!activeClient) return null;
+                                        const measures = Object.keys(props.context.measures || {});
+                                        const dimensions = Object.keys(props.context.dimensions || {});
+                                        const sample = props.context.safeContextText || "";
+                                        return activeClient.suggestInsightsConfig({ measures, dimensions, sampleContext: sample });
+                                    }}
                                 />
                             )}
                             {(!devPanel || (devPanel === "setup" && !props.settings.showSetupAccess)) && (
@@ -2702,6 +2715,8 @@ function SetupPanel(props: {
     proxyHealth: ProxyHealthInfo | null;
     proxyHealthProbing: boolean;
     onProbeProxyHealth: () => void;
+    /** 49.20 — AI-assisted introspection callback, threaded through to Section A. */
+    onSuggestInsightsConfig?: () => Promise<InsightsConfigSuggestion | null>;
 }) {
     const { isEditing, setIsEditing, draft, setDraft } = props;
 
@@ -2802,6 +2817,7 @@ function SetupPanel(props: {
                 proxyHealth={props.proxyHealth}
                 proxyHealthProbing={props.proxyHealthProbing}
                 onProbeProxyHealth={props.onProbeProxyHealth}
+                onSuggestInsightsConfig={props.onSuggestInsightsConfig}
             />
         );
     }
@@ -3008,6 +3024,7 @@ function SetupEditFlow(props: {
     proxyHealth: ProxyHealthInfo | null;
     proxyHealthProbing: boolean;
     onProbeProxyHealth: () => void;
+    onSuggestInsightsConfig?: () => Promise<InsightsConfigSuggestion | null>;
 }) {
     const { draft, setDraft, profiles, isFetchingProfiles, fetchError, revealToken, setRevealToken } = props;
     const view = decodeConnection(draft.connectionMode);
@@ -3301,7 +3318,13 @@ function SetupEditFlow(props: {
                 A → F still render exactly as before, with per-section adoption of the
                 shared FieldRow / FieldHelp / FieldPreview / SectionStatus primitives
                 landing in 48.2 → 48.5. */}
-            <SetupStep5 draft={draft} setField={setField} setBool={setBool} setNum={setNum} />
+            <SetupStep5
+                draft={draft}
+                setField={setField}
+                setBool={setBool}
+                setNum={setNum}
+                onSuggestInsightsConfig={props.onSuggestInsightsConfig}
+            />
 
             <div className="gn-setup-actions">
                 <button className="gn-btn" onClick={props.onCancel}>Cancel</button>

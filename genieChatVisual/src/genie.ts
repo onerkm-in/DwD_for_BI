@@ -175,6 +175,22 @@ interface ConversationStartResult {
     route?: AssistantRouteMeta;
 }
 
+// 49.20 / IDEA-037 phase 4 — AI-assisted introspection result. The LLM is asked
+// to look at bound dimensions/measures and propose a domain label + a few
+// domain-specific custom sections. The visual then offers the suggestion to
+// the author who can Apply, Pick & choose, or Dismiss.
+export interface InsightsConfigSuggestion {
+    /** Short domain label, e.g. "Sales Performance", "Supply Chain Operations". */
+    domain: string;
+    /** 0..1 — how confident the LLM is in the domain classification. */
+    confidence: number;
+    /** One-sentence justification (e.g. "Bound measures include lead_time_days,
+     *  fill_rate, on_time_in_full — these are characteristic supply-chain KPIs."). */
+    rationale: string;
+    /** 2-4 domain-specific section recommendations to populate insightsCustomSections. */
+    suggestedSections: { name: string; instruction: string }[];
+}
+
 interface SendOptions {
     intent?: AssistantIntent;
     contextText?: string;
@@ -418,6 +434,65 @@ export class GenieClient {
             return { ok: true, detail: `Test question completed.${proof}` };
         } catch (err: any) {
             return { ok: false, detail: err?.message ?? String(err) };
+        }
+    }
+
+    /**
+     * 49.20 / IDEA-037 phase 4 — AI-assisted introspection. Sends the bound
+     * measures + dimensions + a small sample-context blurb to the active LLM
+     * backend and asks for a structured suggestion: domain label + 2-4
+     * domain-specific custom sections that the author can Apply with one
+     * click. Strict JSON parsing with defensive fallback — malformed responses
+     * return null without throwing so the caller can show a friendly retry.
+     *
+     * Reuses the existing startConversation + waitForMessageWithProgress so
+     * the same proxy / direct / supervisor / cloud-AI paths all work without
+     * any new endpoint. The "intent" is set to "performance" so we don't
+     * pollute conversation history (intent: performance is treated as a
+     * one-shot probe, not part of the user's chat thread).
+     */
+    public async suggestInsightsConfig(args: {
+        measures: string[];
+        dimensions: string[];
+        sampleContext?: string;
+    }): Promise<InsightsConfigSuggestion | null> {
+        const measures = args.measures.filter(Boolean);
+        const dimensions = args.dimensions.filter(Boolean);
+        const sample = (args.sampleContext || "").slice(0, 500);
+
+        if (measures.length === 0 && dimensions.length === 0) return null;
+
+        const introspectionPrompt = [
+            "You are analysing a Power BI dashboard's data bindings to suggest how to structure AI Insights output for it.",
+            "",
+            `Bound measures: ${measures.length ? measures.join(", ") : "(none)"}`,
+            `Bound dimensions: ${dimensions.length ? dimensions.join(", ") : "(none)"}`,
+            sample ? `Sample context: ${sample}` : "",
+            "",
+            "Respond with strict JSON ONLY, no preamble, no code fences, no commentary:",
+            "{",
+            '  "domain": "<short label, e.g. Sales Performance, Supply Chain Operations, Hospital Operations>",',
+            '  "confidence": <number between 0.0 and 1.0>,',
+            '  "rationale": "<one sentence explaining why this domain fits the bindings>",',
+            '  "suggestedSections": [',
+            '    { "name": "<UPPERCASE_NAME>", "instruction": "<what to put in this section>" }',
+            "  ]",
+            "}",
+            "",
+            "Aim for 2 to 4 suggestedSections that are domain-specific (NOT the universal ones — HEADLINE, KPI SNAPSHOT, TRENDS, RISKS, RECOMMENDED ACTIONS — those are auto-emitted by the visual). Examples of domain-specific sections: GAP ANALYSIS for Supply Chain, COHORT BEHAVIOUR for Customer Success, REIMBURSEMENT TRENDS for Healthcare.",
+            "If the bindings are too ambiguous to classify, return domain: 'Generic Analytics' and 1-2 generic sections.",
+            "Each section instruction should reference bound metrics/dimensions where relevant — use placeholders like 'the bound revenue measure' if uncertain about exact column names."
+        ].filter(Boolean).join("\n");
+
+        try {
+            const started = await this.startConversation(introspectionPrompt, { intent: "performance" });
+            if (!started.conversationId || !started.messageId) return null;
+            const result = await this.waitForMessageWithProgress(started.conversationId, started.messageId);
+            const status = (result.status || "").toUpperCase();
+            if (status !== "COMPLETED" && status !== "DONE") return null;
+            return parseInsightsConfigSuggestion(result.content || "");
+        } catch {
+            return null;
         }
     }
 
@@ -845,4 +920,41 @@ export interface SupervisorStreamCallbacks {
     onHelperDone?:     (helper: SupervisorHelperMeta, ok: boolean, elapsedMs: number) => void;
     onSynthesisStart?: (helperCount: number) => void;
     onSynthesisDone?:  (elapsedMs: number) => void;
+}
+
+/**
+ * 49.20 / IDEA-037 phase 4 — defensive JSON parser for the AI-assisted
+ * introspection response. The LLM is asked for strict JSON, but real-world
+ * responses sometimes wrap it in code fences or preamble. This extracts the
+ * first balanced { … } block and parses it with strict-shape coercion.
+ * Returns null on any failure.
+ */
+export function parseInsightsConfigSuggestion(text: string): InsightsConfigSuggestion | null {
+    if (!text || typeof text !== "string") return null;
+    // Try to find the first { … } block. Tolerate code fences, preamble.
+    let raw = text.trim();
+    // Strip markdown fences if present
+    raw = raw.replace(/```json\s*/i, "").replace(/```/g, "").trim();
+    const firstBrace = raw.indexOf("{");
+    const lastBrace = raw.lastIndexOf("}");
+    if (firstBrace < 0 || lastBrace <= firstBrace) return null;
+    const jsonSlice = raw.slice(firstBrace, lastBrace + 1);
+    let parsed: unknown;
+    try { parsed = JSON.parse(jsonSlice); } catch { return null; }
+    if (!parsed || typeof parsed !== "object") return null;
+    const obj = parsed as { domain?: unknown; confidence?: unknown; rationale?: unknown; suggestedSections?: unknown };
+    const domain = String(obj.domain ?? "").trim();
+    const rationale = String(obj.rationale ?? "").trim();
+    const conf = Number(obj.confidence);
+    const confidence = Number.isFinite(conf) ? Math.max(0, Math.min(1, conf)) : 0.5;
+    const sectionsRaw = Array.isArray(obj.suggestedSections) ? obj.suggestedSections : [];
+    const suggestedSections = sectionsRaw
+        .filter((s): s is { name?: unknown; instruction?: unknown } => typeof s === "object" && s !== null)
+        .map(s => ({
+            name: String((s as { name?: unknown }).name ?? "").trim(),
+            instruction: String((s as { instruction?: unknown }).instruction ?? "").trim()
+        }))
+        .filter(s => s.name && s.instruction);
+    if (!domain && suggestedSections.length === 0) return null;
+    return { domain, confidence, rationale, suggestedSections };
 }

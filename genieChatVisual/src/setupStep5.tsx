@@ -30,6 +30,7 @@ import { SectionGEditor } from "./setupStep5SectionG";
 import { fetchSpace, computeDiff } from "./genieSpaceSync";
 import { parseSerializedSpace, stringifySerializedSpace, SerializedSpace } from "./genieSpaceTypes";
 import { parseCustomSections, HybridCustomSection, buildHybridInsightsStagePrompts } from "./visualHelpers";
+import { InsightsConfigSuggestion } from "./genie";
 
 // 49.18 / IDEA-037 phase 2 — Common analytics domains the visual offers as a
 // dropdown in Section A so authors can pick a preset instead of typing free
@@ -610,6 +611,11 @@ export interface SetupStep5Props {
     setField: (name: keyof SetupDraft, value: string) => void;
     setBool: (name: keyof SetupDraft, value: boolean) => void;
     setNum: (name: keyof SetupDraft, value: number) => void;
+    /** 49.20 / IDEA-037 phase 4 — optional callback to fetch an AI-assisted
+     *  config suggestion from the active backend. App.tsx provides this when
+     *  a connected client + bound context are available. When undefined, the
+     *  AI-assist mode shows a "no client available" placeholder. */
+    onSuggestInsightsConfig?: () => Promise<InsightsConfigSuggestion | null>;
 }
 
 export type Step5Mode = "guided" | "advanced";
@@ -791,6 +797,160 @@ function DraftForm(props: {
     );
 }
 
+// 49.20 / IDEA-037 phase 4 — AI-assisted introspection panel. Sits under the
+// Domain field when authoring mode is "ai-assisted". Auto-fires the
+// onSuggest callback the first time the panel mounts AND domain + sections
+// are both empty. Subsequent runs require an explicit click on "Re-suggest".
+export function AiAssistedSuggestionPanel(props: {
+    onSuggest?: () => Promise<InsightsConfigSuggestion | null>;
+    currentDomain: string;
+    currentSectionsJson: string;
+    onApplyDomain: (domain: string) => void;
+    onApplySections: (json: string) => void;
+}) {
+    const [state, setState] = React.useState<"idle" | "loading" | "ready" | "error">("idle");
+    const [suggestion, setSuggestion] = React.useState<InsightsConfigSuggestion | null>(null);
+    const [errorMsg, setErrorMsg] = React.useState("");
+    const autoFiredRef = React.useRef(false);
+
+    const isEmpty = !props.currentDomain.trim()
+        && parseCustomSections(props.currentSectionsJson).length === 0;
+
+    const runSuggest = React.useCallback(async () => {
+        if (!props.onSuggest) {
+            setState("error");
+            setErrorMsg("No active connection. Configure your AI backend in Sections C/D first, then come back here.");
+            return;
+        }
+        setState("loading");
+        setErrorMsg("");
+        try {
+            const result = await props.onSuggest();
+            if (!result) {
+                setState("error");
+                setErrorMsg("The AI did not return a usable suggestion. This usually means the bound dimensions and measures were too sparse to classify. Add more bindings or pick a Domain manually.");
+                return;
+            }
+            setSuggestion(result);
+            setState("ready");
+        } catch (err: unknown) {
+            const msg = err instanceof Error ? err.message : String(err);
+            setState("error");
+            setErrorMsg(`Suggestion request failed: ${msg}`);
+        }
+    }, [props]);
+
+    // Auto-fire once on first mount when the fields are empty AND we have
+    // a callback. Avoids spending an LLM call when the author already has
+    // a configuration they're tuning.
+    React.useEffect(() => {
+        if (autoFiredRef.current) return;
+        if (!props.onSuggest) return;
+        if (!isEmpty) return;
+        autoFiredRef.current = true;
+        void runSuggest();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
+    const applyAll = () => {
+        if (!suggestion) return;
+        if (suggestion.domain) props.onApplyDomain(suggestion.domain);
+        if (suggestion.suggestedSections.length > 0) {
+            props.onApplySections(JSON.stringify(suggestion.suggestedSections));
+        }
+    };
+    const applyDomainOnly = () => {
+        if (!suggestion) return;
+        if (suggestion.domain) props.onApplyDomain(suggestion.domain);
+    };
+    const applySection = (i: number) => {
+        if (!suggestion) return;
+        const existing = parseCustomSections(props.currentSectionsJson);
+        const sec = suggestion.suggestedSections[i];
+        if (!sec) return;
+        const dedup = existing.filter(x => x.name.toUpperCase() !== sec.name.toUpperCase());
+        props.onApplySections(JSON.stringify([...dedup, sec]));
+    };
+    const dismiss = () => {
+        setSuggestion(null);
+        setState("idle");
+    };
+    const confLevel = (c: number) => c >= 0.75 ? "high" : c >= 0.5 ? "medium" : "low";
+
+    return (
+        <div className="gn-setup-ai-assist">
+            <div className="gn-setup-ai-assist-head">
+                <strong>✨ AI-assisted suggestion</strong>
+                <button
+                    type="button"
+                    className="gn-pill gn-pill--compact"
+                    disabled={state === "loading" || !props.onSuggest}
+                    onClick={runSuggest}
+                    title={props.onSuggest ? "Re-suggest from data" : "No active connection"}
+                >
+                    {state === "loading" ? "Analysing data…" : suggestion ? "↻ Re-suggest" : "✨ Suggest from data"}
+                </button>
+            </div>
+            {state === "idle" && !suggestion && (
+                <p className="gn-setup-field-hint">
+                    The AI will look at your bound dimensions and measures and propose a Domain label
+                    and 2-4 domain-specific sections. Click <strong>Suggest from data</strong> above.
+                </p>
+            )}
+            {state === "loading" && (
+                <p className="gn-setup-field-hint">
+                    Sending your bound dimensions/measures to the AI for classification…
+                    typically 5-15 seconds.
+                </p>
+            )}
+            {state === "error" && (
+                <p className="gn-setup-field-hint" style={{ color: "var(--gn-error, #c92a2a)" }}>
+                    ⚠ {errorMsg}
+                </p>
+            )}
+            {state === "ready" && suggestion && (
+                <div className="gn-setup-ai-assist-result">
+                    <div className={`gn-setup-ai-assist-domain gn-setup-ai-assist-domain--${confLevel(suggestion.confidence)}`}>
+                        <div className="gn-setup-ai-assist-domain-row">
+                            <span className="gn-setup-ai-assist-domain-label">Looks like:</span>
+                            <strong>{suggestion.domain || "Generic Analytics"}</strong>
+                            <span className="gn-setup-ai-assist-confidence">{Math.round(suggestion.confidence * 100)}%</span>
+                            <button type="button" className="gn-pill gn-pill--compact" onClick={applyDomainOnly}>
+                                Apply domain only
+                            </button>
+                        </div>
+                        {suggestion.rationale && (
+                            <div className="gn-setup-ai-assist-rationale">{suggestion.rationale}</div>
+                        )}
+                    </div>
+                    {suggestion.suggestedSections.length > 0 && (
+                        <div className="gn-setup-ai-assist-sections">
+                            <div className="gn-setup-ai-assist-sections-head">
+                                <span>Suggested sections ({suggestion.suggestedSections.length}):</span>
+                            </div>
+                            {suggestion.suggestedSections.map((s, i) => (
+                                <div key={i} className="gn-setup-ai-assist-section-card">
+                                    <div className="gn-setup-ai-assist-section-card-head">
+                                        <strong>## {s.name.toUpperCase()}</strong>
+                                        <button type="button" className="gn-pill gn-pill--compact" onClick={() => applySection(i)}>+ Add this section</button>
+                                    </div>
+                                    <div className="gn-setup-ai-assist-section-card-instr">{s.instruction}</div>
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                    <div className="gn-setup-ai-assist-actions">
+                        <button type="button" className="gn-pill gn-pill--primary" onClick={applyAll}>
+                            Apply all (Domain + {suggestion.suggestedSections.length} section{suggestion.suggestedSections.length === 1 ? "" : "s"})
+                        </button>
+                        <button type="button" className="gn-pill" onClick={dismiss}>Dismiss</button>
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+}
+
 export function HybridPreview(props: { domain: string; customSectionsJson: string }) {
     const customSections = parseCustomSections(props.customSectionsJson);
     if (!props.domain.trim() && customSections.length === 0) return null;
@@ -853,7 +1013,7 @@ function writeStep5Mode(mode: Step5Mode): void {
 }
 
 export function SetupStep5(props: SetupStep5Props) {
-    const { draft, setField, setBool, setNum } = props;
+    const { draft, setField, setBool, setNum, onSuggestInsightsConfig } = props;
     const setDraftField = props as unknown as { setDraftField?: (name: keyof SetupDraft, value: unknown) => void };
 
     // ── 48.8 mode toggle (Advanced ↔ Guided) ──────────────────────────────
@@ -1651,6 +1811,16 @@ export function SetupStep5(props: SetupStep5Props) {
                                     onChange={v => setField("insightsCustomSections", v)}
                                 />
                             </FieldRow>
+
+                            {authoringMode === "ai-assisted" && (
+                                <AiAssistedSuggestionPanel
+                                    onSuggest={onSuggestInsightsConfig}
+                                    currentDomain={draft.insightsDomain || ""}
+                                    currentSectionsJson={draft.insightsCustomSections || "[]"}
+                                    onApplyDomain={d => setField("insightsDomain", d)}
+                                    onApplySections={j => setField("insightsCustomSections", j)}
+                                />
+                            )}
 
                             <HybridPreview
                                 domain={draft.insightsDomain || ""}

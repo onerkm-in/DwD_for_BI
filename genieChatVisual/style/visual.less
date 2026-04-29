@@ -3637,6 +3637,128 @@
     margin-top: 4px;
 }
 
+// 49.20 / IDEA-037 phase 4 — AI-assisted suggestion panel
+.gn-setup-ai-assist {
+    margin: 12px 0 8px;
+    padding: 12px;
+    border: 1px solid @gn-accent-border;
+    border-radius: @gn-radius-sm;
+    background: @gn-accent-subtle;
+}
+.gn-setup-ai-assist-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    strong {
+        font-size: 13px;
+        color: @gn-accent;
+    }
+}
+.gn-setup-ai-assist-result {
+    margin-top: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+.gn-setup-ai-assist-domain {
+    padding: 10px 12px;
+    border: 1px solid @gn-border-subtle;
+    border-radius: @gn-radius-sm;
+    background: @gn-surface;
+}
+.gn-setup-ai-assist-domain--high   { border-left: 4px solid #1f8a4b; }
+.gn-setup-ai-assist-domain--medium { border-left: 4px solid #c97a16; }
+.gn-setup-ai-assist-domain--low    { border-left: 4px solid #c92a2a; }
+.gn-setup-ai-assist-domain-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+
+    strong {
+        font-size: 14px;
+        color: @gn-text;
+    }
+}
+.gn-setup-ai-assist-domain-label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: @gn-text-muted;
+}
+.gn-setup-ai-assist-confidence {
+    padding: 2px 8px;
+    border-radius: @gn-radius-pill;
+    background: rgba(0, 0, 0, 0.06);
+    font-size: 11px;
+    font-weight: 600;
+    color: @gn-text-muted;
+}
+.gn-setup-ai-assist-rationale {
+    margin-top: 6px;
+    font-size: 12px;
+    color: @gn-text-muted;
+    line-height: 1.5;
+    font-style: italic;
+}
+.gn-setup-ai-assist-sections {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.gn-setup-ai-assist-sections-head {
+    font-size: 11px;
+    font-weight: 600;
+    color: @gn-text-muted;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+}
+.gn-setup-ai-assist-section-card {
+    padding: 8px 10px;
+    border: 1px solid @gn-border-subtle;
+    border-radius: @gn-radius-sm;
+    background: @gn-surface;
+}
+.gn-setup-ai-assist-section-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+
+    strong {
+        font-size: 12.5px;
+        color: @gn-accent;
+        letter-spacing: 0.02em;
+    }
+}
+.gn-setup-ai-assist-section-card-instr {
+    margin-top: 4px;
+    font-size: 12.5px;
+    color: @gn-text;
+    line-height: 1.5;
+}
+.gn-setup-ai-assist-actions {
+    display: inline-flex;
+    gap: 8px;
+    margin-top: 4px;
+}
+.gn-shell--dark {
+    .gn-setup-ai-assist {
+        background: rgba(70, 145, 224, 0.10);
+        border-color: rgba(70, 145, 224, 0.4);
+    }
+    .gn-setup-ai-assist-domain,
+    .gn-setup-ai-assist-section-card {
+        background: @gn-dark-surface-raised;
+        border-color: rgba(255, 255, 255, 0.12);
+    }
+    .gn-setup-ai-assist-confidence {
+        background: rgba(255, 255, 255, 0.08);
+        color: @gn-dark-text-muted;
+    }
+}
+
 .gn-setup-hybrid-preview {
     margin-top: 12px;
     border: 1px solid @gn-border-subtle;
