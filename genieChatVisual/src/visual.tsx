@@ -1967,6 +1967,26 @@ function App(props: AppProps) {
                             )}
                         </div>
                     )}
+                    {/* 49.9 — Always-on progress capsule. While running it shows
+                        the active step + elapsed time + chip strip. On completion
+                        it auto-collapses (built into ProgressIndicator) to a
+                        slim "✓ Done · Step N of N · 0:00" line with a chevron;
+                        click to expand the full step list. Survives the branch
+                        swap below so the user can always inspect what ran. */}
+                    {(stageStatuses.length > 0 || insightsBusy) && isConfigured && (
+                        <div className="gn-insights-progress-wrap">
+                            <ProgressIndicator
+                                className="gn-insights-progress"
+                                steps={stageStatuses.length > 0
+                                    ? insightsProgressSteps
+                                    : [{ id: "warming", label: describeGenieStatus(insightsResult?.currentStatus || "PENDING").label, icon: describeGenieStatus(insightsResult?.currentStatus || "PENDING").icon, state: "active" }]}
+                                elapsedMs={insightsElapsed * 1000}
+                                isComplete={insightsAllDone}
+                                isFailed={insightsAnyError}
+                                activeOverride={!insightsAllDone && insightsResult?.currentStatus ? describeGenieStatus(insightsResult.currentStatus).label : undefined}
+                            />
+                        </div>
+                    )}
                     {!insightsResult && !insightsBusy ? (
                         <div className="gn-insights-placeholder">
                             <span className="gn-insights-icon">✨</span>
@@ -1974,29 +1994,10 @@ function App(props: AppProps) {
                             <p>{isConfigured ? "Generating insights…" : "Connect to Databricks to generate AI Insights."}</p>
                         </div>
                     ) : (!insightsResult || (insightsResult.status === "RUNNING" && !(insightsResult.content || "").trim())) ? (
-                        // No content yet — show the unified progress widget on
-                        // its own (IDEA-020 Phase 2). Once stage 1 content
-                        // arrives, the same widget continues to render at the
-                        // top of the content branch below, just above the
-                        // narrative cards.
-                        <div className="gn-insights-loading">
-                            {stageStatuses.length > 0 ? (
-                                <ProgressIndicator
-                                    className="gn-insights-progress"
-                                    steps={insightsProgressSteps}
-                                    elapsedMs={insightsElapsed * 1000}
-                                    isComplete={false}
-                                    activeOverride={insightsResult?.currentStatus ? describeGenieStatus(insightsResult.currentStatus).label : undefined}
-                                />
-                            ) : (
-                                <ProgressIndicator
-                                    className="gn-insights-progress"
-                                    steps={[{ id: "warming", label: describeGenieStatus(insightsResult?.currentStatus || "PENDING").label, icon: describeGenieStatus(insightsResult?.currentStatus || "PENDING").icon, state: "active" }]}
-                                    elapsedMs={insightsElapsed * 1000}
-                                    isComplete={false}
-                                />
-                            )}
-                        </div>
+                        // No content yet — the always-on ProgressIndicator above
+                        // already covers this state. No additional placeholder
+                        // is needed; render nothing here.
+                        null
                     ) : insightsResult.status === "FAILED" ? (
                         <div className="gn-insights-placeholder">
                             <span className="gn-insights-icon">⚠️</span>
