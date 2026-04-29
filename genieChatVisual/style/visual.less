@@ -756,8 +756,57 @@
     .gn-progress--complete .gn-progress-steps,
     .gn-progress--active .gn-progress-steps {
         background: @gn-dark-surface;
+        color: @gn-dark-text;
         border-color: rgba(255, 255, 255, 0.12);
         box-shadow: 0 6px 24px rgba(0, 0, 0, 0.55);
+    }
+}
+// 49.15 — comprehensive dark-mode overrides for the whole ProgressIndicator
+// widget. Without these, the collapsed capsule + the expanded step-list
+// dropdown both inherit light-mode @gn-surface/@gn-text and become unreadable
+// against the dark visual surface (especially the dropdown which already
+// has a dark background applied).
+.gn-shell--dark {
+    .gn-progress {
+        background: @gn-dark-surface-raised;
+        border-color: rgba(255, 255, 255, 0.12);
+        color: @gn-dark-text;
+    }
+    .gn-progress--complete {
+        background: rgba(70, 145, 224, 0.12);
+        border-color: rgba(70, 145, 224, 0.35);
+    }
+    .gn-progress--failed {
+        background: rgba(200, 32, 42, 0.18);
+        border-color: rgba(200, 32, 42, 0.55);
+    }
+    .gn-progress-active-label {
+        color: @gn-dark-text;
+    }
+    .gn-progress-meta,
+    .gn-progress-step-label,
+    .gn-progress-step-count,
+    .gn-progress-step-elapsed {
+        color: @gn-dark-text-muted;
+    }
+    .gn-progress-sublabel {
+        color: @gn-dark-text-muted;
+    }
+    .gn-progress-meta-sep {
+        color: rgba(255, 255, 255, 0.35);
+    }
+    .gn-progress-toggle {
+        color: @gn-dark-text-muted;
+        border-color: rgba(255, 255, 255, 0.18);
+
+        &:hover:not(:disabled) {
+            color: @gn-dark-text;
+            border-color: var(--gn-accent, #4691e0);
+            background: rgba(70, 145, 224, 0.18);
+        }
+    }
+    .gn-progress-bar {
+        background: rgba(255, 255, 255, 0.08);
     }
 }
 .gn-insights-suggestions--standalone {
