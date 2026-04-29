@@ -1741,28 +1741,6 @@ function App(props: AppProps) {
             style={themeStyle}
         >
             <div className="gn-header">
-                <div className="gn-header-left">
-                    <span className="gn-logo"><svg aria-hidden="true" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M3 3h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-4l-3 3v-3H3a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" fill="#fff"/><path d="M10 5l.9 2.1L13 8l-2.1.9L10 11l-.9-2.1L7 8l2.1-.9L10 5z" fill="currentColor"/></svg></span>
-                    {(() => {
-                        // BUG-007: Power BI's standard Visual Container Title/Subtitle are
-                        // host-rendered ABOVE the visual frame — they live in
-                        // `visualContainerObjects` (not `dataView.metadata.objects`) and are
-                        // not reachable from a custom visual sandbox. Rendering an internal
-                        // title duplicates that host title. Default to no internal title so
-                        // the host title stands alone; settings.headerTitle/Subtitle remain
-                        // as optional overrides for reports that hide the host title.
-                        const title = (props.settings.headerTitle || "").trim() || "UniBridge AI";
-                        const subtitle = (props.settings.headerSubtitle || "").trim() || (activeSpace?.label === "Primary" ? "" : activeSpace?.label);
-
-                        if (!title && !subtitle) return null;
-                        return (
-                            <div className="gn-header-titles">
-                                {title && <span className="gn-header-title">{title}</span>}
-                                {subtitle && <span className="gn-header-subtitle">{subtitle}</span>}
-                            </div>
-                        );
-                    })()}
-                </div>
                 {props.settings.multiSpaceEnabled && activeSpaces.length > 1 && (
                     <div className="gn-space-tabs" role="group" aria-label="Genie Space">
                         {compact ? (
@@ -2000,11 +1978,9 @@ function App(props: AppProps) {
                         <div className="gn-insights-content">
                             <div className="gn-msg gn-msg--assistant">
                                 <div className="gn-bubble">
-                                    <div className="gn-msg-header">
-                                        <span className="gn-msg-avatar">G</span>
-                                        <span className="gn-msg-sender">Genie</span>
+                                    <div className="gn-msg-header gn-msg-header--compact">
+                                        <span className="gn-msg-sender">AI for BI</span>
                                         <span className="gn-msg-time">just now</span>
-                                        <span className="gn-ai-badge">AI-generated</span>
                                         {canShowSql && insightsResult.sqlQuery && (
                                             <button
                                                 type="button"
@@ -3337,11 +3313,9 @@ function MessageCard(props: {
     return (
         <div className="gn-msg gn-msg--assistant">
             <div className="gn-bubble">
-                <div className="gn-msg-header">
-                    <span className="gn-msg-avatar">G</span>
-                    <span className="gn-msg-sender">Genie</span>
+                <div className="gn-msg-header gn-msg-header--compact">
+                    <span className="gn-msg-sender">AI for BI</span>
                     <span className="gn-msg-time">just now</span>
-                    <span className="gn-ai-badge">AI-generated</span>
                     {props.message.route?.routeLabel && (
                         <span className="gn-route-label">{props.message.route.routeLabel}</span>
                     )}

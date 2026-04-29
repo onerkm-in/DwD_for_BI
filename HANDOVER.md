@@ -15,6 +15,24 @@
 
 ---
 
+### Session 49 — 2026-04-29 — AI Insights live-test: BUG-016 · BUG-017 · IDEA-031/032 · UI clean-up + external LLM audit
+
+**Status**: In progress — live-test with user on PBI Desktop. 3 fix commits shipped (49.1–49.3); 49.4 cosmetic + audit committed here.
+
+**Scope**: Live-test of AI Insights pane raised three bugs and two space-optimisation ideas. All addressed. An external LLM service also applied a global rename sweep across the codebase — audited, dangerous logic changes reverted, intentional cosmetic changes kept.
+
+**Tests**: 653 vitest · 103 jest · tsc clean. `.pbiviz` 250.3 KB deployed to `PBI/DwD_PBI_Demo.Report`.
+
+- `[FIX]` **BUG-016** (`49.1`) — Bogus trend arrows in AI Insights narrative. Three cases: year numbers (2017) tagged green ▲, sentences starting with "Increase" tagged ▲, mixed ▲/▼ in same line rendered as directional. Fix: `SECTIONS_NO_TREND_PILLS` set suppresses pills in RECOMMENDED ACTIONS / ACTIONS / DRIVERS; `isMeasurementNumber()` rejects years (1900–2099) and bare integers; `normaliseAmbiguousArrows()` replaces mixed ▲/▼ pairs with ↔. `inlineFormat` and `renderNarrative` made section-title-aware.
+- `[FIX]` **BUG-017** (`49.3`) — Insights→Chat follow-up had no conversation context. Fix: `insightsStage1ConvId` state captures stage-1 `conversationId` per space in `runStage(0)`; from-Insights chip click pre-seeds `conversationMap[spaceKey]` via `conversationIdOverride` option on `runAssistant`. Confidence pill demoted from chat header to Developer Tools modal (`gn-dev-confidence-row`).
+- `[NEW]` **IDEA-031 + IDEA-032** (`49.2`) — Insights pane space optimisation. Toolbar collapsed to slim 32px `Adjust ▾` expander (localStorage persists state). Follow-up suggestion chips moved from Insights pane to Chat tab's "Try asking" strip (`.gn-pill--from-insights`, accent-tinted, single-use). `gn-insights-followups` block and "Ask a follow-up" CTA removed from Insights view.
+- `[UPDATED]` **49.4** — Compact Insights/Chat message header: removed `gn-header-left` logo + title block (space optimisation), removed `gn-msg-avatar` "G" and `gn-ai-badge` "AI-generated" badges, sender label changed "Genie" → "AI for BI", `gn-msg-header--compact` applied to both Insights and Chat message headers.
+- `[UPDATED]` Setup tab cosmetic renames (safe, kept from external LLM sweep): Section G labels "Genie sample questions" → "AI sample questions", "Genie trusted SQL examples" → "AI trusted SQL examples"; validation message "reach Genie" → "reach AI for BI"; hint text in `setupStep5*.tsx`; comment text in `genieSpaceTypes.ts`, `genieSpaceSync.ts`, `settings.ts`.
+- `[TRIPWIRE]` **External LLM codebase sweep** — an external LLM service applied a global rename pass renaming "Genie" → "AI"/"AI for BI" across ALL source files including `visual.tsx`, `genie.ts`, `visual.less`, `visualHelpers.ts`, `insightsCache.ts`, `connectionMatrix.ts`, `progressVocab.ts`. The `visual.tsx` changes introduced a critical regression: `hasOverride = !!promptText` collapsed the 5-stage insights pipeline to a single stage whenever `insightsPrompt` was set in settings. All 7 core files were reverted to HEAD. **Before allowing any external LLM to touch source files, verify it is doing comment-only edits — run `git diff HEAD` and read the logic diff before accepting.**
+- `[DOCS]` IDEA-034 (prompt-side rendering) parked medium priority — revisit with BackendAdapter (IDEA-023).
+
+---
+
 ### Session 48 — 2026-04-28 — Setup Step 5 redesign: feature gate · per-field popovers/previews/status · step-level search/diff/JSON · validation engine · presets · Guided wizard · Section G Genie space sync (Phase A + Phase B)
 
 **Status**: Shipped, 14 commits across 48.0 → 48.16. Tests at **645 vitest / 78 jest / tsc clean**. `.pbiviz` packaged at 249.6 KB and deployed to the `PBI/DwD_PBI_Demo.Report` sandbox. Smoke tests not run this session (proxy not running locally — environment, not regression).

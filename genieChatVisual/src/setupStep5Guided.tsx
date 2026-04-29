@@ -186,7 +186,7 @@ export function SetupStep5Guided(props: SetupStep5GuidedProps) {
 
     // Skip Page 5 (multi-space) and Page 6 (trusted SQL) automatically when
     // not relevant — Multi-space when the user picked "single", Trusted SQL
-    // when connection mode is not Genie-based.
+    // when connection mode is not backed by the Databricks Genie space flow.
     const skipPage5 = !draft.multiSpaceEnabled;
     const skipPage6 = draft.connectionMode === "azure-openai" || draft.connectionMode === "bedrock";
 
@@ -228,7 +228,7 @@ export function SetupStep5Guided(props: SetupStep5GuidedProps) {
                     {([
                         { value: "both", title: "Both — AI Insights + Chat", desc: "Default. Tab strip visible; viewers switch between auto analytics and conversational Q&A." },
                         { value: "insightsOnly", title: "AI Insights only", desc: "Auto-generated descriptive analytics on load. No chat tab. Best for executive dashboards." },
-                        { value: "chatOnly", title: "Chat only", desc: "Conversational Q&A only. No auto-insights — no Genie calls fire on visual load." },
+                        { value: "chatOnly", title: "Chat only", desc: "Conversational Q&A only. No auto-insights — no Genie calls are made on visual load." },
                     ] as const).map(opt => (
                         <label
                             key={opt.value}
@@ -257,7 +257,7 @@ export function SetupStep5Guided(props: SetupStep5GuidedProps) {
                     </div>
                     {draft.enabledFeatures === "chatOnly" && (
                         <div className="gn-setup-guided-preview-note">
-                            ℹ Chat-only mode skips the AI Insights pipeline entirely — no Genie calls fire on visual load.
+                            ℹ Chat-only mode skips the AI Insights pipeline entirely — no Genie calls are made on visual load.
                         </div>
                     )}
                 </aside>
@@ -626,7 +626,7 @@ export function SetupStep5Guided(props: SetupStep5GuidedProps) {
                     <p className="gn-setup-field-hint">
                         Trusted SQL examples are stored in <code>serialized_space.instructions.example_question_sqls[]</code>
                         on the Databricks side. When matched, Genie uses them as exact-match templates or few-shot
-                        exemplars — the strongest hallucination-reduction lever Genie offers.
+                        exemplars — the strongest hallucination-reduction lever available in Genie.
                     </p>
                 </div>
             </GuidedPage>

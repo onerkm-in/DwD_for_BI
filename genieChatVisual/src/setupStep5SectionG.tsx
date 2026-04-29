@@ -128,7 +128,7 @@ export function SectionGEditor(props: SectionGEditorProps) {
     return (
         <div className="gn-setup-section-g">
 
-            {/* Slot limit indicator — Genie caps total instructions at 100 */}
+            {/* Slot limit indicator — The upstream Genie space caps total instructions at 100 */}
             <div className={`gn-setup-section-g-slots${slotCount >= SLOT_LIMIT ? " gn-setup-section-g-slots--full" : slotCount >= SLOT_WARN ? " gn-setup-section-g-slots--warn" : ""}`}>
                 <strong>{slotCount}</strong> of {SLOT_LIMIT} instruction slots used
                 {slotCount >= SLOT_LIMIT && <> · <em>limit reached — remove entries to add more</em></>}
@@ -216,19 +216,19 @@ export function SectionGEditor(props: SectionGEditorProps) {
             {/* G.3 — Trusted SQL examples. Full editor with parameter table. */}
             <details className="gn-setup-section-g-area">
                 <summary>
-                    G.3 · Trusted SQL examples <span className="gn-setup-advanced-summary-hint">{exampleSqls.length} entr{exampleSqls.length === 1 ? "y" : "ies"} · the strongest hallucination-reducer Genie offers</span>
+                    G.3 · Trusted SQL examples <span className="gn-setup-advanced-summary-hint">{exampleSqls.length} entr{exampleSqls.length === 1 ? "y" : "ies"} · the strongest hallucination-reducer available in Genie</span>
                 </summary>
                 <div className="gn-setup-section-g-body">
                     <p className="gn-setup-field-hint">
                         Parameterised SQL templates Genie can run directly (when the user's question matches exactly,
                         the answer is labelled <em>Trusted</em>) or use as few-shot exemplars (for similar but
-                        non-identical questions). The strongest hallucination-reducer Genie offers — populate
+                        non-identical questions). The strongest hallucination-reducer available in Genie — populate
                         sparingly with known-good queries that you'd hand-write yourself.
                     </p>
                     {exampleSqls.length === 0 && (
                         <div className="gn-setup-section-g-empty">
                             No trusted SQL examples yet. Use <strong>Load from Genie</strong> in the toolbar above to
-                            pull existing entries from the upstream space, or <strong>Add SQL example</strong> below
+                            pull existing entries from the upstream Genie space, or <strong>Add SQL example</strong> below
                             to author one locally.
                         </div>
                     )}
@@ -273,7 +273,7 @@ export function SectionGEditor(props: SectionGEditorProps) {
             {/* Last sync timestamp — informational. Updated by the Push button (48.16). */}
             {draft.lastSpaceSyncAt > 0 && (
                 <div className="gn-setup-section-g-sync-info">
-                    Last pushed to Genie: <strong>{new Date(draft.lastSpaceSyncAt).toLocaleString()}</strong>
+                    Last pushed to AI: <strong>{new Date(draft.lastSpaceSyncAt).toLocaleString()}</strong>
                 </div>
             )}
 
@@ -483,7 +483,7 @@ function SectionGCard(props: {
             <legend>
                 <code title={props.id}>{idPreview}</code>
                 {!props.valid && (
-                    <span className="gn-setup-section-g-card-warning" title="ID is not a valid 32-char lowercase hex — Genie will reject this entry on Push">
+                    <span className="gn-setup-section-g-card-warning" title="ID is not a valid 32-char lowercase hex — The upstream Genie service will reject this entry on Push">
                         ⚠ malformed id
                     </span>
                 )}

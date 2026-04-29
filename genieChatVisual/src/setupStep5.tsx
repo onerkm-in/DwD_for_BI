@@ -285,9 +285,9 @@ const SECTION_F: FieldMeta[] = [
 
 const SECTION_G: FieldMeta[] = [
     { name: "genieTextInstructionsJson", section: "G", label: "Genie text instructions",  hint: "JSON-stringified array of {id, content[]} pushed to the upstream Genie space.", defaultValue: "" },
-    { name: "genieSampleQuestionsJson",  section: "G", label: "Genie sample questions",   hint: "JSON-stringified array of {id, question[]} curated suggestions.",                defaultValue: "" },
-    { name: "genieExampleSqlsJson",      section: "G", label: "Genie trusted SQL examples", hint: "JSON-stringified array of {id, question, sql, parameters[]} entries.",       defaultValue: "" },
-    { name: "lastSpaceSyncAt",           section: "G", label: "Last space sync (epoch ms)",  hint: "Timestamp of the last Push-to-Genie write. 0 = never synced.",                  defaultValue: 0 },
+    { name: "genieSampleQuestionsJson",  section: "G", label: "AI sample questions",   hint: "JSON-stringified array of {id, question[]} curated suggestions.",                defaultValue: "" },
+    { name: "genieExampleSqlsJson",      section: "G", label: "AI trusted SQL examples", hint: "JSON-stringified array of {id, question, sql, parameters[]} entries.",       defaultValue: "" },
+    { name: "lastSpaceSyncAt",           section: "G", label: "Last space sync (epoch ms)",  hint: "Timestamp of the last Push-to-AI write. 0 = never synced.",                  defaultValue: 0 },
 ];
 
 export const STEP5_FIELDS: FieldMeta[] = [
@@ -694,7 +694,7 @@ export function SetupStep5(props: SetupStep5Props) {
 
     const onShowSpaceDiff = () => {
         if (!upstreamSpace) {
-            setSyncResult({ kind: "err", msg: "Load from Genie first to enable diff." });
+            setSyncResult({ kind: "err", msg: "Load from Genie space first to enable diff." });
             return;
         }
         setShowSpaceDiff(true);
@@ -1183,7 +1183,7 @@ export function SetupStep5(props: SetupStep5Props) {
                             onChange={() => setField("enabledFeatures", "chatOnly")}
                         />
                         <span className="gn-setup-features-gate-title">Chat only</span>
-                        <span className="gn-setup-features-gate-desc">Conversational Q&amp;A only. Auto-insights effect is skipped — no Genie calls fire on visual load.</span>
+                        <span className="gn-setup-features-gate-desc">Conversational Q&amp;A only. Auto-insights effect is skipped — no Genie calls are made on visual load.</span>
                     </label>
                 </div>
                 <span className="gn-setup-features-gate-preview" aria-live="polite">
@@ -1239,7 +1239,7 @@ export function SetupStep5(props: SetupStep5Props) {
                                     <>
                                         <p><strong>What it does:</strong> declares the canonical field names of your Genie space so the visual can warn when an author binds a Power BI measure that doesn't exist upstream.</p>
                                         <p><strong>Match logic:</strong> case-insensitive; aggregation prefixes like <code>Sum of</code> are stripped. So <code>Sum of Sales</code> matches <code>sales</code>.</p>
-                                        <p><strong>Honoured by:</strong> all connection modes that send context to Genie. No effect when <em>Send report context</em> is OFF.</p>
+                                        <p><strong>Honoured by:</strong> all Genie-backed connection modes that send context to Genie. No effect when <em>Send report context</em> is OFF.</p>
                                         <p><strong>Skip when:</strong> you trust report authors to bind correctly, or your space accepts free-form column names.</p>
                                     </>
                                 }
@@ -2011,7 +2011,7 @@ export function SetupStep5(props: SetupStep5Props) {
                                 helpBody={
                                     <>
                                         <p><strong>What it shows:</strong> a side panel listing the connection mode, host, profile, last health-check result, the exact context payload sent on the most recent question, and a per-step orchestration trace.</p>
-                                        <p><strong>Most useful during:</strong> initial setup, debugging "why didn't Genie know about X", verifying a profile change took effect.</p>
+                                        <p><strong>Most useful during:</strong> initial setup, debugging "why Genie didn't know about X", verifying a profile change took effect.</p>
                                     </>
                                 }
                             >
@@ -2084,7 +2084,7 @@ export function SetupStep5(props: SetupStep5Props) {
                                 name={fActions.name as string}
                                 label="Allow visual to apply report filters"
                                 kind="toggle"
-                                hint={<>When ON, guided filters can push to the surrounding PBI page. When OFF, filters affect only the Genie question context.</>}
+                                hint={<>When ON, guided filters can push to the surrounding PBI page. When OFF, filters affect only the Genie context.</>}
                                 helpBody={
                                     <>
                                         <p><strong>ON:</strong> the visual gains write access to the surrounding report's filter state. Selecting "Region=West" in the guided bar filters every other visual on the page too.</p>
@@ -2119,9 +2119,9 @@ export function SetupStep5(props: SetupStep5Props) {
                         </summary>
                         <div className="gn-setup-advanced-body">
 
-                            <SectionIntro audience="Genie space owner — anyone who curates the upstream space's instructions, sample questions, and trusted queries.">
-                                <strong>Most powerful hallucination-reducer Genie offers.</strong> The fields below are the
-                                same fields the Databricks Genie UI exposes for the upstream space — text instructions,
+                            <SectionIntro audience="Genie space owner — anyone who curates the upstream Genie space's instructions, sample questions, and trusted queries.">
+                                <strong>Most powerful hallucination-reducer available in Genie.</strong> The fields below are the
+                                same fields the Databricks Genie UI exposes for the upstream Genie space — text instructions,
                                 sample questions, and trusted SQL examples. Edits made here can be pushed back to
                                 Databricks via the Push button (gated, lands in 48.16).
                             </SectionIntro>
@@ -2144,7 +2144,7 @@ export function SetupStep5(props: SetupStep5Props) {
                                     className="gn-btn gn-btn--compact"
                                     onClick={onShowSpaceDiff}
                                     disabled={!upstreamSpace}
-                                    title={!upstreamSpace ? "Load from Genie first to compute the diff" : "Show local edits side-by-side with the upstream space"}
+                                    title={!upstreamSpace ? "Load from Genie space first to compute the diff" : "Show local edits side-by-side with the upstream Genie space"}
                                 >
                                     {hasLocalChanges
                                         ? `Show diff · ${spaceDiff?.counts.added ?? 0} added · ${spaceDiff?.counts.modified ?? 0} modified · ${spaceDiff?.counts.removed ?? 0} removed`
@@ -2217,7 +2217,7 @@ export function SetupStep5(props: SetupStep5Props) {
 
                             {/* Push confirm modal — destructive, requires explicit ack */}
                             {pushConfirm && spaceDiff && (
-                                <div className="gn-setup-step-modal" role="dialog" aria-label="Confirm push to Genie">
+                                <div className="gn-setup-step-modal" role="dialog" aria-label="Confirm push to Genie space">
                                     <div className="gn-setup-step-modal-card">
                                         <div className="gn-setup-step-modal-header">
                                             <strong>Push {spaceDiff.counts.added + spaceDiff.counts.modified + spaceDiff.counts.removed} change{spaceDiff.counts.added + spaceDiff.counts.modified + spaceDiff.counts.removed === 1 ? "" : "s"} to upstream Genie space?</strong>

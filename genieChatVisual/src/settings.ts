@@ -22,7 +22,7 @@ export type ConnectionMode = "auto" | "proxy" | "direct" | "gateway" | "azure-op
 /**
  * Authentication model for Databricks requests.
  *  - "sharedPat": One Databricks PAT shared by all report viewers.
- *    PBI RLS / OLS do NOT flow to Genie; govern access in Unity Catalog.
+ *    PBI RLS / OLS do NOT flow to the Databricks Genie backend; govern access in Unity Catalog.
  *  - "oauthObo": OAuth on-behalf-of — each call carries the viewer's PBI identity.
  *    Requires a proxy that implements the token-exchange flow.
  */
@@ -161,7 +161,7 @@ export interface GenieVisualSettings {
     genieSampleQuestionsJson: string;
     /** JSON-stringified ExampleQuestionSQL[] — trusted SQL examples (48.14). */
     genieExampleSqlsJson: string;
-    /** Epoch ms of the last Push-to-Genie write. 0 = never written through. */
+    /** Epoch ms of the last Push-to-AI write. 0 = never written through. */
     lastSpaceSyncAt: number;
 }
 
@@ -179,7 +179,7 @@ class ConnectionGroup extends FormattingSettingsGroup {
     connectionMode = new formattingSettings.ItemDropdown({
         name: "connectionMode",
         displayName: "Connection Mode",
-        description: "Auto: uses Proxy when API Base URL is set, otherwise falls back to Direct. — Proxy: routes through your DwD proxy server (recommended; token never stored in the report). — Direct: browser calls Databricks Genie REST API (dev/demo). — Genie Supervisor Agent: proxy-hosted multi-space supervisor. — Databricks AI Gateway: experimental MCP/Gateway route. — Azure OpenAI / AWS Bedrock: proxy-hosted non-Genie backends.",
+        description: "Auto: uses Proxy when API Base URL is set, otherwise falls back to Direct. — Proxy: routes through your DwD proxy server (recommended; token never stored in the report). — Direct: browser calls Databricks Genie REST API (dev/demo). — Genie Supervisor Agent: proxy-hosted multi-space supervisor. — Databricks AI Gateway: experimental MCP/Gateway route. — Azure OpenAI / AWS Bedrock: proxy-hosted cloud AI backends.",
         items: [
             { value: "auto",         displayName: "Auto — use Proxy if configured, otherwise Direct" },
             { value: "proxy",        displayName: "Databricks Genie via UniBridge AI Proxy (recommended)" },
@@ -243,7 +243,7 @@ class ConnectionGroup extends FormattingSettingsGroup {
     proxyKey = new formattingSettings.TextInput({
         name: "proxyKey",
         displayName: "Proxy Shared Secret  (optional)",
-        description: "Proxy mode only · Optional. Shared secret sent as the X-Genie-Key header when your proxy requires API-key authentication. Leave blank for local or open proxies.",
+        description: "Proxy mode only · Optional. Shared secret sent as the proxy API-key header when your proxy requires authentication. Leave blank for local or open proxies.",
         placeholder: "(leave blank for local proxy)",
         value: ""
     });
@@ -264,7 +264,7 @@ class ConnectionGroup extends FormattingSettingsGroup {
 // ─── Group 1c · Supervisor & Fusion ─────────────────────────────────────────
 // Configure the "Brain" of the visual. In Multi-Space mode, the Supervisor
 // synthesises multiple space answers into one unified narrative. In Supervisor
-// Connection Mode, this points to a server-side Genie supervisor orchestrator.
+// Connection Mode, this points to a server-side AI supervisor orchestrator.
 class SupervisorGroup extends FormattingSettingsGroup {
     name = "supervisor";
     displayName = "🧠 1c · Genie Supervisor Agent";
@@ -684,7 +684,7 @@ class DeveloperGroup extends FormattingSettingsGroup {
     allowReportActions = new formattingSettings.ToggleSwitch({
         name: "allowReportActions",
         displayName: "Allow Visual to Apply Report Filters",
-        description: "When ON, guided filter selections inside the visual can push filters to the surrounding Power BI report page. When OFF, filters affect only the Genie question context — the report page stays unchanged.",
+        description: "When ON, guided filter selections inside the visual can push filters to the surrounding Power BI report page. When OFF, filters affect only the Genie context — the report page stays unchanged.",
         value: true
     });
 
@@ -718,7 +718,7 @@ class GenieSpaceSyncGroup extends FormattingSettingsGroup {
 
     genieSampleQuestionsJson = new formattingSettings.TextInput({
         name: "genieSampleQuestionsJson",
-        displayName: "Genie sample questions (JSON)",
+        displayName: "AI sample questions (JSON)",
         description: "JSON-stringified array of {id, question[]} entries. Edited via Setup tab Section G.2.",
         placeholder: "[]",
         value: ""
@@ -726,7 +726,7 @@ class GenieSpaceSyncGroup extends FormattingSettingsGroup {
 
     genieExampleSqlsJson = new formattingSettings.TextInput({
         name: "genieExampleSqlsJson",
-        displayName: "Genie example SQLs (JSON)",
+        displayName: "AI example SQLs (JSON)",
         description: "JSON-stringified array of trusted SQL example entries. Edited via Setup tab Section G.3.",
         placeholder: "[]",
         value: ""
@@ -960,7 +960,7 @@ class MultiSpaceGroup extends FormattingSettingsGroup {
 // Individual property names on each Group slice are similarly locked.
 class GenieSettingsCard extends FormattingSettingsCompositeCard {
     name = "genieSettings";
-    displayName = "Genie Settings";
+    displayName = "AI for BI Settings";
     description = "All configuration for the UniBridge AI visual. Work through the groups top-to-bottom: set up Connection first, declare Security next, then tune Instructions and AI Insights.";
     visible = true;
 

@@ -9,7 +9,7 @@
  * XHR-only per the CLAUDE.md tripwire — Power BI Desktop's visual
  * sandbox blocks fetch.
  *
- * Three transports supported, mirroring the existing GenieClient:
+ * Three transports supported, mirroring the existing AI client:
  *
  *   1. Direct mode  — browser → host/api/2.0/genie/spaces/{id} with PAT
  *   2. Proxy mode   — browser → proxy /assistant/space-fetch
@@ -35,7 +35,7 @@ export interface SyncTarget {
     token?: string;
     /** Genie Space ID. */
     spaceId: string;
-    /** Optional X-Genie-Key for proxy with sharedKey enabled. */
+    /** Optional proxy shared key when shared-key authentication is enabled. */
     proxyKey?: string;
 }
 
@@ -132,7 +132,7 @@ export async function fetchSpace(target: SyncTarget): Promise<FetchSpaceResult> 
 }
 
 // ────────────────────────────────────────────────────────────────────────
-// Diff helpers — compare a draft (in-memory edits) vs the upstream space.
+// Diff helpers — compare a draft (in-memory edits) vs the upstream Genie space.
 // ────────────────────────────────────────────────────────────────────────
 
 export type DiffOp = "added" | "removed" | "modified";
@@ -140,7 +140,7 @@ export type DiffOp = "added" | "removed" | "modified";
 export interface InstructionDiffEntry {
     op: DiffOp;
     kind: "text_instruction" | "example_question_sql" | "sample_question" | "table";
-    /** Stable identifier — Genie hex ID for instructions, identifier for tables. */
+    /** Stable identifier — Genie space hex ID for instructions, identifier for tables. */
     id: string;
     /** Short label for display. */
     label: string;

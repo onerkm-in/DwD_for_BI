@@ -101,7 +101,7 @@ export interface ExampleParameter {
 // Helpers
 // ────────────────────────────────────────────────────────────────────────
 
-/** Generate a 32-char lowercase hex ID — what Genie expects for instruction IDs.
+/** Generate a 32-char lowercase hex ID — what the upstream Genie space expects for instruction IDs.
  *  Browser crypto-based; falls back to Math.random for older sandboxes. */
 export function generateGenieHexId(): string {
     try {
@@ -136,7 +136,7 @@ export function extractParameterKeywords(sql: string): string[] {
     return out;
 }
 
-/** Cap-aware count of "instruction slots" used. Genie limits the sum of
+/** Cap-aware count of "instruction slots" used. The upstream Genie space limits the sum of
  *  text_instructions + example_question_sqls + (sql_functions, not modeled
  *  here) to 100 per space. Used by Section G's limit guard. */
 export function countInstructionSlots(s: SerializedSpace): number {

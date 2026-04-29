@@ -79,7 +79,7 @@ function validateSectionB(d: SetupDraft): FieldValidation[] {
         out.push({
             name: "kbEnabled",
             severity: "info",
-            message: "Sub-rules are ON but the master toggle is OFF — none of the rules below will reach Genie.",
+            message: "Sub-rules are ON but the master toggle is OFF — none of the rules below will reach AI for BI.",
         });
     }
     return out;

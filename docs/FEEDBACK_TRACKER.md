@@ -1,7 +1,387 @@
 # DwD AI Assistant for PBI — Feedback Tracker
 
 > **Purpose**: Capture all feedback, bugs, and improvement ideas raised during testing sessions before any code changes are made.
-> **Updated**: 2026-04-28
+> **Updated**: 2026-04-29
+
+---
+
+## 🧪 Live-test feedback — Session 49 (in progress)
+
+### TRIPWIRE — External LLM codebase sweep regression (2026-04-29)
+| Field | Detail |
+|---|---|
+| **Component** | `visual.tsx`, `genie.ts`, `visual.less`, `visualHelpers.ts`, `insightsCache.ts`, `connectionMatrix.ts`, `progressVocab.ts` |
+| **Reported** | 2026-04-29 (user noticed "only one section generated" + "AI for BI" label in insights) |
+| **Severity** | Critical regression (shipped in build, reverted same session) |
+| **Status** | ✅ Reverted — root cause documented, tripwire added to HANDOVER |
+
+**What happened**: An external LLM service applied a global rename sweep ("Genie" → "AI"/"AI for BI") across ALL source files. The `visual.tsx` changes introduced a critical regression: `const hasOverride = !!promptText` where `promptText = (overridePrompt?.trim()) || props.settings.insightsPrompt.trim()`. If `insightsPrompt` is set in settings, `hasOverride` is `true` even with no user override, collapsing the 5-stage AI Insights pipeline to a single Genie call. Only one section (HEADLINE) was generated instead of all five.
+
+**Safe changes kept** (cosmetic only, no logic): Section G labels, validation messages, hint text in `setupStep5*.tsx`, JSDoc comments in `genieSpaceTypes.ts` / `genieSpaceSync.ts` / `settings.ts`.
+
+**Prevention**: Before accepting any external LLM edit to source files, run `git diff HEAD` and verify changes are comment/string-only. Any change to a `const`, `function`, `return`, condition, or JSX structure requires explicit review.
+
+---
+
+### IDEA-034 — Move stable formatting rules from renderer into stage prompts (parked, medium priority)
+| Field | Detail |
+|---|---|
+| **Component** | `genieChatVisual/src/visual.tsx` → `inlineFormat` (renderer regex layer), `genieChatVisual/src/visualHelpers.ts` → `buildInsightsStagePrompts` (stage prompt contracts) |
+| **Reported** | 2026-04-28 (Session 49 design discussion, mid-live-test) |
+| **Severity** | Architecture / maintainability — not a bug |
+| **Status** | 🟣 Parked — medium priority. Hold until live-test of Session 49.1-49.3 fixes completes; revisit alongside BackendAdapter abstraction (Sprint B / IDEA-023) |
+| **Related** | BUG-016 (just-shipped fixes that this proposal would migrate prompt-side); upcoming BackendAdapter work (IDEA-023) |
+
+**Description (verbatim from user)**
+> "I see we are doing a lot of heavy lifting from our code to make the insights look as per our desire, why not we trusting the LLM/agent/chat (Genie / supervisor agent / any other) to do it, we just pass on the exact instruction to the underline system and let it generate the output based on it, rather we doing all the heavy lifting in the code. What is your take on this? What do you think would not work?"
+
+**Premise**
+The visual today does formatting work in two layers:
+1. **Prompt-side contract** (`buildInsightsStagePrompts`) — tells Genie to emit `## HEADLINE`, pipe tables, ▲/▼ glyphs, status emoji.
+2. **Renderer-side decoration** (`inlineFormat`) — post-processes Genie output, painting trend pills on numbers, normalising arrows, suppressing decoration in non-measurement sections (BUG-016 fixes).
+
+Proposal: collapse into one layer (prompt-only). Trust the model; renderer becomes thin Markdown→HTML.
+
+**What would work (move prompt-side)**
+- Section-aware suppression (don't decorate imperatives in RECOMMENDED ACTIONS).
+- Year/ordinal rejection (don't paint chips on `2017` or `1.`).
+- Ambiguous-direction normalisation (`▲/▼` → `↔ mixed`).
+- Cross-stage consistency rules (one shared format-contract preamble).
+
+Modern LLMs are good enough at instruction-following to handle these reliably (~95% adherence with temperature=0).
+
+**What would NOT work (must stay renderer-side)**
+1. **Cross-stage consistency** at scale — 5 independent Genie conversations means the format contract must be repeated in every stage prompt; one drift between stages = visual inconsistency. Renderer is one source of truth.
+2. **Cost** — prompt-side rules add ~800-1,200 tokens × 5 stages × N viewers × M visits/day. Free at the renderer; recurring at the prompt. Genie doesn't yet support prompt caching.
+3. **Determinism** — renderer is deterministic; prompts are probabilistic. The 5% miss rate ships to viewers as wrong-coloured chips. The visual's job is to surface AI insights *correctly*; probabilistic correctness on rendering rules is a step backwards.
+4. **Backend portability** — DwD will plug into Genie / Bedrock / Azure OpenAI / custom LLMs (BackendAdapter, IDEA-023). Each model has different instruction-following characteristics. Renderer-side normalisation is backend-independent; prompt-side is per-adapter.
+5. **No-recovery failure mode** — if Genie returns malformed output, the renderer fallback degrades gracefully. Without renderer fallback, malformed output ships as raw text — viewer perception "the visual is broken."
+
+**Honest position (from the design discussion)**
+**Hybrid is the right answer. Pure prompt-side is too risky for shipping.**
+
+Migrate prompt-side (low risk, big code-debt win):
+- Section-aware suppression.
+- Ambiguous-direction normalisation.
+- Year/ordinal rejection.
+
+Keep renderer-side (load-bearing, deterministic):
+- Markdown structural parsing (tables, headings, lists).
+- Status icon → coloured chip mapping (🟢 → green pill).
+- Defensive fallbacks when output is malformed.
+- Final accessibility passes (alt text, ARIA roles).
+
+Net effect: `inlineFormat`'s TREND regex and POS_RE pattern matching go away. Code shrinks ~30-40%. Quality stays high.
+
+**Why parked, not actioned now**
+1. Sessions 49.1–49.3 just shipped renderer-side fixes that *work* — refactoring stable code mid-live-test introduces uncertainty.
+2. The natural moment to re-examine renderer/prompt split is when **BackendAdapter abstraction** (IDEA-023, Sprint B) lands — each adapter will want different prompt-side behaviour anyway, so the hybrid model emerges from the abstraction work.
+3. User direction: "let's keep it on hold, do some testing before we move ahead." Honour that.
+
+**Action when un-parked**
+1. Augment `buildInsightsStagePrompts` with a shared format-contract block prefixed to every stage prompt.
+2. Simplify `inlineFormat` — drop the TREND regex entirely. Keep Markdown bold + standalone signed percentages as the lightweight pill renderer.
+3. Re-run BUG-016 test cases — the three fixed glitches should remain fixed because Genie is now emitting clean output, not because the renderer is patching it.
+4. A/B compare prompt-driven vs renderer-decorated outputs. Restore individual rules to renderer if quality regresses.
+5. **Do NOT do this until BackendAdapter abstraction is ready** — otherwise we'd refactor twice.
+
+**Severity reasoning**
+Not urgent. The code today works (vitest 645 / Sessions 49.1-49.3 ship the BUG-016 fixes that prove the renderer-side approach is correct *and* sufficient). Parking respects the "don't optimize prematurely" principle and lets the BackendAdapter work shape the right interface naturally.
+
+---
+
+### IDEA-033 — Setup tab is too clumsy/dense — slim, polish, cut friction; reconsider what should live in PBI format pane vs Setup
+| Field | Detail |
+|---|---|
+| **Component** | `genieChatVisual/src/setupStep5.tsx` (Step 5 redesign), `setupStep5Guided.tsx` (Guided wizard), `setupStep5SectionG.tsx` (Section G), `genieChatVisual/style/visual.less` (entire setup-tab styling), `visual.tsx` SetupPanel + SetupEditFlow + SummaryView |
+| **Reported** | 2026-04-28 (Session 49 live-test, end-to-end Setup flow review) |
+| **Severity** | **High — meta-UX** (the user is the report author; if Setup feels clumsy, adoption stalls. This is exactly the "plug-and-play product feel" the BI-team strategy depends on.) |
+| **Status** | 🆕 Open |
+| **Relationship** | Direct critique of Sessions 47 + 48 (Step 5 redesign). Confirms the live-test concern raised at the end of Session 48: "we built a lot of UI without a single user laying eyes on it." |
+
+**Description (verbatim from user)**
+> "The setting interface looks too much clumsy, can we make it more appealing — instructions are very vast, it was better when it was in Power BI visual formatting section. Can we have it compacted and more appealing and the screen also looking very small for so many features. If I have to have a feature enabled I have to go through a lot of hurdle. Can we please simplify and make it look slick and slim?"
+
+**Visual evidence — four screenshots covering the full Setup journey**
+1. **Image 1** — Step 5 Advanced configuration mode. Step 5 header (~150px tall) + search bar (~40px) + summary card with 4 toolbar buttons (~50px) + Section 0 fieldset with 3 large radio cards each ~80px tall. By the time the user sees the first actual setting, ~400px of vertical space is consumed.
+2. **Image 2** — Step 2 Backend selection. 4 large vertical cards (Databricks Genie single space · Genie Supervisor · Azure OpenAI · AWS Bedrock), each ~80-90px tall with title + 1-line description. Total ~360px just for one decision.
+3. **Image 3** — Step 1 Transport selection. Hero "Configure connection — guided flow" header (~110px) + Proxy connected status banner (~80px) + Transport step header (~80px) + 2 visible cards (Proxy + Auto), each ~100px tall. Same vertical-stack-of-cards pattern.
+4. **Image 4** — Connection Summary view (post-setup). "Author setup · Connection Summary" header (~100px) + 6 summary tiles in 3-column grid (~200px) + Proxy connected banner again (~80px). Six summary fields each get their own card — heavy.
+
+**The user's actual asks, decoded**
+
+1. **"Looks too clumsy / make it appealing"** — overall visual density and information hierarchy is wrong. Too many cards, too much padding, too much hero text. The form *looks* like marketing copy, not a configuration tool.
+2. **"Instructions are very vast"** — every section has multi-paragraph SectionIntro blocks + per-field hints + per-field popovers. Cumulatively this is a wall of text. The user knows what they're doing; the explanations get in the way once they've configured the first time.
+3. **"It was better when it was in Power BI visual formatting section"** — direct callback to pre-Session-47 state. **Worth taking seriously.** The PBI format pane has a known dense compact UI: collapsed by default, one-line labels, in-line help via `?` icons only. We replaced it with a much chattier in-visual flow and the tradeoff is worse than I'd estimated.
+4. **"Screen also looking very small for so many features"** — the Developer Tools modal is constrained (inherits PBI's modal height). Step 5's vertical stack of accordions doesn't fit. Users have to scroll a lot. PBI format pane scales with the side rail naturally; the modal doesn't.
+5. **"To have a feature enabled I have to go through a lot of hurdle"** — too many clicks to flip a toggle. Steps 1-4 (Transport / Backend / Details / Validate) are a guided journey; Step 5 is a different beast (long collapsible form). The two are stitched together but feel like two different products.
+6. **"Simplify and make it look slick and slim"** — a clear ask: less visual weight, denser layout, fewer animations, smaller typography, smaller buttons, more horizontal use of space.
+
+**Honest retrospective on Sessions 47-48**
+
+- Session 47 added 70 fields across 6 sub-sections to the Setup tab — exposing every operational field that previously lived only in the format pane. Net win for *coverage* (everything is now editable in-visual). Net loss for *density* (the form is now 3-4x taller than the format pane).
+- Session 48 added per-field popovers, live preview chips, status badges, intros, toolbars, search, validation, presets, JSON export/import, diff modal, Guided wizard, Section G. Each of these *individually* is good UX. **Cumulatively they create the wall of chrome the user is now objecting to.**
+- I advocated for self-documenting fields throughout that conversation. **The user's feedback says I overshot.** The right balance is: discoverable on first encounter (popovers, hints, intros) **plus** dismissible/collapsible after first encounter (compact mode, "I know what I'm doing" toggle).
+
+**Specific concrete proposals to triage (pick 3-4, not all)**
+
+**A — Density pass on Step 5 (lowest-risk, biggest visible impact)**
+- Reduce padding on every Step 5 component by 30-40%. SectionIntro shrinks from a paragraph block to a single italic line. SectionToolbar buttons shrink to ~20px height. Field rows shrink from ~80px to ~48px each. Sub-section accordions collapse all by default (Section A is currently `open` by default).
+- Drop the step-level summary card when no fields are customised — only render when `customisedTotal > 0`.
+- Inline the search bar with the toolbar instead of stacked.
+- Compact the SectionIntro into a `(?)` icon next to the section header — only opens on hover. Same for the section-level hint.
+- Tighten the Section 0 radio cards: 3-up horizontal grid instead of 3-row vertical stack. Each card ~50% shorter.
+
+**B — "Compact mode" toggle for the entire Setup tab**
+- A single switch at the top: **"Compact"** (default for return visits) ↔ **"Detailed"** (default first time / Guided mode). Compact mode = no SectionIntros, no popover (i) buttons, no preview chips, smaller buttons, all sections collapsed. Detailed mode = current Session 48 layout.
+- Persist preference in localStorage. First-time authors see Detailed; returning authors see Compact.
+- Solves the "I know what I'm doing, get out of my way" path without removing the teaching path entirely.
+
+**C — Re-introduce select fields to the PBI format pane**
+- The user said "it was better when it was in Power BI visual formatting section." Take this seriously and **partially revert** Session 47's "everything in Setup tab" decision.
+- Specifically: **the most-frequently-edited fields should remain editable in the format pane** even if they're also editable in Step 5. Candidates: `domainGuidance`, `insightsPrompt`, `insightsCacheTtlMinutes`, `refreshInsights`, `kbEnabled`. These are the "tune the AI behaviour" fields most authors will touch repeatedly.
+- The format pane edits and Step 5 edits round-trip through the same `persistProperties` payload, so there's no data conflict. The format pane just becomes a *quick-access surface* for the most-touched fields, while Step 5 remains the canonical full editor.
+- Tripwire: this means the CLAUDE.md rule "operational settings live in Setup tab; presentation in format pane" needs softening. New rule: "operational settings have a canonical home in Setup tab; the most-touched ones are mirrored in format pane for speed." Update the tripwire wording accordingly.
+
+**D — Steps 1-4 guided flow polish**
+- Steps 1 and 2 use big vertical cards for backend selection. **Reduce card height by ~50%** — single-line title + single-line description. Use a horizontal grid (2x2 or 4-up) on wider panes instead of vertical stack.
+- Drop the hero "Configure connection — guided flow" header. Replace with a tighter step indicator strip at the top (`1 — 2 — 3 — 4 — 5`) that doubles as navigation.
+- The Proxy-connected status banner appears twice in some flows (image 3 + image 4). **De-dupe** — show once, near the top, sticky.
+
+**E — Connection Summary tile compactness**
+- Image 4 shows Summary view: 6 fields each as a card. Most are short ("Mode: Managed", "Profile: sales", "Space ID: Not set"). Cards are way bigger than the content needs.
+- Replace with a **single horizontal row of inline key-value pairs** (key in muted small text, value in normal weight). Same data, ~30% the height.
+- Edit Configuration button stays prominent.
+
+**F — Lower the "first feature flip" cost**
+- User said: "to have a feature enabled I have to go through a lot of hurdle." Audit the click count for common tasks:
+  - Today: enable Section 0 chat-only mode = open Setup → Edit Configuration → scroll Step 5 → click Section 0 radio → Apply. **5 clicks + scroll.**
+  - Goal: 2 clicks. Sketch: format pane has a "Quick toggles" section with the 3-4 highest-leverage Section 0 / Section A / Section B toggles. Author flips one → already persisted → done.
+- Section A's `domainGuidance` and `insightsPrompt` (long textareas) stay in Step 5 because they need vertical space; the *toggles* and *picks* (cache TTL dropdown, kbEnabled, sendContextToGenie, enabledFeatures) move to format pane Quick toggles.
+
+**Severity reasoning**
+This is **high but not a merge-blocker.** The current Step 5 *works*; it just doesn't feel right. The user is the first human eyes on Sessions 47-48 and the first signal is "make it slimmer." Worth taking seriously because:
+- The strategy depends on Setup feeling like a polished plug-and-play product. If it feels clumsy to *you* (the BI team owner), it'll feel clumsier to internal partners who haven't lived with the feature evolution.
+- The fix is mostly **CSS density + collapse defaults + selective format-pane mirror**. Architecture is fine; presentation needs a polish pass.
+- The "partially revert to format pane" decision is the only piece that's structural — needs a deliberate decision before code.
+
+**Proposed sequencing**
+1. **Quick wins (≤1 day)**: density pass on Step 5 (Proposal A), Connection Summary compactness (Proposal E), Step 1-2 card shrink (Proposal D part 1).
+2. **Medium (2-3 days)**: Compact mode toggle + localStorage persistence (Proposal B). Pairs naturally with Step 5 density pass.
+3. **Decision required**: format pane mirror for highest-leverage fields (Proposal C). Needs explicit OK because it changes the CLAUDE.md tripwire. **Recommend yes** — user's feedback is unambiguous.
+4. **Polish (1 day)**: Steps 1-4 hero header trim, sticky proxy banner de-dupe (Proposal D part 2), first-feature-flip click reduction (Proposal F).
+
+**Tests to add when fixing**
+- Step 5 vertical height with no customised fields = single screen on a 600px modal.
+- Compact mode toggle persists to localStorage and is read on next visit.
+- Format pane mirror: editing `kbEnabled` in format pane updates the in-visual draft on next render.
+- Connection Summary tile renders all 6 fields in a single row when pane width > 480px.
+- "First feature flip" path: from format pane open → flip kbEnabled → close pane → no Apply needed (auto-persisted).
+
+**Lessons from this feedback (to capture in auto-memory after fixing)**
+- "Self-documenting" can become "noisy" without a compact-mode escape hatch.
+- The PBI format pane has known density UX that we replaced for good reasons; the replacement needs to *match or beat* the format pane on density for return visits.
+- Live-testing once is not enough — schedule a "10 minutes after every major UI ship" test with a colleague who hasn't seen the build before.
+
+---
+
+### IDEA-032 — Move Insights "Continue in Chat" follow-up suggestions into the Chat tab's "Try asking" strip
+| Field | Detail |
+|---|---|
+| **Component** | `genieChatVisual/src/visual.tsx` (Insights pane footer block + Chat pane "Try asking" suggestion strip), `insightsFollowUps` state, `INSIGHTS_PROMPT_SUGGESTIONS` |
+| **Reported** | 2026-04-28 (Session 49 live-test, refinement of BUG-017) |
+| **Severity** | Medium UX (refinement on top of BUG-017 — improves layout discipline of both tabs simultaneously) |
+| **Status** | 🆕 Open |
+
+**Description (verbatim from user)**
+> "Better would be we retrieve the context and add those questions from AI Insights to 'Try asking' section — that way the AI Insights screen remains clean of the follow-up questions."
+
+**Visual evidence**
+- Image 1: Chat tab's existing **"Try asking"** strip with three pre-baked suggestions (Rank key drivers · Summarize for leadership · Run what-if).
+- Image 2: AI Insights tab's footer block — "💬 Continue in Chat: [Would you prefer to see the sales performance comparison for a specific year ...]" + "Ask a follow-up" button. User's red annotation says **"move to on try"**.
+
+**Current behaviour**
+1. Genie emits clarifier-shaped questions during the 5-stage Insights pipeline (e.g. "Would you prefer to see the sales performance comparison for a specific year?").
+2. `extractAndStripClarifiers` lifts these into `insightsFollowUps[spaceKey]` (per-space array of clarifier strings).
+3. The Insights pane renders them as `Continue in Chat` chips below the narrative, with an additional `Ask a follow-up` button.
+4. Clicking a chip routes to the Chat tab and pre-fills it. (The handoff is broken in BUG-017 — separate issue, separate fix.)
+
+**Proposed change**
+- **Drop the "Continue in Chat" chip strip from the Insights pane entirely.** Insights output stops at RECOMMENDED ACTIONS — no chip strip, no "Ask a follow-up" CTA in the Insights footer.
+- **Push the same clarifiers into the Chat tab's "Try asking" strip** when the user navigates to the Chat tab. The strip becomes a hybrid: bundled suggestions (existing 3 chips: Rank key drivers / Summarize for leadership / Run what-if) **PLUS** the dynamically captured Insights clarifiers as additional chips.
+- **De-dupe and prioritise** — Insights clarifiers come first (most contextually relevant); bundled suggestions follow. Cap the strip at ~5-6 chips total to avoid overwhelm.
+- **Visual marker** — clarifiers carried over from Insights get a small "✨ from Insights" prefix or coloured pill background so the user knows where the suggestion originated. (Helps with the BUG-017 context-preservation story too.)
+
+**Why this is better than the current placement**
+1. **Insights pane stays clean** — output reads as a polished executive summary ending with RECOMMENDED ACTIONS. No "more questions" visual noise pushing actual content down.
+2. **Honours the user's mental model** — "follow up questions belong where I follow up", which is the Chat tab. The Insights tab is for *consuming* analysis; the Chat tab is for *interrogating* it. Following the existing IA cleanly.
+3. **Reuses existing UX** — Chat already has a "Try asking" strip. We're not building a new component, just extending what's there. Cheaper to ship, easier to maintain.
+4. **Solves part of the IDEA-031 space-hungry feedback for free** — removing the "Continue in Chat" + "Ask a follow-up" footer reclaims visual height in the Insights pane.
+5. **Pairs naturally with BUG-017's handoff fix** — when the user clicks a "Try asking" chip that was carried over from Insights, BUG-017's conversationId-continuity logic kicks in, and the "✨ from Insights" pill remains visible on the resulting chat-bubble pair so the user can trace the line.
+
+**Proposed approach (to confirm before coding)**
+1. **State lift** — `insightsFollowUps[spaceKey]` already lives in App-level state; Chat pane reads it directly when rendering the `Try asking` strip.
+2. **Insights pane** — remove the `Continue in Chat:` block + the `Ask a follow-up` button. Net code: -30 to -50 lines + CSS cleanup.
+3. **Chat pane** — extend the existing `INSIGHTS_PROMPT_SUGGESTIONS` rendering loop to inject `insightsFollowUps[activeSpaceKey]` first, with the "✨ from Insights" marker. Cap total chips at 6.
+4. **Auto-clear** — when the user actually clicks a from-Insights chip, remove that one entry from `insightsFollowUps` so it doesn't persist forever. (Bundled suggestions stay.)
+5. **No clarifiers** — when Insights produces no clarifiers, Chat's strip falls back to the existing 3 bundled suggestions only. Same as today.
+
+**Tests to add when fixing**
+- Insights run produces clarifier → Chat's `Try asking` strip shows the clarifier as the first chip with "✨ from Insights" marker.
+- User clicks the from-Insights chip → it's removed from `insightsFollowUps` and the chat fires the question.
+- Insights pane no longer renders the `Continue in Chat` block — DOM-level assertion that `.gn-insights-followups` is absent.
+- Bundled suggestions still render when there are no Insights clarifiers.
+- Cap at 6: when Insights produces 4 clarifiers + 3 bundled suggestions = 7 candidates, Chat shows 4 from-Insights + 2 bundled = 6 total.
+
+**Severity reasoning**
+Below BUG-017 (which is the actual functional problem) but above IDEA-031 (which is purely cosmetic). This is a *placement* fix — moves existing functionality to its natural home, simultaneously addressing layout discipline + UX clarity + the BUG-017 handoff story. Logical fix-pair with BUG-017 — implement together so the handoff and placement land in one coherent ship.
+
+**Relationship to other tracker entries**
+- **Cleans up part of IDEA-031** — removing "Continue in Chat" footer reclaims Insights pane vertical space.
+- **Pairs with BUG-017** — implement together. Carry-over chip rendering relies on conversationId continuity to make the trace visible.
+- **Refines IDEA-008** — IDEA-008 said "route clarifiers to follow-up suggestions". This says "specifically the Chat tab's `Try asking` strip, not a separate Insights strip". Refinement, not contradiction.
+
+---
+
+### BUG-017 — Insights → Chat handoff loses context, "Continue in Chat" follow-up answers without insights grounding
+| Field | Detail |
+|---|---|
+| **Component** | `genieChatVisual/src/visual.tsx` (Insights → Chat tab handoff, follow-up suggestion handler), `genieChatVisual/src/genie.ts` (conversation continuity), `proxy/server.js` (conversation context propagation) |
+| **Reported** | 2026-04-28 (Session 49 live-test, Proxy Single Space — Sales Performance Copilot) |
+| **Severity** | High (broken cross-tab continuity — answers degrade in quality with no clear cause to the user) |
+| **Status** | 🆕 Open |
+
+**Description (verbatim from user)**
+> "Coming to follow-up questions — this is in line with what we discussed earlier that all the questions generated would be placed below beside the follow-up questions, this part well done. But when I click on it, it is taking me to the chat window which again is correct, but the real problem is here the chat screen does not have any context on what happened in the AI Insights (refer second image attached). On image 3 you can see the confidence level is low but on what basis not very clear, and what happens if the user keeps on asking the questions, this would be misleading to end user."
+
+**What's working**
+- IDEA-008 (clarifying questions surfaced as follow-up suggestions on Insights pane) — working as expected. The "Continue in Chat" chip with the suggested question appears below the AI Insights output (image 1).
+- Click handoff routes the user to the Chat tab with the question pre-filled. ✅
+
+**What's broken**
+1. **Insights → Chat conversation isolation.** When the user clicks the follow-up suggestion from Insights, the Chat tab opens a *fresh* conversation with no memory of the Insights run. Genie sees a single isolated question with no surrounding context, so it responds with: *"Your question is ambiguous. Please specify which year or time period…"* (image 2). The original AI Insights answer is forgotten.
+2. **The user has no way to know context was lost.** No banner, no "← from Insights" badge, no indication the chat is starting fresh. Just an answer that suddenly demands clarification the user already gave Genie minutes ago in the Insights pane.
+3. **Compounding degradation as the conversation goes on.** Subsequent follow-up questions also answer in isolation — every chat turn re-asks for clarification, the user gets frustrated, confidence score sinks (image 3 shows 40% — which the user correctly notes is misleading because the *cause* of low confidence is hidden context, not low data quality).
+
+**Two parts to this feedback**
+
+**Part A — Insights → Chat handoff must preserve context.** Concrete options:
+1. **Carry the conversation ID across tabs.** When a user clicks an Insights follow-up, the Chat tab opens with the same Genie `conversationId` so Genie's short-term memory is intact. The follow-up question becomes turn N+1 of the existing conversation, not turn 1 of a new one.
+2. **Inject a summary preamble into the first chat turn.** "Earlier in AI Insights you asked X and Genie said Y. Now the user is asking Z." Single inline preamble; no UI change beyond a small "← from Insights" pill on the chat bubble.
+3. **Both.** Preferred — conversation continuity at the API level + a UI marker the user can see.
+
+**Part B — Confidence pill is misleading at this stage.** User's quote: *"on what basis not very clear, and what happens if the user keeps on asking the questions, this would be misleading."* Specific suggestions:
+- The "40% confidence" pill currently sits in the **header** alongside "Connected | Managed" — high prominence, suggests this is a critical signal the user should act on. But the user can't tell *why* it's 40% from the pill alone (the tooltip explains, but only on hover).
+- User's proposal: **demote the confidence pill from the prominent header strip into the Connected pill's popup screen, before the Settings link.** Keeps it accessible for power users / debugging without putting a misleading low-confidence number in front of every viewer.
+
+**Proposed approach (to confirm before coding)**
+1. **Cross-tab conversation continuity** — `clickedFollowUpId` carries the source conversationId; the Chat tab's first call to `client.startConversation` is replaced with `client.continueConversation(conversationId, question)`. New helper in `genie.ts`. Cache key includes the source conversation tag so re-runs don't lose it.
+2. **"← from Insights" chat-bubble pill** — when a chat message originated from an Insights follow-up click, the bubble carries a small left-aligned pill linking back. Click navigates back to the Insights tab.
+3. **Confidence pill relocation** — move the confidence chip out of the visual header strip. Add it as a row inside the Connected pill's popup (appears when user clicks the Connected | Managed badge). Position: above the "Setup" entry, with the same icon + label + tooltip. Reduces visual prominence while keeping it discoverable.
+4. **Confidence-low banner inside the answer card** — when an individual answer has <50% confidence AND the user has interacted with that answer (read time > 3s), show a one-line dismissible note inside that answer card explaining the cause ("Confidence is low because Genie didn't reference live data — try restating with a year or filter."). Cause is sourced from the same `confidenceReasons` already produced by `/confidence`.
+
+**Tests to add when fixing**
+- Insights follow-up click → Chat tab opens → first chat call uses the Insights conversationId (not a new one).
+- Insights conversationId expired (>30min) → Chat falls back to a new conversation but injects a "Earlier in Insights you asked..." preamble.
+- Confidence pill no longer rendered in `gn-header-right` — assertion that the chip element is not in the header DOM.
+- Confidence chip rendered inside the Connected pill popup when devPanel === "" (i.e. the popup is visible).
+
+**Severity reasoning**
+This is the most user-visible quality-degradation issue we've seen so far in the live-test. AI Insights generates good context; Chat throws it away on every handoff. Combined with a misleadingly prominent low-confidence chip, the user perception is "this AI assistant is unreliable" — when the underlying issue is just lost state. Worth fixing in Sprint A as **fix-soon, just below merge-blocker**.
+
+---
+
+### BUG-016 — AI Insights narrative: trend-arrow / number / period highlighting is over-eager and miscoloured
+| Field | Detail |
+|---|---|
+| **Component** | `genieChatVisual/src/visual.tsx` → `renderNarrative` / `inlineFormat` (the markdown renderer that decorates ▲/▼ arrows + percentages + period mentions inside narrative text) |
+| **Reported** | 2026-04-28 (Session 49 live-test, Proxy Single Space — Sales Performance Copilot) |
+| **Severity** | High (visual misrepresents data — wrong sign / wrong subject / wrong colour. End-users may act on a misread.) |
+| **Status** | 🆕 Open |
+
+**Description (verbatim from user)**
+> "Some glitches noticed:
+> 1. 1st image — shows up and down arrow, not very indicative while the value is targeted correctly
+> 2. That's actually point number 1 but since it's starting with 'Increase' it's tagged as profit and up arrow shows — that's not correct and wrong representation, maybe the word is matched that way but that's incorrect.
+> 3. On similar lines to 2, here also 'up' color coded and the year 2017 is marked as up arrow green — that's not correct at all."
+
+**Three concrete cases captured from the screenshots**
+
+**Case 1 — TRENDS section, "Profit Margin ▲/▼" line**
+- Renderer emits both ▲ and ▼ arrows next to "Profit Margin" because Genie wrote `▲/▼` literally in the prompt output (margin fluctuated both directions).
+- The decorator then highlights the inline `▼ -18.1%` chip in red (correct), but the bare `▲/▼` next to the bullet label is non-indicative — it shows both arrows with no useful semantic.
+- **Expected**: when Genie emits ambiguous direction (`▲/▼` or `±` or "fluctuated"), suppress the arrow decoration entirely or replace with a neutral `↔` / "mixed" badge.
+
+**Case 2 — RECOMMENDED ACTIONS, item 1 ("Increase sales in Technology…")**
+- Action 1 starts with the word "Increase". The renderer's keyword-matching decorator picked up "Increase" → tagged the item with a green ▲ chip.
+- This is a **subject-matter error**: "Increase" is an imperative verb in a recommendation, not a measurement of profit going up. The chip is misleading — a reader scanning chips might think the action *describes* an increase rather than *recommending* one.
+- **Expected**: arrow/colour decoration should fire on **measurement clauses** (numbers + delta + metric) only, not on imperative verbs at the start of action items. Recommended actions should never carry a directional chip.
+
+**Case 3 — HEADLINE, "in ▲ 2017, up 20.4%"**
+- Renderer placed a green ▲ chip around the **year "2017"** as if 2017 itself went "up". The actual measurement is the percentage delta later in the sentence (`20.4%`).
+- The decorator appears to be triggering on the proximity of "up" to a numeric token (the year), then green-painting the year.
+- **Expected**: the year is a temporal anchor, not a metric value. Green-up decoration should be reserved for `%` or `pp` or absolute measurement values, not bare years / dates / counts.
+
+**Root cause hypothesis (to confirm in code review)**
+- `renderNarrative` / `inlineFormat` in [visual.tsx](genieChatVisual/src/visual.tsx) is regex-matching "up", "down", "increase", "decrease", "▲", "▼" tokens and decorating any nearby number with a coloured chip — without distinguishing:
+  - Number type (year vs delta vs absolute metric vs ranked count)
+  - Section context (HEADLINE vs TRENDS vs RECOMMENDED ACTIONS — actions should be decoration-free)
+  - Verb mood (declarative measurement vs imperative recommendation)
+
+**Proposed fix (to confirm before coding)**
+1. **Section-aware rendering**: pass the section heading (`HEADLINE` / `TRENDS` / `DRIVERS` / `RISKS` / `RECOMMENDED ACTIONS`) into the narrative renderer. Suppress directional chips entirely inside `## RECOMMENDED ACTIONS` and `## DRIVERS` (these are recommendations / contributors, not measurements).
+2. **Tighten the regex** for delta detection — only decorate when ALL of: a delta-keyword (▲/▼/up/down/grew/fell), a numeric token with `%`, `pp`, or a comparison clause (vs / from / over). Reject bare years (4-digit 19xx/20xx) and bare integers without units.
+3. **Mixed-direction handling** — when Genie emits `▲/▼` or `±` literally, render as a single neutral `↔` badge with grey/amber colour. Don't double-paint.
+4. **Imperative-verb suppression** — at the start of a numbered/bulleted action item, never decorate the leading verb. Treat the first word of any list-item-in-recommendations as a verb, not a measurement.
+
+**Tests to add when fixing**
+- TRENDS: input `"Profit Margin ▲/▼"` → no arrow chip on the label.
+- RECOMMENDED ACTIONS: input `"1. Increase sales in Technology by 10%"` → no green chip on "Increase". The `10%` may stay decorated.
+- HEADLINE: input `"in ▲ 2017, up 20.4%"` → no green chip on `2017`. The `20.4%` may stay decorated.
+- Regression: input `"Total Sales ▲ 20.4% YoY"` → green chip on `20.4%` (existing behaviour preserved).
+
+**Severity reasoning**
+This is one step worse than IDEA-031 (cosmetic) — the visual is **representing data wrong**. A reader skimming for "what's up vs down" can be misled by a green-painted year or a green chip on a recommendation. For a tool whose job is to surface AI insights *correctly*, this is a credibility issue. Worth fixing in Sprint A as a **fix-soon**, just below merge-blocker tier.
+
+---
+
+### IDEA-031 — AI Insights header is space-hungry: tighten "Adjust summary" + "Done · Step 5 of 5" rows
+| Field | Detail |
+|---|---|
+| **Component** | `genieChatVisual/src/visual.tsx` (AI Insights pane header), `genieChatVisual/src/progressIndicator.tsx`, `genieChatVisual/style/visual.less` |
+| **Reported** | 2026-04-28 (Session 49 live-test, Proxy Single Space — Sales Performance Copilot) |
+| **Severity** | Major UX (real estate cost — pushes the actual content below the fold on smaller PBI panes) |
+| **Status** | 🆕 Open |
+
+**Description (verbatim from user)**
+> "Can we plan to make it more organized, it's taking a lot of space highlighted in the image attached, can we make the adjust summary part more sleek design; refer second image for suggestion on moving the down arrow, I like the design but just wanting to make sure space utilization is optimized, else we can give a master expand-collapse manual button to show or hide the section as desired. I will leave it to you to take a call."
+
+**Visual evidence**
+Two screenshots attached. The AI Insights pane today renders three vertically stacked header bands above the actual HEADLINE content:
+1. **"ADJUST SUMMARY"** strip — five suggestion chips (Summarize key trends · Highlight risks · Explain drivers · Compare periods · Exec-friendly summary) + "Generated 03:11 pm · Copy · ↻ Refresh" row.
+2. **"Genie · just now · AI-generated"** authorship strip.
+3. **"Done · Step 5 of 5 · 0:00"** completed-progress card with a chevron on the far right.
+
+Combined: ~30% of visible visual height before the user sees their first KPI. On the demo page (Sales Performance Copilot, single Genie Space) this consumes the whole "above the fold" area.
+
+**User's specific suggestions**
+1. **Tighten "Adjust summary" row** — make the chip strip more compact (smaller pills / single row that scrolls horizontally / collapse into a single dropdown labelled "Adjust ▾").
+2. **Reposition the chevron** on the "Done · Step N of N" card — second screenshot shows the user prefers the chevron sitting **inline at the right edge of the same row** as the "Done · Step 5 of 5" label, instead of as a separate large band. Effectively: one slim row with the green ✓ + "Done · Step 5 of 5 · 0:00" text + chevron, all in ~32px height. Today the band is ~50-60px and the chevron is large.
+3. **Acceptable alternative** — a master "expand / collapse all header sections" manual toggle the author can hide chrome they don't need, keeping insights content forward.
+
+**Proposed approach (to confirm before coding)**
+- Combine the three bands into one slim header (~36-40px tall) with: Genie avatar · "AI-generated" chip · Generated time · Copy · Refresh · "Done" badge · chevron-collapse-toggle for the Adjust Summary chip strip.
+- "Adjust summary" becomes hidden by default and revealed by clicking the chevron / a single "Adjust ▾" affordance. This honours the user's space-utilization concern AND keeps the chips one click away.
+- Mobile/narrow-pane responsive collapse already in capabilities for the rest of the visual; reuse the same compact-mode breakpoint.
+- The "Step 5 of 5 · 0:00" progress card collapses into the same slim header once `status === COMPLETED` — only renders the green ✓ + "Done" + total time. The full step-list UI stays available behind a "view stages" link for diagnostic mode.
+
+**Open questions for triage**
+- Should "Adjust summary" be hidden by default (saves space, one click to access) OR visible by default with a much smaller pill style?
+- Should "Generated 03:11 pm" stay visible or move into a tooltip on the Refresh button?
+- Should the "Done · Step 5 of 5" card auto-hide entirely after N seconds once complete, leaving just a slim "Last run · 03:11 pm" line?
+
+**Severity reasoning**
+Not a blocker for merge — visual works correctly. But it directly degrades the Insights value proposition on smaller PBI panes (which is most enterprise dashboard use). Worth fixing in Sprint A or as part of an "Insights pane visual polish" pass.
 
 ---
 
