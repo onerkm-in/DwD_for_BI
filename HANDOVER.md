@@ -15,21 +15,110 @@
 
 ---
 
-### Session 49 — 2026-04-29 — AI Insights live-test: BUG-016 · BUG-017 · IDEA-031/032 · UI clean-up + external LLM audit
+### Session 49 — 2026-04-29 → 2026-04-30 — AI Insights live-test marathon: 22 commits — bug fixes · header redesign · prompt wiring · multi-section pre-config · dark-mode polish · empty-response hardening · IDEA-037 hybrid pipeline (4 phases)
 
-**Status**: In progress — live-test with user on PBI Desktop. 3 fix commits shipped (49.1–49.3); 49.4 cosmetic + audit committed here.
+**Status**: Shipped. 22 commits 49.1 → 49.20 across two days. Live-test gold-standard output captured. IDEA-037 (hybrid Insights authoring) shipped end-to-end through phase 4 (AI-assisted introspection). Session 50 will tackle IDEA-038 (Setup tab cockpit refactor — split AI Insights / Chat into separate sub-tabs, push generic infra back to format pane, decouple settings).
 
-**Scope**: Live-test of AI Insights pane raised three bugs and two space-optimisation ideas. All addressed. An external LLM service also applied a global rename sweep across the codebase — audited, dangerous logic changes reverted, intentional cosmetic changes kept.
+**Scope**: An end-to-end live-test loop that started with three reported bugs and a space-optimisation request, then expanded into a header redesign, the long-overdue `insightsPrompt` wiring, multi-section pre-configuration of all 5 PBIP demo visuals, modal fit-to-page + dark-mode contrast pass for both the ProgressIndicator and the Setup modal. Mid-session an external LLM service also applied a global rename sweep across the codebase — audited, dangerous logic changes reverted, intentional cosmetic changes kept.
 
-**Tests**: 653 vitest · 103 jest · tsc clean. `.pbiviz` 250.3 KB deployed to `PBI/DwD_PBI_Demo.Report`.
+**Tests**: 653 vitest · 103 jest · tsc clean throughout. `.pbiviz` 251.9 KB deployed to `PBI/DwD_PBI_Demo.Report`.
+
+#### 49.1 → 49.3 — Initial three bug fixes
 
 - `[FIX]` **BUG-016** (`49.1`) — Bogus trend arrows in AI Insights narrative. Three cases: year numbers (2017) tagged green ▲, sentences starting with "Increase" tagged ▲, mixed ▲/▼ in same line rendered as directional. Fix: `SECTIONS_NO_TREND_PILLS` set suppresses pills in RECOMMENDED ACTIONS / ACTIONS / DRIVERS; `isMeasurementNumber()` rejects years (1900–2099) and bare integers; `normaliseAmbiguousArrows()` replaces mixed ▲/▼ pairs with ↔. `inlineFormat` and `renderNarrative` made section-title-aware.
-- `[FIX]` **BUG-017** (`49.3`) — Insights→Chat follow-up had no conversation context. Fix: `insightsStage1ConvId` state captures stage-1 `conversationId` per space in `runStage(0)`; from-Insights chip click pre-seeds `conversationMap[spaceKey]` via `conversationIdOverride` option on `runAssistant`. Confidence pill demoted from chat header to Developer Tools modal (`gn-dev-confidence-row`).
 - `[NEW]` **IDEA-031 + IDEA-032** (`49.2`) — Insights pane space optimisation. Toolbar collapsed to slim 32px `Adjust ▾` expander (localStorage persists state). Follow-up suggestion chips moved from Insights pane to Chat tab's "Try asking" strip (`.gn-pill--from-insights`, accent-tinted, single-use). `gn-insights-followups` block and "Ask a follow-up" CTA removed from Insights view.
-- `[UPDATED]` **49.4** — Compact Insights/Chat message header: removed `gn-header-left` logo + title block (space optimisation), removed `gn-msg-avatar` "G" and `gn-ai-badge` "AI-generated" badges, sender label changed "Genie" → "AI for BI", `gn-msg-header--compact` applied to both Insights and Chat message headers.
-- `[UPDATED]` Setup tab cosmetic renames (safe, kept from external LLM sweep): Section G labels "Genie sample questions" → "AI sample questions", "Genie trusted SQL examples" → "AI trusted SQL examples"; validation message "reach Genie" → "reach AI for BI"; hint text in `setupStep5*.tsx`; comment text in `genieSpaceTypes.ts`, `genieSpaceSync.ts`, `settings.ts`.
-- `[TRIPWIRE]` **External LLM codebase sweep** — an external LLM service applied a global rename pass renaming "Genie" → "AI"/"AI for BI" across ALL source files including `visual.tsx`, `genie.ts`, `visual.less`, `visualHelpers.ts`, `insightsCache.ts`, `connectionMatrix.ts`, `progressVocab.ts`. The `visual.tsx` changes introduced a critical regression: `hasOverride = !!promptText` collapsed the 5-stage insights pipeline to a single stage whenever `insightsPrompt` was set in settings. All 7 core files were reverted to HEAD. **Before allowing any external LLM to touch source files, verify it is doing comment-only edits — run `git diff HEAD` and read the logic diff before accepting.**
-- `[DOCS]` IDEA-034 (prompt-side rendering) parked medium priority — revisit with BackendAdapter (IDEA-023).
+- `[FIX]` **BUG-017** (`49.3`) — Insights→Chat follow-up had no conversation context. Fix: `insightsStage1ConvId` state captures stage-1 `conversationId` per space in `runStage(0)`; from-Insights chip click pre-seeds `conversationMap[spaceKey]` via `conversationIdOverride` option on `runAssistant`. Confidence pill demoted from chat header to Developer Tools modal (`gn-dev-confidence-row`).
+
+#### 49.4 — External LLM audit
+
+- `[TRIPWIRE]` **External LLM codebase sweep** — an external LLM applied a global rename ("Genie" → "AI"/"AI for BI") across ALL source files including `visual.tsx`, `genie.ts`, `visual.less`, `visualHelpers.ts`, `insightsCache.ts`, `connectionMatrix.ts`, `progressVocab.ts`. The `visual.tsx` changes introduced a critical regression: `hasOverride = !!promptText` collapsed the 5-stage insights pipeline to a single stage whenever `insightsPrompt` was set in settings. All 7 core files reverted to HEAD; cosmetic-only changes in 7 setup/config files audited and kept. **Before allowing any external LLM to touch source files, verify it is doing comment-only edits — run `git diff HEAD` and read the logic diff before accepting.**
+- `[UPDATED]` **49.4** — Compact Insights/Chat message header: removed `gn-msg-avatar` "G" and `gn-ai-badge` "AI-generated" badges, sender label changed "Genie" → "AI for BI", `gn-msg-header--compact` applied. Setup tab cosmetic renames kept from sweep: Section G labels, validation messages, hint text, JSDoc.
+
+#### 49.5 → 49.7 — `insightsPrompt` properly wired
+
+- `[NEW]` **49.5** — `insightsPrompt` setting now functional. When non-empty it collapses the 5-stage pipeline to a single Genie call (author owns the output structure). Priority: `runtimeOverride` (chip / Adjust box) > settings `insightsPrompt` > default 5-stage pipeline. `computeInsightsCacheKey` includes `insightsPrompt` so a Setup tab change busts the cache.
+- `[FIX]` **49.6** — Pill suppression logic flipped to allowlist. New `SECTIONS_WITH_TREND_PILLS` set (HEADLINE, KPI SNAPSHOT, TRENDS, RISKS, PERFORMANCE, METRICS, SCORECARD, SUMMARY, OVERVIEW, KPI). All other sections — including custom ones authored via `insightsPrompt` — default to no-pill so imperative/narrative text is never decorated.
+- `[DOCS]` **49.7** — `insightsPrompt` field popover rewritten with full guide: two modes (blank vs set), section-heading authoring (`## SECTION NAME`), example prompt (REVENUE SUMMARY · REGIONAL BREAKDOWN · KEY RISKS), trend-pill keyword list, runtime priority, cache bust behaviour, no-effect-in-Chat-only note.
+
+#### 49.8 → 49.11 — Header + run-state redesign
+
+- `[UPDATED]` **49.8** — Single-row header with optional logo+title (only renders when `headerTitle` set), tab pills with icons, `Adjust ▾` peer pill, status capsules right-aligned. Active tab solid-filled accent. Slim ghost meta strip below: clock + copy + refresh, right-aligned. Timestamp switched from relative ("33 min ago") to absolute clock format ("06:17 am").
+- `[UPDATED]` **49.10** — Header split into two rows. Row 1 = branding + connection capsule. Row 2 = tabs + Adjust + run-state cluster (meta strip + ProgressIndicator capsule). Removed the Scope-only / UC-enforced security badge from the header (still reachable via Connected pill modal). Explicit `.gn-shell--dark` overrides for `.gn-header-adjust` (was invisible against dark surface). New `collapseEarly` prop on ProgressIndicator collapses the moment first content paints, not on full pipeline completion. "AI for BI · just now" sender row removed from Insights bubble; View SQL toggle floats top-right of bubble via new `--floating` modifier.
+- `[FIX]` **49.11** — Killed duplicate ProgressIndicator (in-bubble render at line 2025 was rendering alongside the new always-on render — both showed "Done · Step 1 of 1"). Meta strip + ProgressIndicator capsule moved into header row 2's right side. Step-list dropdown on chevron-expand pops as absolute-positioned overlay anchored below the chevron so row 2 height stays fixed.
+
+#### 49.12 — Multi-section pre-configuration
+
+- `[CONFIG]` **49.12** — Replaced 6-bullet board-ready summaries with structured `## SECTION`-headed prompts in all 5 PBIP demo visuals:
+  - `pg_genie_single` / `direct` / `gateway` — 7-section Sales Performance briefing (HEADLINE → KPI SNAPSHOT → REGIONAL BREAKDOWN → CATEGORY MIX → OPPORTUNITIES → RISKS → RECOMMENDED ACTIONS)
+  - `pg_genie_multi` — 7-section cross-domain pulse (CROSS-DOMAIN HEADLINE → 4 PULSE tables → CROSS-DOMAIN INSIGHTS → RECOMMENDED ACTIONS)
+  - `pg_supervisor` — 5-section executive briefing (EXECUTIVE SUMMARY → SCORECARD → TOP DRIVERS → EMERGING RISKS → STRATEGIC ACTIONS)
+  - All prompts use pipe tables for quantitative sections, bullets for narrative/risk, numbered lists for actions. Trend-pill keywords aligned with `SECTIONS_WITH_TREND_PILLS`.
+
+#### 49.13 → 49.15 — Polish pass
+
+- `[UPDATED]` **49.13** — Setup modal sized for fit-to-page (96% width / max 1280px / 92% height, was 760px max). Author-only zoom toggle in modal header — pill cycles 100% → 90% → 80% via `gn-modal-body--zoom-{90|80}` CSS class on `.gn-setup-advanced-section`, persisted in `localStorage["dwd.setup.zoom"]`. Themed scrollbar in dark mode (transparent track + 28% white thumb).
+- `[FIX]` **49.14** — Two regressions caught in live test. (1) Elapsed timer wiped to 0:00 on completion — the busy effect was resetting `insightsElapsedMap` to 0 the moment `insightsBusy` flipped false. Fix: don't reset on completion; freeze at last tick; reset to 0 only at start of NEW run. (2) "Step 1 of 1" noise on single-stage runs — hide the step counter when `total > 1` only.
+- `[FIX]` **49.15** — Comprehensive dark-mode contrast for the entire `ProgressIndicator` widget. Previously had ZERO `.gn-shell--dark` overrides — collapsed capsule worked by accident, but the chevron-expanded step-list dropdown (which 49.13 explicitly gave a dark background) had dark default text on dark background, totally invisible. Added overrides for `.gn-progress` bg/border/text, `.gn-progress--complete/failed` variants, all text variants (active-label, meta, step-label, sublabel, step-count, step-elapsed), chevron toggle, progress-bar track.
+
+#### Live-test gold-standard output (49.15 verification)
+
+A captured run of the Sales Performance Copilot single-page test produced a clean 7-section response with: bold ▲ trend arrow on +20.4% headline, well-formed pipe tables for KPI/REGIONAL/CATEGORY, footnote bullet listing profit-negative sub-categories, ≤25-word numbered actions with imperative + target + magnitude. End-to-end pipeline — prompt → Genie → render → pills (allowlist-driven) — confirmed working as designed.
+
+#### Open threads / next sessions
+
+- `[DOCS]` IDEA-034 (prompt-side rendering) — parked medium priority. Revisit alongside BackendAdapter (IDEA-023) in Sprint B.
+- `[OPEN]` Azure App Service hosting — discussed Sprint B-territory. F1 free tier is viable for personal demos at $0/month; bumps to B1 ($13/mo) needed for Always-On / AAD Easy Auth in real pilots. Server.js already supports `process.env.PORT` patterning; main work is config (env var migration from `config.json`) + Bicep templates + GitHub Actions CD.
+- `[OPEN]` Other 4 PBIP pages (Direct, Gateway, Multi, Supervisor) have new tailored multi-section prompts deployed but were not eyeballed in this session. Worth a 5-min sweep next session.
+- `[OPEN]` Merge Session 48–49 work to `main` after final QA pass on all 5 pages.
+
+#### 49.16 — Empty-response hardening + cache prefix bump
+
+- `[FIX]` **49.16** — Empty Genie response → soft-fail instead of blank panel. When Genie returned empty content (or clarifier-only that `extractAndStripClarifiers` stripped to empty), `runStage` was marking the stage "done" while leaving message status "RUNNING" — the render branch matched (status=RUNNING && empty content) and returned `null`, leaving the user staring at a blank panel with the capsule showing "✓ Done" and no retry path. Fix: detect single-stage empty response → mark FAILED with diagnostic copy + Retry button via existing FAILED branch. Multi-stage runs: same treatment when ALL parts settle empty. Render-path safety net: even when upstream state lies, the no-content branch checks busy=false AND every stage in done|error → renders "⚠️ Empty AI response" placeholder with Retry instead of `null`. CACHE_PREFIX bumped v1→v2 to invalidate any stale empty-content entries from earlier broken builds.
+- `[REVERTED]` Tests/genie.test.ts and tests/insightsCache.test.ts orphan edits from external LLM sweep (referenced non-existent `contextFingerprint` API) — reverted to HEAD. 645 vitest green again.
+
+#### 49.17 → 49.20 — IDEA-037 — Hybrid Insights authoring (the cornerstone of dataset portability)
+
+The dataset-bias problem (Region/Category coupling in deployed prompts) is now structurally solved. Author authoring becomes a three-layer hybrid: visual auto-builds universal sections (HEADLINE, KPI SNAPSHOT, TRENDS, RISKS, RECOMMENDED ACTIONS) with bound-binding context auto-injection; author adds domain language via two new fields; AI can introspect the data and propose both fields with one click.
+
+- `[NEW]` **49.17 phase 1** — Hybrid pipeline data model + synthesizer + wiring. New `GenieVisualSettings` fields: `insightsDomain` (string, e.g. "Sales Performance"), `insightsCustomSections` (JSON-stringified array of `{name, instruction}`). New `buildHybridInsightsStagePrompts()` in `visualHelpers.ts` produces a multi-stage pipeline: HEADLINE+KPI → TRENDS → {N custom sections} → RISKS → RECOMMENDED ACTIONS. Universal sections coloured by `insightsDomain`; bound dims/measures auto-injected. New `parseCustomSections()` defensive JSON parser (silently degrades to universal-only on malformed input). Priority chain: runtime override → legacy `insightsPrompt` (escape hatch) → hybrid (NEW DEFAULT) → default 5-stage. All 5 demo PBIP pages reconfigured (cleared `insightsPrompt`, set `insightsDomain` + tailored `insightsCustomSections` per page).
+
+- `[NEW]` **49.18 phase 2** — Polished Setup tab UX. New `<DomainPicker>` (12-domain preset dropdown + "Custom…" escape), `<CustomSectionsEditor>` (Add/Edit/Delete/Reorder UI replacing raw JSON textarea), `<HybridPreview>` (collapsible synthesised stage prompt preview with `[bound dimensions]` / `[bound measures]` placeholders). All wired into Section A.
+
+- `[NEW]` **49.19 phase 3** — Authoring mode radio with strict-additive semantics. New `insightsAuthoringMode` setting (`"manual" | "preset" | "ai-assisted"`, default `"preset"`). Drives BOTH which fields are visible AND which path `runInsights` takes at runtime. All three settings (`insightsPrompt`, `insightsDomain`, `insightsCustomSections`) persist independently — switching modes never loses prior work. Section A now opens with the radio at top; mode-driven field visibility (preset/ai-assisted → Domain + Sections + Preview; manual → legacy prompt textarea).
+
+- `[NEW]` **49.20 phase 4** — AI-assisted introspection wired end-to-end. New `GenieClient.suggestInsightsConfig({measures, dimensions, sampleContext})` method. Sends a structured introspection prompt via existing `startConversation` + `waitForMessageWithProgress` (no new endpoint; works through proxy/direct/supervisor/cloud-AI). Uses `intent: "performance"` so the call doesn't pollute conversation history. New exported `parseInsightsConfigSuggestion()` defensive JSON parser (strips code fences + preamble, finds first balanced `{ … }` block, coerces fields with strict shape validation). New `<AiAssistedSuggestionPanel>` in Setup → Section A: idle / loading / ready / error states; auto-fires on first mount with empty fields; result panel shows domain card with confidence-coloured left-border + rationale, suggested sections list with per-card "+ Add" + "Apply all" / "Dismiss" actions. Callback threaded App → SetupPanel → SetupEditFlow → SetupStep5 → AiAssistedSuggestionPanel.
+
+#### Plan for Session 50 — IDEA-038 — Setup tab cockpit refactor
+
+User feedback at end of Session 49: *"the setting page should have separate page for AI Insight setting, let's not club everything... whatever settings are generic should come to Power BI format pane only... let's keep all the configuration separate, remove dependencies between AI Insights and Chat... like a aeroplane cockpit (so overall we make the engine separate)"*. Architectural validation passed; agreed to schedule as Session 50 fresh-start work.
+
+**Three architectural separations:**
+1. **Generic-vs-feature settings** — generic infrastructure (connection, auth, RLS/OLS, theme, layout, dev surfaces, `enabledFeatures` gate) returns to the Power BI format pane. Feature-specific authoring (Domain, Custom Sections, AI mode, KB rules, prompts) stays in the in-visual Setup tab.
+2. **Feature-gated Setup tabs** — driven by `enabledFeatures`. Both → two sub-tabs (AI Insights / Chat). Single feature → single dedicated Setup tab.
+3. **Zero coupling** — even at the cost of duplication. AI Insights and Chat each get their own `domainGuidance`, `genieFields`, `sendContextToGenie`, KB toggles. Optional global preamble field shared by both. No more conditional "no effect in mode X" hints.
+
+**Phase plan (~7-9 days, can pause between phases):**
+
+| Phase | Scope | Effort |
+|---|---|---|
+| **49.21** | Architecture spike — taxonomy doc, skeletons, NO code execution beyond spec | 0.5 day |
+| **49.22** | Settings model duplication + migration logic (legacy → new field copies) | 1 day |
+| **49.23** | Format pane reshuffle — generic infra moves out of Setup tab | 1 day |
+| **49.24** | Setup shell + tab split — `setupShell.tsx` renders sub-tabs based on `enabledFeatures` | 1 day |
+| **49.25** | AI Insights Setup module — vertical guided flow with all IDEA-037 components | 1 day |
+| **49.26** | Chat Setup module — multi-space, supervisor, Genie sync, history | 1 day |
+| **49.27** | runInsights / runAssistant rewiring — read scoped settings | 0.5 day |
+| **49.28** | Test rewrites + cleanup of legacy single-field paths | 1 day |
+| **49.29** | Documentation + commit | 0.5 day |
+
+**Settings taxonomy (proposed)**: see IDEA-038 in AGENDA.md for the per-setting home table.
+
+#### Session-end status
+
+- **Local services**: proxy at `127.0.0.1:8787` healthy (HTTP 200, 16ms, 6 profiles loaded, anonymous auth, configSource: config.json). User can validate the deployed PBIP without restarting anything.
+- **Build**: 645 vitest · 103 jest · tsc clean · lint clean · pbiviz packaged at 259.9 KB · re-deployed to PBI/DwD_PBI_Demo.Report/CustomVisuals.
+- **Branch**: `feature/setup-advanced-fields` (still NOT merged to `main` — Sessions 47, 48, 49 all pending merge).
+- **Last commit**: `74470d4` — IDEA-037 phase 4 — AI-assisted introspection wired end-to-end.
 
 ---
 

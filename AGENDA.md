@@ -8,6 +8,7 @@
 
 ## 🟢 Now — actively in flight
 
+- **IDEA-038 — Setup tab cockpit refactor (Session 50, ~7-9 days)** — Split Setup into AI Insights and Chat sub-tabs, push generic infra (connection, auth, RLS/OLS, theme, layout, dev surfaces) back to Power BI format pane, decouple per-feature settings (each gets its own `domainGuidance`, `genieFields`, KB toggles, `sendContextToGenie`). New `setupShell.tsx` renders sub-tabs based on `enabledFeatures`. Phased plan: 49.21 spike → 49.22 settings duplication + migration → 49.23 format-pane reshuffle → 49.24 shell + tab split → 49.25 AI Insights module → 49.26 Chat module → 49.27 runInsights/runAssistant rewiring → 49.28 test rewrites → 49.29 docs. Each phase shippable independently. See HANDOVER Session 49 close + this file's IDEA-038 block below.
 - **Live-test pending in PBI Desktop (Session 48 redesign + Session 47 + Session 46)** — Open `PBI/DwD_PBI_Demo.pbip` → Setup capsule → Edit Configuration → Step 5 and exercise the full redesign: mode toggle (Guided ↔ Advanced), Section 0 feature gate (radio + tab-strip hide), every section's (i) popovers, search bar (`kb`, `multi`, `supervisor` queries), step-level Export / Import JSON, Show diff modal, Reset all, Validate toggle, per-section presets dropdown, Section D per-slot status dots, Section F bulk on/off, Section G Load from Genie + Show diff + (with caution) Push to Genie. Confirm round-trip after save+reopen.
 - **BUG-015 follow-up** — add a jest assertion that every cost-bearing route in `proxy/server.js` has both `rateLimitMiddleware` and `sharedKeyMiddleware` mounted. Especially urgent now that 48.12 + 48.16 added two new `/assistant/space-*` routes that share the gating via the prefix mount.
 - **Optional polish** — add `displayName` + `dataDomain` per profile in local `proxy/config.json` (gitignored). Without it the proxy uses title-cased fallbacks (`hse → Hse`) which work but are suboptimal; with it labels read as `HSE helper`, `Customer & returns helper`, etc. Documented in `proxy/config.example.json`.
@@ -26,6 +27,7 @@
 - **IDEA-016 phase 3** — Databricks SQL profile table + secret manager loaders, layered behind the existing `profileRegistry`. Phase 2 (env-var loader) shipped in Session 41; phase 3 needs async I/O wrapped in a sync facade with a cache. Useful when an organisation already centralises secrets in Azure Key Vault / Databricks Secrets / AWS Secrets Manager.
 - **IDEA-019** — Azure OpenAI + AWS Bedrock demo pages (gated on real cloud-AI creds; IDEA-018 parent shipped).
 - **IDEA-021** — In-app proxy configuration (hybrid). Move admin-tunable profile fields (host/token/spaceId/warehouseId/schemaContext) behind a `/admin/profiles` write endpoint persisting to a sidecar `profiles.json`, and end-user-tunable fields (displayName/dataDomain/suggestedQuestions/crossDomainNotes) behind a session-scoped `/session/profile-overrides` endpoint that holds in-memory only. Setup tab in the visual becomes the configuration surface. Auth: separate `GENIE_PROXY_ADMIN_KEY`. **Parked** — needs alignment on persistence target, auth split, and bootstrap behaviour before code. Foundation already mapped; revert from this branch is clean.
+- **IDEA-034** — Move stable formatting rules from renderer (`inlineFormat`) into stage prompts (`buildInsightsStagePrompts`). Hybrid is the right answer per design analysis: section-aware suppression, ambiguous-direction normalisation, year/ordinal rejection move prompt-side; markdown structural parsing, status-icon → chip mapping, defensive fallbacks stay renderer-side. **Parked at user's direction** — un-park alongside BackendAdapter abstraction (IDEA-023 / Sprint B) so the prompt-side changes happen once across all adapters rather than refactor-twice. Full design notes + risk analysis in FEEDBACK_TRACKER.
 
 ---
 
@@ -97,9 +99,67 @@ See [auto-memory `roadmap_architecture.md`](C:\Users\rajes\.claude\projects\d--W
 
 ## 📋 Test counts (last green)
 
-- vitest: **492/492** (unchanged through Session 47 — Setup Step 5 is UI-only; covered by manual live-test, no new vitest cases yet)
-- proxy jest: **78/78** unchanged
-- tsc / eslint: clean across 7 incremental commits
-- `.\build.ps1`: PASS each commit — `.pbiviz` grew 215.4 → 221.1 KB (+5.7 KB for ~70 input controls)
+- vitest: **645/645** (Session 49 close — IDEA-037 hybrid pipeline phases 1-4 all green)
+- proxy jest: **103/103**
+- tsc / eslint: clean
+- `.\build.ps1`: PASS — `.pbiviz` 259.9 KB
 
-_Last updated: Session 47 — Setup tab Step 5 "Advanced configuration" full operational field exposure (2026-04-27)_
+_Last updated: Session 49 close — IDEA-037 hybrid pipeline shipped through phase 4 (AI-assisted introspection); IDEA-038 (Setup cockpit refactor) queued for Session 50 (2026-04-30)_
+
+---
+
+## 📐 IDEA-038 — Setup tab cockpit refactor (Session 50 spec)
+
+**Premise:** Today's `setupStep5.tsx` (~2300 lines) clusters Insights + Chat + generic infra in one form. Conditional visibility (`mode === "preset"`, "no effect in chatOnly", etc.) makes it a cockpit. With IDEA-037 phases 1-4 landed, Section A alone now hosts authoring mode radio + Domain + Custom Sections + Hybrid Preview + AI-Assist panel + legacy prompt + cache TTL + refresh — too dense. Author feedback: *"like an aeroplane cockpit... let's keep all configuration separate, remove dependencies between AI Insights and Chat... two engines separate."*
+
+**Three architectural separations:**
+
+### 1. Generic-vs-feature settings — split into two homes
+
+| Home | Settings (proposed) |
+|---|---|
+| **Power BI format pane** (host-managed infra) | `connectionMode`, `apiBaseUrl`, `host`, `assistantProfile`, `token`, `spaceId`, `warehouseId`, `proxyKey`, `authMode`, `ucRowFiltersEnforced`, `ucColumnMasksEnforced`, `headerTitle`, `headerSubtitle`, `darkMode`, `themeName`, `useReportTheme`, `uiScale`, `compactMode`, `showSetupAccess`, `devMode`, `showSql`, `showTrace`, `showGuidedFilters`, `allowReportActions`, `enabledFeatures` (top-level gate) |
+| **In-visual Setup tab** (feature-specific authoring) | Everything else — split per-feature below |
+
+### 2. Feature-gated Setup tabs (driven by `enabledFeatures`)
+
+```
+enabledFeatures === "both"       → Setup shows two sub-tabs: [AI Insights] [Chat]
+enabledFeatures === "insightsOnly" → Setup shows single tab "AI Insights Setup"
+enabledFeatures === "chatOnly"   → Setup shows single tab "Chat Setup"
+```
+
+### 3. Zero coupling between AI Insights and Chat (each gets own copies)
+
+| AI Insights Setup | Chat Setup |
+|---|---|
+| `insightsAuthoringMode` | (n/a) |
+| `insightsDomain` | (n/a) |
+| `insightsCustomSections` | (n/a) |
+| `insightsPrompt` (advanced override) | (n/a) |
+| `insightsCacheTtlMinutes` | (n/a) |
+| `insightsRefreshTrigger` | (n/a) |
+| `insightsDomainGuidance` (own copy) | `chatDomainGuidance` (own copy) |
+| `insightsGenieFields` (own copy) | `chatGenieFields` (own copy) |
+| `insightsSendContext` (own copy) | `chatSendContext` (own copy) |
+| `insightsKb*` (own copies of 4 KB toggles) | `chatKb*` (own copies of 4 KB toggles) |
+| (n/a) | `multiSpaceEnabled`, `multiSpaceCount`, `space2*` … `space9*` |
+| (n/a) | `supervisorEndpoint`, `supervisorAgentName`, supervisor cross-domain notes |
+| (n/a) | Section G — Genie space sync (Load / Diff / Push) |
+| (n/a) | History persistence (`chatHistoryTable`) |
+
+### Phase plan (~7-9 days, ship-as-you-go)
+
+| Phase | Scope | Effort |
+|---|---|---|
+| **49.21** | Architecture spike — taxonomy doc + skeleton files. NO logic changes. | 0.5 day |
+| **49.22** | Settings model duplication + migration logic. New `insights*`/`chat*` field copies in `GenieVisualSettings`, capabilities.json, format pane, SetupDraft. On first read, populate both copies from legacy single field. | 1 day |
+| **49.23** | Format pane reshuffle — generic infra fields move to format pane; Setup tab metadata stops covering them. | 1 day |
+| **49.24** | Setup shell + tab split — new `setupShell.tsx` renders 1 or 2 sub-tabs based on `enabledFeatures`. Each sub-tab renders a placeholder module. | 1 day |
+| **49.25** | AI Insights Setup module — vertical guided flow with all IDEA-037 components migrated in. | 1 day |
+| **49.26** | Chat Setup module — multi-space, supervisor, Genie sync, history. | 1 day |
+| **49.27** | runInsights / runAssistant rewiring — read scoped settings (`insights*` vs `chat*`). Cache keys updated. | 0.5 day |
+| **49.28** | Test rewrites — STEP5_FIELDS metadata refactor, validator updates, smoke-test migration logic. | 1 day |
+| **49.29** | Documentation pass — HANDOVER, popovers, agent guides. | 0.5 day |
+
+**Optional shared "Global Context" mini-tab:** for authors who don't need divergent settings between Insights and Chat, a single "Global Domain Context" paragraph that both surfaces use as preamble. Each surface still has its own override fields that take precedence. Removes ~80% of duplication for the common case while preserving the no-coupling invariant for the 20% who need it.
