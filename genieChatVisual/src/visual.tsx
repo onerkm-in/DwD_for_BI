@@ -1567,6 +1567,30 @@ function App(props: AppProps) {
             }
             lastResponse = response;
             const assembled = joinParts();
+            // 49.16 — detect empty Genie response as a soft failure. Without this,
+            // the message status stays "RUNNING" (because contentParts has empty
+            // slots) while stageStatuses gets marked "done" — the render branch
+            // sees status===RUNNING && content==="" and returns null, leaving the
+            // user stuck on a blank panel with no retry path.
+            const stageContentEmpty = !contentParts[index].trim();
+            const allStagesEmpty = contentParts.every(p => !p.trim());
+            if (stageContentEmpty && prompts.length === 1) {
+                // Single-stage run with empty Genie response → mark FAILED so the
+                // existing FAILED branch renders the friendly error + Retry button.
+                setSpaceInsightsResult(spaceKey, prev => ({
+                    ...(prev ?? { id: createLocalId("insights"), role: "system" } as ChatMessageViewModel),
+                    id: prev?.id || response.id || createLocalId("insights"),
+                    role: "system",
+                    status: "FAILED",
+                    content: "AI returned an empty response. Click Retry to try again, or check Setup → Section A → Custom AI Insights prompt if this happens repeatedly.",
+                    viewMode: "narrative",
+                    sqlQuery: prev?.sqlQuery,
+                    queryResult: prev?.queryResult,
+                    trace: prev?.trace
+                }));
+                updateStatus(index, "error");
+                return;
+            }
             setSpaceInsightsResult(spaceKey, prev => ({
                 ...(prev ?? { id: createLocalId("insights"), role: "assistant" } as ChatMessageViewModel),
                 id: prev?.id || response.id,
@@ -1580,6 +1604,19 @@ function App(props: AppProps) {
                 trace: prev?.trace || response.trace
             }));
             updateStatus(index, "done");
+            // Multi-stage runs: if this was the LAST stage and ALL parts are
+            // still empty, treat the run as failed too. Single-stage already
+            // handled above.
+            if (prompts.length > 1 && index === prompts.length - 1 && allStagesEmpty) {
+                setSpaceInsightsResult(spaceKey, prev => ({
+                    ...(prev ?? { id: createLocalId("insights"), role: "system" } as ChatMessageViewModel),
+                    id: prev?.id || response.id || createLocalId("insights"),
+                    role: "system",
+                    status: "FAILED",
+                    content: "AI returned no content across all stages. Click Retry, or check the Insights prompt and the proxy connection.",
+                    viewMode: "narrative"
+                }));
+            }
         };
 
         (async () => {
@@ -1989,9 +2026,24 @@ function App(props: AppProps) {
                         </div>
                     ) : (!insightsResult || (insightsResult.status === "RUNNING" && !(insightsResult.content || "").trim())) ? (
                         // No content yet — the always-on ProgressIndicator above
-                        // already covers this state. No additional placeholder
-                        // is needed; render nothing here.
-                        null
+                        // already covers the running state. 49.16 — but if the run
+                        // has settled (busy=false AND all stages reached a terminal
+                        // state) yet content is still empty, show a soft-fail
+                        // message so the user is never stuck on a blank panel
+                        // with no retry path.
+                        (!insightsBusy && stageStatuses.length > 0 && stageStatuses.every(s => s === "done" || s === "error")) ? (
+                            <div className="gn-insights-placeholder">
+                                <span className="gn-insights-icon">⚠️</span>
+                                <h3>Empty AI response</h3>
+                                <p>The pipeline finished but no narrative was returned. This is usually a rate-limit (5 req/min/workspace), a clarifier-only response from the assistant, or a stale cached entry. Click <strong>Retry</strong> to try again, or open Setup → Section A → Custom AI Insights prompt if this repeats.</p>
+                                <button className="gn-pill" onClick={() => {
+                                    clearInsightsCache(computeInsightsCacheKey(activeSpaceKey));
+                                    insightsFiredRef.current[activeSpaceKey] = false;
+                                    setSpaceInsightsResult(activeSpaceKey, null);
+                                    setSpaceStageStatuses(activeSpaceKey, []);
+                                }}>Retry</button>
+                            </div>
+                        ) : null
                     ) : insightsResult.status === "FAILED" ? (
                         <div className="gn-insights-placeholder">
                             <span className="gn-insights-icon">⚠️</span>

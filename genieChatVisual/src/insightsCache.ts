@@ -8,7 +8,10 @@
 // Cache key composition is the caller's responsibility (see buildCacheKey).
 // Theme is intentionally NOT part of the key — theme changes should not bust.
 
-const CACHE_PREFIX = "dwd-ai-insights:v1:";
+// 49.16 — bumped from v1 → v2 to invalidate any stale empty-content entries
+// that may have been written by earlier broken builds (49.4 / 49.11 / 49.13).
+// Old v1 keys remain in localStorage but are never read or matched again.
+const CACHE_PREFIX = "dwd-ai-insights:v2:";
 /** Default TTL when the caller doesn't pass an override (IDEA-009). */
 const DEFAULT_CACHE_TTL_MS = 30 * 60 * 1000;
 
