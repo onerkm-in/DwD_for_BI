@@ -3859,7 +3859,15 @@ function LineAreaChart(props: { series: ChartSeriesPoint[]; chartRange: ChartRan
  * DRIVERS lists contributors with magnitudes that aren't directional changes.
  * BUG-016 fix: section-aware rendering.
  */
-const SECTIONS_NO_TREND_PILLS = new Set(["RECOMMENDED ACTIONS", "ACTIONS", "DRIVERS"]);
+// Sections that contain measurement numbers where trend pills are meaningful.
+// Any section NOT in this set suppresses pills — actions/narrative/table sections
+// should never get green/red decorations on their numbers.
+// Extend freely when new measurement sections are added to the default pipeline
+// or authored via insightsPrompt.
+const SECTIONS_WITH_TREND_PILLS = new Set([
+    "HEADLINE", "KPI SNAPSHOT", "TRENDS", "RISKS",
+    "PERFORMANCE", "METRICS", "SCORECARD", "SUMMARY", "OVERVIEW", "KPI"
+]);
 
 /**
  * Pre-process narrative text before rendering. Genie sometimes emits literal
@@ -3988,7 +3996,12 @@ function inlineFormat(text: string, sectionTitle?: string): React.ReactNode {
     // BUG-016 fix: in sections that contain imperatives or contributors (not
     // measurements), suppress trend pills entirely. Only handle bold and bare
     // signed percentages so the section still gets light formatting.
-    const suppressTrends = sectionTitle ? SECTIONS_NO_TREND_PILLS.has(sectionTitle.trim().toUpperCase()) : false;
+    // Suppress pills unless the section title is explicitly measurement-focused.
+    // Unknown sections (including any author-defined via insightsPrompt) default
+    // to no-pill so imperative/narrative text is never decorated.
+    const suppressTrends = sectionTitle
+        ? !SECTIONS_WITH_TREND_PILLS.has(sectionTitle.trim().toUpperCase())
+        : false;
 
     // Process trend indicators (bold-safe), standalone signed %, and bold (**text**)
     // Trend patterns come FIRST so **number** trend-word matches before generic bold.
