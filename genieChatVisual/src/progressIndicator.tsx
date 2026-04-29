@@ -94,8 +94,12 @@ export function ProgressIndicator(props: ProgressIndicatorProps) {
                         {activeSub && <span className="gn-progress-sublabel"> ({activeSub})</span>}
                     </span>
                     <span className="gn-progress-meta">
-                        {total > 0 && <span className="gn-progress-step-count">Step {stepNumber} of {total}</span>}
-                        {total > 0 && <span className="gn-progress-meta-sep">·</span>}
+                        {/* 49.14 — show the step counter only for multi-stage runs.
+                            Single-stage runs (custom insightsPrompt collapses the
+                            5-stage pipeline to 1 call) showed "Step 1 of 1" which
+                            adds no information; just show the elapsed time. */}
+                        {total > 1 && <span className="gn-progress-step-count">Step {stepNumber} of {total}</span>}
+                        {total > 1 && <span className="gn-progress-meta-sep">·</span>}
                         <span className="gn-progress-elapsed" aria-label="elapsed time">{fmtElapsed(elapsedMs)}</span>
                     </span>
                 </div>

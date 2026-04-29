@@ -599,10 +599,14 @@ function App(props: AppProps) {
     const insightsStartTimeRef = useRef<Record<string, number>>({});
     useEffect(() => {
         if (!insightsBusy) {
-            setInsightsElapsedMap(prev => ({ ...prev, [activeSpaceKey]: 0 }));
+            // 49.14 — DO NOT reset to 0 on completion. The post-completion
+            // capsule should show how long the run actually took ("✓ Done · 3:01"),
+            // not "0:00". The counter is reset to 0 only at the start of a NEW
+            // run (the next branch of this effect).
             return;
         }
         insightsStartTimeRef.current[activeSpaceKey] = Date.now();
+        setInsightsElapsedMap(prev => ({ ...prev, [activeSpaceKey]: 0 }));
         const id = window.setInterval(() => {
             setInsightsElapsedMap(prev => ({
                 ...prev,
