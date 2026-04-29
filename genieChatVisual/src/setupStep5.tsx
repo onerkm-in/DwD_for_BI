@@ -132,6 +132,17 @@ const SECTION_A: FieldMeta[] = [
         defaultValue: true,
     },
     {
+        name: "insightsAuthoringMode", section: "A",
+        label: "Authoring mode",
+        hint: "Which path drives the AI Insights output. Preset (default): pick Domain + Custom Sections. AI-assisted: AI introspects bound data and pre-fills Domain + Sections, you tune. Manual: write the prompt yourself, sent verbatim.",
+        example: "preset · ai-assisted · manual",
+        defaultValue: "preset",
+        preview: d => {
+            const m = d.insightsAuthoringMode || "preset";
+            return m === "manual" ? "Manual prompt" : m === "ai-assisted" ? "AI-assisted (auto-detect)" : "Preset (domain + sections)";
+        },
+    },
+    {
         name: "insightsDomain", section: "A",
         label: "Analytics domain",
         hint: "Short label naming the analytics domain so the AI uses the right vocabulary in HEADLINE / TRENDS / RISKS / RECOMMENDED ACTIONS. Examples: 'Sales Performance', 'Supply Chain Operations', 'Hospital Operations'. Leave blank for generic 'analytics' framing.",
@@ -1470,8 +1481,10 @@ export function SetupStep5(props: SetupStep5Props) {
                 const fInsightsPrompt = findMeta("insightsPrompt");
                 const fInsightsDomain = findMeta("insightsDomain");
                 const fInsightsCustomSections = findMeta("insightsCustomSections");
+                const fInsightsAuthoringMode = findMeta("insightsAuthoringMode");
                 const fCacheTtl = findMeta("insightsCacheTtlMinutes");
                 const fRefresh = findMeta("refreshInsights");
+                const authoringMode = (draft.insightsAuthoringMode || "preset") as "manual" | "preset" | "ai-assisted";
                 return (
                     <details className="gn-setup-advanced-section" open={isOpen("A")} onToggle={onSectionToggle("A")}>
                         <summary>
@@ -1558,10 +1571,44 @@ export function SetupStep5(props: SetupStep5Props) {
                                 />
                             </FieldRow>
 
-                            {/* 49.18 / IDEA-037 phase 2 — Hybrid Insights authoring.
-                                Domain dropdown + structured Custom Sections editor +
-                                synthesised prompt preview. The legacy insightsPrompt
-                                field below is now the "advanced override" escape hatch. */}
+                            {/* 49.19 / IDEA-037 phase 3 — Authoring mode radio.
+                                Drives which fields are visible AND which path
+                                the runInsights pipeline takes at runtime. All
+                                three setting buckets persist independently so
+                                switching modes never loses prior work. */}
+                            <FieldRow
+                                name={fInsightsAuthoringMode.name as string}
+                                label={fInsightsAuthoringMode.label}
+                                hint={<>Pick how the AI Insights output is authored. Switching modes preserves all field values — you can flip between modes without losing work.</>}
+                                preview={fInsightsAuthoringMode.preview?.(draft)}
+                                helpBody={
+                                    <>
+                                        <p><strong>Three modes, all save independently:</strong></p>
+                                        <ul>
+                                            <li><strong>Preset (default)</strong> — pick a Domain from the dropdown + author Custom Sections. Hybrid pipeline runs multi-stage with the domain vocabulary. Best for known domains where you have an opinion on the output structure.</li>
+                                            <li><strong>AI-assisted</strong> — the AI introspects your bound dimensions and measures, then auto-fills Domain + Custom Sections with a tailored suggestion. You tune before clicking Apply. Best for new datasets where you want a starting point.</li>
+                                            <li><strong>Manual</strong> — you write the prompt yourself in the "Custom AI Insights prompt" field below. Sent verbatim to the AI as a single call. Best for power users who want very specific output the hybrid pipeline can't produce.</li>
+                                        </ul>
+                                        <p><strong>Switching modes never loses values</strong> — Domain, Custom Sections, and Prompt are all persisted separately. You can flip Manual ↔ Preset to compare runs without re-typing anything.</p>
+                                    </>
+                                }
+                            >
+                                <select
+                                    value={authoringMode}
+                                    onChange={e => setField("insightsAuthoringMode", e.target.value as "manual" | "preset" | "ai-assisted")}
+                                >
+                                    <option value="preset">Preset — pick domain + sections (default)</option>
+                                    <option value="ai-assisted">AI-assisted — auto-detect from data</option>
+                                    <option value="manual">Manual — write the prompt yourself</option>
+                                </select>
+                            </FieldRow>
+
+                            {/* Mode-driven field visibility:
+                                  preset / ai-assisted → Domain + Custom Sections + Hybrid Preview
+                                  manual              → insightsPrompt textarea
+                                The hidden fields keep their values in storage —
+                                switching modes never wipes prior work. */}
+                            {(authoringMode === "preset" || authoringMode === "ai-assisted") && (<>
                             <FieldRow
                                 name={fInsightsDomain.name as string}
                                 label={fInsightsDomain.label}
@@ -1609,24 +1656,24 @@ export function SetupStep5(props: SetupStep5Props) {
                                 domain={draft.insightsDomain || ""}
                                 customSectionsJson={draft.insightsCustomSections || "[]"}
                             />
+                            </>)}{/* end preset/ai-assisted-only fields */}
 
+                            {authoringMode === "manual" && (
                             <FieldRow
                                 name={fInsightsPrompt.name as string}
                                 label={fInsightsPrompt.label}
                                 optional
-                                hint={<>Power-user escape hatch. Sent verbatim to the AI as a single call when set — bypasses Domain + Custom Sections entirely. For most use cases, leave blank and use Domain + Custom Sections (above) for a portable, dataset-aware multi-stage progressive run.</>}
+                                hint={<>You are in <strong>Manual</strong> mode — this prompt is sent verbatim to the AI as a single call. Switch to Preset or AI-assisted above for a portable, dataset-aware multi-stage progressive run.</>}
                                 example={fInsightsPrompt.example}
                                 preview={fInsightsPrompt.preview?.(draft)}
                                 helpBody={
                                     <>
-                                        <p><strong>Three modes (priority order at runtime):</strong></p>
-                                        <ol>
-                                            <li><strong>Adjust-box / chip click</strong> (runtime only) — single call.</li>
-                                            <li><strong>Custom prompt set here</strong> (advanced override) — single call, this prompt sent verbatim.</li>
-                                            <li><strong>Hybrid pipeline</strong> (default) — Domain + Custom Sections drive a multi-stage progressive run that auto-adapts to bound bindings. Used when this field is blank.</li>
-                                        </ol>
-                                        <p><strong>When to use the override:</strong> very specific output structures the hybrid pipeline can't produce, prompt-engineering experiments, or one-off comparisons. Otherwise prefer the hybrid above — it's portable across datasets.</p>
-                                        <p><strong>Cache:</strong> changing this prompt busts the cache automatically.</p>
+                                        <p><strong>Manual mode behaviour:</strong> the text here is sent verbatim to the AI on every Insights run. No domain auto-fill, no progressive paint, no adaptation to bound bindings — full author control.</p>
+                                        <p><strong>How to structure a custom prompt:</strong> use <code>## SECTION NAME</code> headings to tell the AI what sections to produce. The renderer auto-cards each one.</p>
+                                        <p><strong>Example — executive KPI dashboard:</strong></p>
+                                        <pre>{`## REVENUE SUMMARY\nTop-line sales and margin vs prior period. Use ▲/▼ and bold the key number.\n\n## REGIONAL BREAKDOWN\nPipe table: Region | Revenue | Margin % | vs Prior. Top 5 regions only.\n\n## KEY RISKS\nTop 3 risks as bullets. Lead each with the risk in bold, ≤15 words.`}</pre>
+                                        <p><strong>Trend pill decoration (▲/▼ on numbers):</strong> pills fire automatically in sections named <em>HEADLINE, KPI SNAPSHOT, TRENDS, RISKS, PERFORMANCE, METRICS, SCORECARD, SUMMARY, OVERVIEW, KPI</em>. Other section names suppress pills so imperative text isn't decorated.</p>
+                                        <p><strong>Cache:</strong> changing this prompt busts the cache automatically. Switching modes also busts the cache.</p>
                                         <p><strong>No effect</strong> in Chat-only mode (Section 0).</p>
                                     </>
                                 }
@@ -1635,9 +1682,10 @@ export function SetupStep5(props: SetupStep5Props) {
                                     rows={4}
                                     value={draft.insightsPrompt}
                                     onChange={e => setField("insightsPrompt", e.target.value)}
-                                    placeholder="(leave blank — use Domain + Custom Sections above for portable, dataset-aware insights)"
+                                    placeholder="e.g. Summarise key KPIs, highlight trends, and flag risks or anomalies."
                                 />
                             </FieldRow>
+                            )}
 
                             <FieldRow
                                 name={fCacheTtl.name as string}

@@ -125,6 +125,15 @@
                     "description": "JSON array of {name, instruction} entries. Each becomes a domain-specific section between TRENDS and RISKS in the auto-built pipeline.",
                     "type": { "text": true }
                 },
+                "insightsAuthoringMode": {
+                    "displayName": "AI Insights authoring mode",
+                    "description": "Drives which authoring path the AI Insights pipeline takes — manual (verbatim prompt) / preset (domain + sections) / ai-assisted (auto-detect).",
+                    "type": { "enumeration": [
+                        { "value": "preset",      "displayName": "Preset" },
+                        { "value": "ai-assisted", "displayName": "AI-assisted" },
+                        { "value": "manual",      "displayName": "Manual" }
+                    ] }
+                },
                 "insightsCacheTtlMinutes": {
                     "displayName": "AI Insights cache TTL",
                     "description": "Minutes the AI Insights run is cached so PBI page-switches don't re-trigger Genie. 0 disables caching.",

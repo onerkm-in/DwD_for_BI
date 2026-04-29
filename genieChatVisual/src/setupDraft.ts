@@ -39,6 +39,8 @@ export type SetupDraft = {
     insightsDomain: string;
     /** 49.17 / IDEA-037 — JSON-stringified array of {name, instruction}. */
     insightsCustomSections: string;
+    /** 49.19 / IDEA-037 phase 3 — authoring mode radio. */
+    insightsAuthoringMode: "manual" | "preset" | "ai-assisted";
     insightsCacheTtlMinutes: number;
     refreshInsights: boolean;
     // Step 5B — Knowledge Base
@@ -113,6 +115,7 @@ export function setupDraftFromSettings(s: GenieVisualSettings): SetupDraft {
         insightsPrompt: s.insightsPrompt,
         insightsDomain: s.insightsDomain ?? "",
         insightsCustomSections: s.insightsCustomSections ?? "[]",
+        insightsAuthoringMode: s.insightsAuthoringMode ?? "preset",
         insightsCacheTtlMinutes: s.insightsCacheTtlMinutes,
         refreshInsights: s.refreshInsights,
         kbEnabled: s.kbEnabled,

@@ -649,7 +649,7 @@ function App(props: AppProps) {
         // so any Setup tab change busts the cache and triggers a fresh run.
         const effectivePromptText = insightsCustomPrompt
             || props.settings.insightsPrompt.trim()
-            || `domain:${(props.settings.insightsDomain || "").trim()}|sections:${(props.settings.insightsCustomSections || "").trim()}`;
+            || `mode:${props.settings.insightsAuthoringMode || "preset"}|domain:${(props.settings.insightsDomain || "").trim()}|sections:${(props.settings.insightsCustomSections || "").trim()}`;
         return buildInsightsCacheKey({
             spaceKey,
             assistantProfile: space?.genieConfig.assistantProfile || "",
@@ -661,7 +661,7 @@ function App(props: AppProps) {
             customPromptText: effectivePromptText,
             kbFlags
         });
-    }, [activeSpaces, roleMode, selectedFilters, insightsActivePromptId, insightsCustomPrompt, props.settings.insightsPrompt, props.settings.insightsDomain, props.settings.insightsCustomSections, kbFlags]);
+    }, [activeSpaces, roleMode, selectedFilters, insightsActivePromptId, insightsCustomPrompt, props.settings.insightsPrompt, props.settings.insightsDomain, props.settings.insightsCustomSections, props.settings.insightsAuthoringMode, kbFlags]);
     const sessionLogRef = useRef<string[]>([]);
     const [sessionLogVersion, setSessionLogVersion] = useState(0);
     const logSession = useCallback((level: "INFO" | "ERROR" | "WARN", message: string) => {
@@ -1448,18 +1448,23 @@ function App(props: AppProps) {
             statusSteps: ["Connecting to Genie…"]
         });
 
-        // 49.17 / IDEA-037 — priority chain for AI Insights pipeline:
-        //   1. Runtime override (chip click / Adjust box) → single call,
-        //      full takeover. Used for ad-hoc questions during a run.
-        //   2. Legacy `insightsPrompt` setting (advanced override) → single call,
-        //      full takeover. Power-user escape hatch; sent verbatim to AI.
-        //   3. Hybrid pipeline (NEW DEFAULT) → multi-stage progressive paint.
-        //      Universal sections (HEADLINE+KPI / TRENDS / RISKS / RECOMMENDED
-        //      ACTIONS) coloured by `insightsDomain`, with `insightsCustomSections`
-        //      injected in the middle. Auto-adapts to bound dataset.
-        //   4. Default 5-stage pipeline (legacy fallback) → fires when domain
-        //      is blank AND custom sections is empty AND insightsPrompt is blank.
+        // 49.19 / IDEA-037 phase 3 — mode-driven priority chain for AI Insights:
+        //   0. Runtime override (chip click / Adjust box) → single call,
+        //      full takeover. Beats every authoring mode for ad-hoc questions.
+        //   Then by `insightsAuthoringMode`:
+        //   - "manual"      → use insightsPrompt verbatim (single call). If
+        //                     insightsPrompt is empty, falls back to default 5-stage.
+        //   - "preset"      → hybrid pipeline using Domain + Custom Sections.
+        //                     If both empty, falls back to default 5-stage.
+        //   - "ai-assisted" → hybrid pipeline using Domain + Custom Sections
+        //                     (whether user-tuned or AI-suggested — same fields).
+        //                     If both empty, falls back to default 5-stage.
+        //   All three settings (insightsPrompt, insightsDomain,
+        //   insightsCustomSections) persist independently — switching modes
+        //   never loses prior work. The mode is just a "which authoring lens"
+        //   toggle.
         const runtimeOverride = (overridePrompt && overridePrompt.trim()) ? overridePrompt.trim() : null;
+        const authoringMode = props.settings.insightsAuthoringMode || "preset";
         const settingsPrompt = props.settings.insightsPrompt.trim();
         const settingsDomain = (props.settings.insightsDomain || "").trim();
         const customSections = parseCustomSections(props.settings.insightsCustomSections);
@@ -1469,20 +1474,21 @@ function App(props: AppProps) {
         let titles: string[];
 
         if (runtimeOverride) {
-            // Runtime override → single call.
             prompts = [buildInsightsPrompt(props.context, runtimeOverride, roleMode)];
             titles = [overrideTitle?.trim() || "Custom request"];
-        } else if (settingsPrompt) {
-            // Legacy `insightsPrompt` advanced override → single call.
+        } else if (authoringMode === "manual" && settingsPrompt) {
+            // Manual mode + prompt set → single call, prompt verbatim.
             prompts = [buildInsightsPrompt(props.context, settingsPrompt, roleMode)];
             titles = ["Custom Insights"];
-        } else if (hasHybridConfig) {
-            // NEW: Hybrid pipeline — universal + author domain customization.
+        } else if ((authoringMode === "preset" || authoringMode === "ai-assisted") && hasHybridConfig) {
+            // Preset / AI-assisted with config present → hybrid pipeline.
             const hybrid = buildHybridInsightsStagePrompts(props.context, settingsDomain, customSections, roleMode, kbFlags);
             prompts = hybrid.stages;
             titles = hybrid.titles;
         } else {
-            // Default 5-stage pipeline (no domain, no custom sections, no prompt).
+            // Fallback: default 5-stage pipeline. Fires when:
+            //   - mode=manual but insightsPrompt is empty, OR
+            //   - mode=preset/ai-assisted but Domain + Sections both empty.
             const stagePrompts = buildInsightsStagePrompts(props.context, roleMode, kbFlags);
             prompts = stagePrompts.stages;
             titles = stagePrompts.titles;

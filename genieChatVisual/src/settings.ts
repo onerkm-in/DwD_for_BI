@@ -82,6 +82,15 @@ export interface GenieVisualSettings {
      *  the AI Insights pipeline, sandwiched between universal HEADLINE+KPI/
      *  TRENDS and RISKS/RECOMMENDED ACTIONS. Empty array → universal pipeline only. */
     insightsCustomSections: string;
+    /** 49.19 — IDEA-037 phase 3 — authoring mode. Drives which authoring path
+     *  the AI Insights run takes:
+     *   - "manual"      → use insightsPrompt verbatim (single call, full takeover)
+     *   - "preset"      → use Domain + Custom Sections (hybrid multi-stage pipeline)
+     *   - "ai-assisted" → AI introspects bound data and fills Domain + Custom Sections,
+     *                     author tunes, then runs hybrid pipeline
+     *  All three settings (insightsPrompt, insightsDomain, insightsCustomSections)
+     *  persist independently — switching modes never loses prior work. */
+    insightsAuthoringMode: "manual" | "preset" | "ai-assisted";
     refreshInsights: boolean;
     /** IDEA-009: AI Insights cache TTL in minutes. 0 = disabled. */
     insightsCacheTtlMinutes: number;
@@ -443,6 +452,20 @@ class InsightsGroup extends FormattingSettingsGroup {
         value: "[]"
     });
 
+    // 49.19 / IDEA-037 phase 3 — Authoring mode radio. Drives which authoring
+    // path the AI Insights pipeline takes: manual / preset / ai-assisted.
+    insightsAuthoringMode = new formattingSettings.ItemDropdown({
+        name: "insightsAuthoringMode",
+        displayName: "AI Insights authoring mode",
+        description: "Manual: write the prompt yourself (advanced). Preset: pick a Domain + Custom Sections from your authored config (default — works for most cases). AI-assisted: AI introspects bound data and pre-fills Domain + Custom Sections; you tune before running.",
+        items: [
+            { value: "preset",      displayName: "Preset — pick domain + sections (default)" },
+            { value: "ai-assisted", displayName: "AI-assisted — auto-detect from data" },
+            { value: "manual",      displayName: "Manual — write the prompt yourself" }
+        ],
+        value: { value: "preset", displayName: "Preset — pick domain + sections (default)" }
+    });
+
     refreshInsights = new formattingSettings.ToggleSwitch({
         name: "refreshInsights",
         displayName: "↺  Apply / Refresh Insights",
@@ -487,7 +510,7 @@ class InsightsGroup extends FormattingSettingsGroup {
         value: { value: "both", displayName: "Both — AI Insights + Chat (default)" }
     });
 
-    slices = [this.insightsPrompt, this.insightsDomain, this.insightsCustomSections, this.refreshInsights, this.insightsCacheTtlMinutes, this.enabledFeatures];
+    slices = [this.insightsAuthoringMode, this.insightsDomain, this.insightsCustomSections, this.insightsPrompt, this.refreshInsights, this.insightsCacheTtlMinutes, this.enabledFeatures];
 }
 
 // ─── Group 5 · Appearance & Theme ────────────────────────────────────────────
@@ -1056,6 +1079,7 @@ export function toGenieVisualSettings(model: VisualFormattingSettingsModel): Gen
         insightsPrompt:        g.aiInsights.insightsPrompt.value,
         insightsDomain:        g.aiInsights.insightsDomain.value,
         insightsCustomSections: g.aiInsights.insightsCustomSections.value,
+        insightsAuthoringMode: (g.aiInsights.insightsAuthoringMode.value?.value ?? "preset") as "manual" | "preset" | "ai-assisted",
         refreshInsights:       g.aiInsights.refreshInsights.value,
         insightsCacheTtlMinutes: Math.max(0, parseInt(String(g.aiInsights.insightsCacheTtlMinutes.value?.value ?? "30"), 10) || 30),
         enabledFeatures:       (g.aiInsights.enabledFeatures.value?.value ?? "both") as EnabledFeatures,
