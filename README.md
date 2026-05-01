@@ -25,10 +25,12 @@ data, and returns answers — all without leaving the report canvas.
 
 ## Documentation
 
-- [docs/README.md](./docs/README.md) — documentation map and repo layout
-- [docs/reviews/CODE_REVIEW_2026-04-18.md](./docs/reviews/CODE_REVIEW_2026-04-18.md) — detailed code review findings and residual risks
-- [docs/reviews/VERIFICATION_REPORT.md](./docs/reviews/VERIFICATION_REPORT.md) — current repo review and remaining gaps
-- [docs/reviews/FEATURE_LINEAGE.md](./docs/reviews/FEATURE_LINEAGE.md) — end-to-end feature lineage across code, config, and report assets
+- [docs/DOCUMENT_MAP.md](./docs/DOCUMENT_MAP.md) — **canonical doc network** (every file, audience, cross-references)
+- [docs/RELEASE_NOTES.md](./docs/RELEASE_NOTES.md) — customer-facing release log (newest at top)
+- [docs/README.md](./docs/README.md) — documentation index and repo layout
+- [docs/REPORT_AUTHOR_GUIDE.md](./docs/REPORT_AUTHOR_GUIDE.md) — author-side configuration guide
+- [docs/FEEDBACK_TRACKER.md](./docs/FEEDBACK_TRACKER.md) — every BUG-NNN / IDEA-NNN with status
+- [docs/FEEDBACK_BY_COPILOT.md](./docs/FEEDBACK_BY_COPILOT.md) — latest external review (Copilot + Codex Review #2) and the multi-agent execution prompt
 - [docs/archive/README.md](./docs/archive/README.md) — archived reference bundle and superseded audit material
 
 ---
@@ -37,7 +39,7 @@ data, and returns answers — all without leaving the report canvas.
 
 ### Prerequisites
 
-- [Node.js](https://nodejs.org/) 18+ (for building and proxy)
+- [Node.js](https://nodejs.org/) 18 - 22 (>=18 <23). Node 23+ crashes `pbiviz`; project pin is Node 20.
 - [Power BI Desktop](https://powerbi.microsoft.com/desktop/) (April 2024+)
 - A Databricks workspace with a configured
   [Genie space](https://docs.databricks.com/en/genie/index.html)
@@ -119,6 +121,21 @@ answer.
 
 ---
 
+## AI Insights
+
+AI Insights turns the data already bound to the Power BI visual into a structured business narrative: headline, KPI snapshot, trends, regional or category detail, risks, and recommended actions. It is designed for report authors who want explainable insight text next to the numbers without building a separate analysis workflow.
+
+Authors can configure the experience in three ways. Manual mode lets you write the exact insight sections and guidance yourself. Preset mode starts from domain-ready section libraries for areas such as sales, operations, healthcare, HR, or finance. AI-assisted mode uses the selected fields and guidance to assemble a tailored insight pipeline for the current report context.
+
+The visual is built to keep generated output stable and report-ready. It keeps currency formatting consistent, aligns time scope across sections, handles metrics where lower values are better, enforces custom section headings, and waits for the correct DataView before running analysis. These safeguards help the narrative stay consistent with the visible report state.
+
+**What you configure:** `insightsDomain`, `insightsCustomSections`, `metricDirectionRules`, and `insightsDomainGuidance`.
+Tune the domain, section structure, KPI direction rules, and AI-specific business guidance to match how your report audience makes decisions.
+
+For deeper setup details, see the [AI Insights configuration documentation](./docs/REPORT_AUTHOR_GUIDE.md#ai-insights-tab).
+
+---
+
 ## Architecture
 
 ```
@@ -128,12 +145,15 @@ Power BI Report
        └─ Proxy mode  → proxy/server.js (Express) → Databricks Genie REST API
 ```
 
-- **4 source files** in `genieChatVisual/src/`: `visual.tsx` (~2,200+ lines),
-  `genie.ts`, `settings.ts`, `contextBuilder.ts`
+- `genieChatVisual/src/` is now a multi-module folder. The largest entries:
+  `visual.tsx` (~5,200 lines — split candidate), `visualHelpers.ts` (~1,900),
+  `setupStep5.tsx` (~3,000), `settings.ts` (~1,200), plus `genie.ts`,
+  `contextBuilder.ts`, `insightsCache.ts`, `promptRedaction.ts`, and the
+  setup-step / knowledge-base / theme modules.
 - **Two-tab UI**: ✨ AI Insights (auto-generated analytics, default tab) |
   💬 Chat (conversational Q&A)
 - **AI Insights** auto-fires a descriptive analytics prompt on load using
-  bound fields; results stream across **6 progressive stages** (Headline →
+  bound fields; results stream across **5 progressive stages** (Headline +
   KPI Snapshot → Trends → Drivers → Risks → Recommended Actions) so the
   first section paints in seconds instead of waiting for the full report.
   Results are cached and can be regenerated.
@@ -210,10 +230,16 @@ python python/run_all.py    # runs all explorers; 11_genie.py activates when GEN
 ```
 genieChatVisual/          ← Power BI custom visual
   src/
-    visual.tsx            ← React UI, chat state, AI Insights, formatting (~2,200+ lines)
-    genie.ts              ← Databricks Genie REST client (XHR)
-    settings.ts           ← Format-pane cards and property mapping (15 settings)
-    contextBuilder.ts     ← Power BI DataView → context string
+    visual.tsx            ← React UI, chat state, AI Insights, formatting (~5,200 lines — split candidate)
+    visualHelpers.ts      ← Stage-prompt assembly, formatters, KB hints (~1,900 lines)
+    setupStep5*.tsx       ← In-visual Setup tab (sections 0..G, Guided wizard, validation)
+    settings.ts           ← Format-pane cards and property mapping
+    genie.ts              ← Databricks Genie REST client (XHR-only — fetch is blocked in PBI Desktop)
+    contextBuilder.ts     ← Power BI DataView → context string + PII redaction
+    insightsCache.ts      ← AI Insights two-tier cache + key fingerprint
+    promptRedaction.ts    ← Last-line scrubber for author-supplied prompt fields
+    knowledgeBase.ts      ← Analytics rule-set injection
+    themeConfig.ts        ← Theme tokens + cascade
   style/visual.less       ← Tokenized LESS with theme variables (light + dark)
   capabilities.json       ← Data roles, format-pane objects, WebAccess
   pbiviz.json             ← Visual metadata and version
@@ -223,12 +249,16 @@ proxy/                    ← Node.js Express proxy server
   config.example.json     ← Template for config.json
 docs/
   REPORT_AUTHOR_GUIDE.md  ← Setup and configuration guide for report authors
-  reviews/                ← Current verification and maintenance notes
+  DOCUMENT_MAP.md         ← Canonical doc network and update protocol
+  FEEDBACK_BY_COPILOT.md  ← Latest external review (Copilot + Codex Review #2)
   archive/                ← Archived reference bundle and superseded audits
 scripts/
   genie-proxy.mjs         ← Legacy zero-dependency proxy (superseded by proxy/)
-  new-powerbi-sandbox.mjs ← Cross-platform sandbox bootstrapper
-  New-PowerBISandbox.ps1  ← Windows PowerShell sandbox helper
+  llm_onboard.py          ← Session entry-point briefing
+  llm_wrapup.py           ← Session exit-point checks
+  smoke-full.ps1          ← End-to-end smoke (10/10)
+  smoke-rls-ols.ps1       ← UC governance bypass smoke (4/4)
+  release-check.ps1       ← Local release gate (lint + tsc + tests + smoke + package)
 python/                   ← Databricks API explorer scripts
 outputs/                  ← Proxy feedback logs (git-ignored)
 ```

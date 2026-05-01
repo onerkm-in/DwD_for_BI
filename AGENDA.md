@@ -8,7 +8,8 @@
 
 ## 🟢 Now — actively in flight
 
-- **IDEA-038 — Setup tab cockpit refactor (Session 50, ~7-9 days)** — Split Setup into AI Insights and Chat sub-tabs, push generic infra (connection, auth, RLS/OLS, theme, layout, dev surfaces) back to Power BI format pane, decouple per-feature settings (each gets its own `domainGuidance`, `genieFields`, KB toggles, `sendContextToGenie`). New `setupShell.tsx` renders sub-tabs based on `enabledFeatures`. Phased plan: 49.21 spike → 49.22 settings duplication + migration → 49.23 format-pane reshuffle → 49.24 shell + tab split → 49.25 AI Insights module → 49.26 Chat module → 49.27 runInsights/runAssistant rewiring → 49.28 test rewrites → 49.29 docs. Each phase shippable independently. See HANDOVER Session 49 close + this file's IDEA-038 block below.
+- **IDEA-039 — AI Insights gold-standard sprint (Session 50) ✓ shipped** — All 9 anomalies fixed, KPI tile grid + right-docked drawer + 2-column body shipped, Setup density pass shipped (TXT-A4 sections + TXT-A5 wizard pages), empty + error states redesigned (TXT-A1 + TXT-A2), 9 renderer-edge-case fixture tests added (TXT-D1). Public release notes in [`docs/RELEASE_NOTES.md`](docs/RELEASE_NOTES.md). Headline summary in HANDOVER Session 50 close block. **Outstanding (next session)**: wire TXT-A3 component tooltips + aria-labels (a11y polish); wire TXT-B + TXT-C as Setup-tab preset library; final commit + PR. Doc network map added at [`docs/DOCUMENT_MAP.md`](docs/DOCUMENT_MAP.md).
+- **IDEA-038 — Setup tab cockpit refactor (Session 50+, ~7-9 days)** — Split Setup into AI Insights and Chat sub-tabs, push generic infra (connection, auth, RLS/OLS, theme, layout, dev surfaces) back to Power BI format pane, decouple per-feature settings (each gets its own `domainGuidance`, `genieFields`, KB toggles, `sendContextToGenie`). New `setupShell.tsx` renders sub-tabs based on `enabledFeatures`. Phase 3 of IDEA-039 ships the `insightsDomainGuidance` wedge — full split picks up after Insights gold-standard lands. Phased plan: 49.21 spike → 49.22 settings duplication + migration → 49.23 format-pane reshuffle → 49.24 shell + tab split → 49.25 AI Insights module → 49.26 Chat module → 49.27 runInsights/runAssistant rewiring → 49.28 test rewrites → 49.29 docs.
 - **Live-test pending in PBI Desktop (Session 48 redesign + Session 47 + Session 46)** — Open `PBI/DwD_PBI_Demo.pbip` → Setup capsule → Edit Configuration → Step 5 and exercise the full redesign: mode toggle (Guided ↔ Advanced), Section 0 feature gate (radio + tab-strip hide), every section's (i) popovers, search bar (`kb`, `multi`, `supervisor` queries), step-level Export / Import JSON, Show diff modal, Reset all, Validate toggle, per-section presets dropdown, Section D per-slot status dots, Section F bulk on/off, Section G Load from Genie + Show diff + (with caution) Push to Genie. Confirm round-trip after save+reopen.
 - **BUG-015 follow-up** — add a jest assertion that every cost-bearing route in `proxy/server.js` has both `rateLimitMiddleware` and `sharedKeyMiddleware` mounted. Especially urgent now that 48.12 + 48.16 added two new `/assistant/space-*` routes that share the gating via the prefix mount.
 - **Optional polish** — add `displayName` + `dataDomain` per profile in local `proxy/config.json` (gitignored). Without it the proxy uses title-cased fallbacks (`hse → Hse`) which work but are suboptimal; with it labels read as `HSE helper`, `Customer & returns helper`, etc. Documented in `proxy/config.example.json`.
@@ -99,10 +100,10 @@ See [auto-memory `roadmap_architecture.md`](C:\Users\rajes\.claude\projects\d--W
 
 ## 📋 Test counts (last green)
 
-- vitest: **645/645** (Session 49 close — IDEA-037 hybrid pipeline phases 1-4 all green)
+- vitest: **668/668** (Session 50 close — IDEA-039 hybrid pipeline + Codex Review #2 fixes all green)
 - proxy jest: **103/103**
 - tsc / eslint: clean
-- `.\build.ps1`: PASS — `.pbiviz` 259.9 KB
+- `.\build.ps1`: PASS — `.pbiviz` ~283 KB
 
 _Last updated: Session 49 close — IDEA-037 hybrid pipeline shipped through phase 4 (AI-assisted introspection); IDEA-038 (Setup cockpit refactor) queued for Session 50 (2026-04-30)_
 

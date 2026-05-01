@@ -15,6 +15,137 @@
 
 ---
 
+### Session 51 — AI Insights Adaptive Rendering Fixes
+
+**Summary:** We identified and fixed three critical UI rendering bugs caused by fragile regex logic in the AI Insights Markdown pipeline (`visual.tsx`). 
+
+- `[FIX]` **Cramped spacing in narrative lists:** Added `.gn-narrative` CSS hierarchy to `visual.less` so `TRENDS` lists and narrative paragraphs have proper `margin-bottom` and line height.
+- `[FIX]` **Category Mix sub-rows breaking table:** Updated `renderNarrative` table parser to be "adaptive". If a row lacks pipes (`|`) but is not a heading or new list, it gracefully appends to the table as a `<td colSpan="100%">` sub-row instead of shattering the table block.
+- `[FIX]` **Recommended Actions bolding stripped:** The `suppressTrends` flag was swallowing `**bold**` asterisks literally. Extracted a `parseBold` helper in `visual.tsx` to ensure `**text**` is parsed into `<strong>` even when trend pills are suppressed.
+
+**Strategic Gap Identified:** 
+While the UI is now resilient to these Markdown edge cases, the *Rendering Layer* (`visual.tsx`) remains heavily hardcoded (e.g., `SECTIONS_WITH_TREND_PILLS`) and disconnected from the beautifully dynamic *Authoring Layer* (`setupDraft.ts` / `insightsPresetLibrary.ts`). To reach true "open product" maturity, future iterations should move away from parsing Markdown tables via Regex and instead prompt the LLM for strict **JSON schema payloads**, which can be deterministically fed into React components like `<GenieTable>`.
+
+### Session 50 close — 2026-04-30 — IDEA-039 release-ready summary
+
+**Customer-facing notes** are in [`docs/RELEASE_NOTES.md`](docs/RELEASE_NOTES.md) (TXT-E1 wording from ChatGPT, polished). Repeating the headline benefits here so the next maintainer doesn't have to grep:
+
+- AI Insights now renders KPI results as tiles, not a markdown table.
+- New `metricDirectionRules` setting — author-configurable inverted-good metrics + 🟢/🟡/🔴 thresholds.
+- New `insightsDomainGuidance` setting — Insights-only override of shared Business Guidance.
+- Configure experience moved to a right-docked drawer; status capsule is the single entry point.
+- Two-column body grid for narrative cards; HEADLINE always spans full width.
+- Per-stage trace pane (devmode) exposes assembled prompt + SQL per stage.
+- 9 anomalies fixed end-to-end: cross-stage time-scope drift, blank Prior column, currency drift, dropped headings, doubled arrows, inverted-good color, helper-citation hallucination, DataView race, missing cell pills.
+- Empty + error states redesigned (P1.4 / P1.5 from Gemini design refs); error state preserves partial output below alert.
+- Setup drawer densified — sections + wizard pages use ≤7-word summary inline + tooltip on hover (TXT-A4 / TXT-A5).
+- Test counts: 668 vitest (was 646; +12 cache-key parity + 9 renderer-edge-case fixtures + …) · 103 jest · tsc + eslint clean. `.pbiviz` 274.6 KB.
+
+**Phase status (final)**:
+- Phase 1 — observability ✓ shipped
+- Phase 2 — output correctness ✓ shipped
+- Phase 3 — settings hygiene + IDEA-038 wedge (`insightsDomainGuidance`, `metricDirectionRules`, refresh debounce, DataView gating) ✓ shipped
+- Setup density pass + UX redesign (P1.4 / P1.5 / P2 drawer / KPI tiles / 2-col body) ✓ shipped
+- Document network map [`docs/DOCUMENT_MAP.md`](docs/DOCUMENT_MAP.md) ✓ added
+- Public release notes [`docs/RELEASE_NOTES.md`](docs/RELEASE_NOTES.md) ✓ added
+- README "AI Insights" section ✓ updated (TXT-E2)
+
+**Outstanding** (next session): wire TXT-A3 component tooltips + aria-labels (a11y polish); wire TXT-B + TXT-C as Setup-tab preset library; finalise commit + PR.
+
+---
+
+### Session 50 — 2026-04-30 — IDEA-039 AI Insights gold-standard sprint: Phase 1 (observability) + Phase 2 (output correctness) + Phase 3 partial (settings hygiene)
+
+**Status**: In flight. Phase 1 + Phase 2 shipped; Phase 3 partial (insightsDomainGuidance + metricDirectionRules done; refresh debounce + auto-fire deferral done as part of Phase 2 #8). PBIP scope reduced to 2 pages (`pg_genie_single` + `pg_supervisor`) per user direction — drop pg_overview / pg_genie_multi / pg_genie_direct / pg_genie_gateway.
+
+**Scope**: Live-test of `pg_genie_single` + `pg_supervisor` with `enabledFeatures: 'insightsOnly'` surfaced 7 anomalies (cross-stage time-scope drift, blank Prior column, double-arrow pills, inverted-good metric coloring, supervisor `domainGuidance` bleeding into TRENDS, currency drift to £ in supervisor mode, custom-section heading drop) plus 17 black/grey areas captured during a system-wide brainstorm. User direction: stop, design Phase 1 observability first so Phase 2 fixes are precise. Time-scope contract: most-recent-complete-period + PBI page filter (author override later). Metric direction: NOT hardcoded — preset + author-KB-driven, varies per client/dataset.
+
+**Tests**: 658 vitest (was 646; +12 IDEA-039 parity tests) · 103 jest · tsc + eslint clean. PBIP retest pending — user runs `.\build.ps1` and re-tests in PBI Desktop.
+
+#### 50.1 — Phase 1 observability
+
+- `[NEW]` **`InsightsStageTrace` interface** in [visual.tsx](genieChatVisual/src/visual.tsx) — per-stage diagnostic artifact: `index`, `title`, `prompt` (full assembled outgoing payload), `sql`, `responseLength`, `status` (`ok` | `empty` | `error`), `errorMessage?`, `durationMs`. Exported.
+- `[NEW]` **`stageTraces?: InsightsStageTrace[]`** on `ChatMessageViewModel` — memory-only (NOT cached to localStorage). Populated by `runInsights()` in the stage loop; survives only as long as the React message state.
+- `[UPDATED]` **`runStage`** in `runInsights` — captures `req` (the assembled `buildGenieRequest` output) into `stageTraces[index].prompt` before sending; on response, fills `sql`, `responseLength`, `durationMs`, `status`. Outer catch block mirrors errors into still-running trace slots.
+- `[NEW]` **Trace pane upgrade** — when `view === "trace"` and `message.stageTraces?.length`, renders one collapsible `<details>` per stage: stage idx + title + duration + status pill (green/amber/red), nested expanders for the assembled prompt (with char count) and Genie-generated SQL (highlighted). Falls back to legacy `message.trace.join("\n")` when no `stageTraces` present. Devmode-gated via existing `canShowTrace` (`devMode || showTrace || analyst`).
+- `[NEW]` **`.gn-stage-traces` styles** in [visual.less](genieChatVisual/style/visual.less) — `~110` LOC; matches existing `.gn-code` aesthetics; status pill colors borrow from KPI pill conventions.
+- `[NEW]` **`composeInsightsSettingsFingerprint(input)`** in [insightsCache.ts](genieChatVisual/src/insightsCache.ts) — exported helper that composes a stable, ordered fingerprint string from `insightsAuthoringMode` / `insightsDomain` / `insightsCustomSections` / `domainGuidance` / `genieFields` / `sendContextToGenie` / `host` / `apiBaseUrl`.
+- `[FIX]` **Cache-key parity gap (IDEA-039 acceptance)** — [visual.tsx](genieChatVisual/src/visual.tsx) `computeInsightsCacheKey` now always concatenates the fingerprint into `customPromptText`, even when an explicit prompt is set. Previously changing `domainGuidance` / `genieFields` / `sendContextToGenie` / `host` / `apiBaseUrl` left the cache stale; live-test would have shown old output silently. 5 inputs newly contribute. `useCallback` deps array updated.
+- `[NEW]` **12 parity tests** in [insightsCache.test.ts](genieChatVisual/tests/insightsCache.test.ts) under `describe("composeInsightsSettingsFingerprint (IDEA-039 parity)")`: stability, documented field order (locks the prefix), per-field bust assertions (8 fields × 1 test each = 8), boolean precision for `sendContextToGenie`, undefined-coalesce safety. All pass.
+- `[OPS]` **`T11 IDEA-039 observability hurdle`** appended to [scripts/smoke-full.ps1](scripts/smoke-full.ps1) — gates three checks under one PASS/FAIL: (a) `composeInsightsSettingsFingerprint` is exported; (b) `InsightsStageTrace` interface + `stageTraces` viewmodel field exist; (c) `npx vitest run tests/insightsCache.test.ts -t 'IDEA-039 parity'` passes. Catches drift in CI / pre-deploy.
+- `[DOCS]` **AGENDA + FEEDBACK_TRACKER** — IDEA-039 added with full anomaly + grey-area enumeration and the 3-phase plan; IDEA-038 demoted to Phase 3 wedge. Phase 2 / Phase 3 queued for next session.
+
+**Why Phase 1 first**: The 7 anomalies all need per-stage SQL + assembled prompt visibility to design fixes precisely (e.g., to fix scope drift between stages we need to see what SQL each stage actually issued). Without this surface, fixes would be guesswork.
+
+**Phase 2 preview** (next session): time-scope pinning, KPI Prior N/A fallback, dedupe arrows in `inlineFormat`, author-configurable metric-direction rules (settings + KB), duplicate-section detection, `insightsCustomSections` JSON validator + length cap, format-contract clause.
+
+**Phase 3 preview** (after Phase 2): `insightsDomainGuidance` field with fallback (closes anomaly #3 — supervisor `domainGuidance` bleed), `refreshInsights` debounce + abort, defer auto-fire until DataView ready. Phase 3 is also the IDEA-038 phase-1 wedge.
+
+#### 50.2 — Trace toggle visibility fix (post-50.1 hotfix)
+
+- `[FIX]` **Trace toggle never appeared** even with devMode=true and `stageTraces` populated. Root cause: [visualHelpers.ts:1183](genieChatVisual/src/visualHelpers.ts#L1183) `getAvailableMessageViews()` only checked `message.trace?.length` — Insights pipeline writes `stageTraces` instead and leaves `trace` empty, so the toggle never made it into `availableViews`. Gate widened to also check `(message as { stageTraces?: unknown[] }).stageTraces?.length`. User can now actually find the new Trace pane.
+
+#### 50.3 — Phase 2 batch 1: rendering + prompt-side fixes (anomalies #2, #4, #5, #7)
+
+- `[FIX]` **Anomaly #5 — double-arrow in pills**. `inlineFormat` regex extended with optional leading `[▲▼]\s*` capture group so the raw arrow emitted by Genie is consumed and discarded; the pill renderer's own `<TrendPyramid>` glyph is the only arrow shown.
+- `[FIX]` **Anomaly #4 — KPI Prior column blank**. Stage 1 prompt strengthened to require `N/A (no prior data)` in BOTH Prior and Δ cells when prior-period values can't be computed; previously rendered as `—` and looked broken.
+- `[FIX]` **Anomaly #7 — currency / format drift**. New `formatContract` clause injected into every stage of `buildHybridInsightsStagePrompts`: pin USD unless dataset is unambiguously another currency, K/M/B abbreviation, 2 decimals, no mixed currency symbols. Stops `£` appearing alongside `$` in supervisor mode.
+- `[FIX]` **Anomaly #2 — custom-section heading dropped**. Custom-section stage prompts now include a MANDATORY clause requiring the `## NAME` heading on its own line, no rephrasing, no merging into the first sentence. Stops `## REGIONAL BREAKDOWN` rendering as prose.
+
+#### 50.4 — Phase 2 batch 2: time-scope + DataView race + author-defined metric semantics + per-feature guidance split (anomalies #1, #8, #3, #6, #9)
+
+- `[FIX]` **Anomaly #1 — cross-stage time-scope drift**. New `timeScope` clause injected into every stage: each stage must use the same "most recent complete period vs prior period" definition. Each stage starts its own Genie conversation (no shared history) so the rule is repeated. Stops the $733K-vs-$2.30M contradiction between Stage 1 KPI and Stage 6 RISKS.
+- `[FIX]` **Anomaly #8 — DataView race / Stage 1 saw zero data**. Auto-fire effect now gates on `props.context` reporting at least one bound measure or dimension. PBI's first `update()` call sometimes arrived with an empty DataView; Stage 1 fired against it while Stage 2 (after 2s inter-batch pause) saw real data. Effect deps include `props.context` so it auto-retries when context populates.
+- `[NEW]` **`insightsDomainGuidance`** setting (anomaly #3) — Insights-only override of the shared `domainGuidance`. Empty falls back. Wired into `runStage`, capabilities.json, settings.ts, setupDraft.ts, and the cache-key fingerprint (composeInsightsSettingsFingerprint). PBIP `pg_supervisor` seeds a value that explicitly forbids "Sales helper / Customer helper" hallucinations. IDEA-038 phase-1 wedge.
+- `[NEW]` **`metricDirectionRules`** setting (anomalies #6 + #9) — free-text rules describing inverted-good metrics and color thresholds. Per user direction: NOT hardcoded — each client/dataset varies. Injected verbatim into every stage prompt as `metricDirection` clause; falls back to "▲ = good" default when unset. PBIP both pages seed example rules (Margin %, Return Rate, Avg Days To Ship). `buildHybridInsightsStagePrompts` signature extended with `metricRules?: string` arg.
+- `[UPDATED]` **Cache-key fingerprint** now includes `insightsDomainGuidance` and the `composeInsightsSettingsFingerprint` order test + parity test updated. Field count: 9 (was 8). 13 parity tests pass.
+- `[OPS]` **PBIP scope reduction** (per user direction) — dropped `pg_overview`, `pg_genie_multi`, `pg_genie_direct`, `pg_genie_gateway`. Kept only `pg_genie_single` and `pg_supervisor`. `pages.json` updated; `activePageName` now `pg_genie_single`. Gateway, multi, direct demos can be re-added later from git history if needed.
+
+**Outstanding Phase 2 items** (not yet shipped — punted to a follow-on session):
+- Duplicate custom-section name detection in `insightsCustomSections` validator
+- Length cap on `insightsCustomSections` JSON
+- Renderer-side cell coloring (currently model emits emoji per `metricDirectionRules`; renderer-side pipe-cell painting independent of emoji presence still pending)
+- Setup UX redesign (pills + hover) — awaiting user-supplied design references
+
+**Tests after batch 2**: 659 vitest (was 658) · 103 jest · tsc + eslint clean. `.pbiviz` 262.8 KB.
+
+#### 50.5 — Generated ChatGPT artifacts: accessibility, preset libraries, docs
+
+- `[NEW]` **TXT-A5 generated** — `_TempTestingImages/Generated_ChatGPT/A_ui-copy/wizard-page-summaries.md` now contains the 7-row Guided wizard summary + tooltip table. Master prompt index updated to 14 of 14 generated artifacts.
+- `[UPDATED]` **TXT-A3 accessibility polish wired** — KPI tiles/status/delta pills, Insights copy/refresh, trace view toggles, Setup drawer close, Setup tab, and Apply Changes now carry the generated title / aria-label copy where the matching component exists.
+- `[NEW]` **TXT-B/TXT-C preset library wired** — `genieChatVisual/src/insightsPresetLibrary.ts` embeds generated metric-direction presets plus custom-section presets. Section A now exposes dropdowns for applying custom sections and metric rules, seeding `insightsDomain` when blank.
+- `[DOCS]` **TXT-E release notes and README copy applied** — generated release notes captured below; README now includes the generated `## AI Insights` section for report authors.
+
+##### AI Insights Gold-Standard Release Notes
+
+**What's new**
+
+- AI Insights now renders KPI results as tiles, making the headline metrics easier to scan than the previous table layout.
+- Report authors can configure `metricDirectionRules` so metrics like Return Rate or Days to Ship are evaluated correctly when lower values are better.
+- A new `insightsDomainGuidance` setting lets authors tune AI Insights separately from shared Business Guidance.
+- The Configure experience now uses a right-docked drawer, keeping setup close to the report without covering the full visual.
+- Narrative sections now use a two-column card layout for faster reading across trends, regional details, risks, and recommended actions.
+- Developers and power users can open a per-stage trace pane to inspect the assembled prompt and SQL for each insight stage.
+
+**What's fixed**
+
+- Time scope is now consistent across stages, so numbers agree between headline, KPI, trend, and detail sections.
+- KPI prior values now show `N/A (no prior data)` when a comparison period is unavailable, instead of leaving the cell blank.
+- Currency formatting is more stable in supervisor mode, preventing accidental drift from dollars to pounds in generated insights.
+- Custom section headings are enforced more reliably, reducing cases where a section body appeared without its expected title.
+- Direction arrows no longer duplicate, so KPI deltas render as a single clear indicator.
+- Cache behavior now respects changes to `domainGuidance`, `genieFields`, `sendContextToGenie`, `host`, and `apiBaseUrl`.
+- Data loading is more stable, preventing one insight stage from seeing zero rows while later stages see the correct data.
+
+**Behind the scenes**
+
+- The pipeline now applies stronger cross-stage consistency checks before rendering generated insight text.
+- Cache-key parity was tightened so authoring changes trigger fresh AI output when they should.
+- Two focused PBIP demo pages are included for single-space and supervisor scenarios.
+- The trace pane exposes stage-level prompt and SQL detail to speed up troubleshooting without changing the customer-facing experience.
+
+---
+
 ### Session 49 — 2026-04-29 → 2026-04-30 — AI Insights live-test marathon: 22 commits — bug fixes · header redesign · prompt wiring · multi-section pre-config · dark-mode polish · empty-response hardening · IDEA-037 hybrid pipeline (4 phases)
 
 **Status**: Shipped. 22 commits 49.1 → 49.20 across two days. Live-test gold-standard output captured. IDEA-037 (hybrid Insights authoring) shipped end-to-end through phase 4 (AI-assisted introspection). Session 50 will tackle IDEA-038 (Setup tab cockpit refactor — split AI Insights / Chat into separate sub-tabs, push generic infra back to format pane, decouple settings).

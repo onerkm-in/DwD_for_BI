@@ -399,6 +399,72 @@ Set **AI Insights Prompt** in the format pane to override the auto-generated pro
 - **Regenerate** — re-fires the insights query (e.g. after changing filters)
 - **Ask a follow-up** — switches to the Chat tab for deeper exploration
 
+### Number Format & Abbreviation Conventions (author override)
+
+The visual ships with a default format contract — **USD currency, K/M/B abbreviation (e.g. `$2.30M` for $2.3 million), 2 decimals for currency and percent**. Many domains use different conventions. You can override the defaults by writing your own format rules into **`insightsDomainGuidance`** (Insights-only) or **`domainGuidance`** (shared between Insights + Chat).
+
+**Precedence order** (highest priority first):
+
+1. **Genie space text instructions** (set via Setup → Section G sync). These trump everything because Genie injects them server-side before the visual's prompt arrives.
+2. **`insightsDomainGuidance`** (Insights-only override).
+3. **`domainGuidance`** (shared — used by Insights when `insightsDomainGuidance` is empty).
+4. **`insightsPrompt`** (manual mode override).
+5. **Default format contract** (lowest — overridden by any of the above).
+
+The visual's prompt assembly puts the defaults FIRST and the author's guidance LATER, with an explicit "rules below override rules above" note. The model resolves the conflict and applies the author's rules verbatim.
+
+#### Snippet 1 — Roman / financial / actuarial convention (M = thousand, MM = million)
+
+Paste into `insightsDomainGuidance`:
+
+```
+Number convention (Roman / financial): M = thousand, MM = million, B = billion. Examples: $2.30M = $2,300; $2.30MM = $2.3 million; $2.30B = $2.3 billion. Never use K. Always show 2 decimals on currency and percent values. Format margin and pp values as ##.##% (no abbreviation, no K/M).
+```
+
+Output example:
+- Default: `$2.30M sales ▲ +51.4% YoY`
+- After override: `$2.30MM sales ▲ +51.40% YoY` (where MM = million)
+
+#### Snippet 2 — European convention (Mio / Mrd, comma decimals)
+
+Paste into `domainGuidance`:
+
+```
+Number convention (European / continental): use comma as decimal separator and dot as thousands separator. Use Mio for million and Mrd for milliard (10⁹). Examples: 2.300,00 € = two thousand three hundred euros; 2,30 Mio € = 2.3 million euros; 2,30 Mrd € = 2.3 billion euros. Always use € (not $). Always show 2 decimals.
+```
+
+Output example:
+- Default: `$2.30M sales`
+- After override: `2,30 Mio € sales`
+
+#### Snippet 3 — Engineering / SI prefixes (lowercase k, capital M / G)
+
+Paste into `insightsDomainGuidance`:
+
+```
+Number convention (Engineering / SI): use lowercase `k` for thousand, capital `M` for million, capital `G` for billion (giga). Apply to all magnitudes including currency, count, and physical quantities. Examples: 2.30k orders, 2.30M USD, 2.30G watts. Always show 3 significant figures. For percentages and pp, format as ##.##% (no abbreviation).
+```
+
+Output example:
+- Default: `$2.30M sales · 1,687 orders`
+- After override: `$2.30M sales · 1.69k orders`
+
+#### Snippet 4 — Strict ##.##% format (no abbreviation anywhere)
+
+Paste into `insightsDomainGuidance`:
+
+```
+Always render every percentage and pp value as ##.##% (e.g. 12.74%, 0.68pp). Never abbreviate or round to whole percent. Currency stays in full integer form (e.g. $733,215.26 — do NOT abbreviate as $733K or $0.73M). Always show 2 decimals on currency.
+```
+
+Output example:
+- Default: `$2.30M ▲ +51.4% YoY`
+- After override: `$2,300,000.00 ▲ +51.40% YoY`
+
+#### Validation
+
+After saving the override, fire **AI Insights → Refresh**. The output should follow your convention end-to-end. If a section drifts, tighten the wording (e.g. add "MUST" or "ALWAYS" before the rule). The model honors explicit imperatives best.
+
 ---
 
 ## Connection Modes

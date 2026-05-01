@@ -1,11 +1,50 @@
 # DwD AI Assistant for PBI — Feedback Tracker
 
 > **Purpose**: Capture all feedback, bugs, and improvement ideas raised during testing sessions before any code changes are made.
-> **Updated**: 2026-04-29
+> **Updated**: 2026-04-30
 
 ---
 
-## 🧪 Live-test feedback — Session 49 (in progress)
+## 🧪 Live-test feedback — Session 50 (in progress)
+
+### IDEA-039 — AI Insights gold-standard sprint (live-test driven, in flight)
+| Field | Detail |
+|---|---|
+| **Component** | `genieChatVisual/src/visual.tsx` (runInsights + trace pane), `genieChatVisual/src/visualHelpers.ts` (`buildHybridInsightsStagePrompts`, `inlineFormat`), `genieChatVisual/src/insightsCache.ts` (`buildInsightsCacheKey`), `genieChatVisual/src/settings.ts` (new `insightsDomainGuidance`, metric direction map), `scripts/smoke-full.ps1` (Phase 1 hurdle), PBIP `pg_genie_single` + `pg_supervisor` |
+| **Reported** | 2026-04-30 (Session 50 live-test on single + supervisor pages with `enabledFeatures: 'insightsOnly'`) |
+| **Severity** | Blocker for AI Insights production-readiness |
+| **Status** | 🟢 In flight — Phase 1 observability shipped; Phase 2 / Phase 3 queued |
+
+**Anomalies captured during live-test (7)**
+
+1. **Cross-stage time-scope drift** — KPI SNAPSHOT scoped to most-recent-period (e.g. 2017 vs 2016 in single mode) but TRENDS / RISKS / CATEGORY MIX used 4-year cumulative. Each stage runs its own SQL inside the shared Genie conversation; only Stage 1 KPI prompt mentions `Current | Prior`, downstream stages don't pin scope.
+2. **Custom-section heading dropped** — `## REGIONAL BREAKDOWN` rendered as prose paragraph (no heading) in single-mode output; CATEGORY MIX + OPPORTUNITIES rendered headings correctly. Did NOT reproduce in supervisor mode (SCORECARD + TOP DRIVERS both fine). Likely model variance, parked until reproduced.
+3. **Supervisor `domainGuidance` bleeds into Insights TRENDS** — supervisor page's Chat-flow guidance ("fan them out to downstream Genie spaces, cite which space supplied each fact") was passed verbatim into Insights stages, so TRENDS bullets fabricated "**Sales helper** indicating..." / "**Customer helper** suggesting..." citations on a single-space pipeline. Root cause: `domainGuidance` is shared between Chat and Insights — exactly the IDEA-038 problem.
+4. **KPI Prior column blank in supervisor** — Genie couldn't compute prior-period for the supervisor space and emitted `—` in every Prior cell. Prompt asks for prior but doesn't enforce N/A fallback.
+5. **Double-arrow rendering in pills** — output shows `▲ ▲ +X%` (duplicated) — `inlineFormat` wraps `▲ +X%` in a colored pill but doesn't strip the leading raw `▲` from the source markdown.
+6. **Inverted-good metrics rendered with wrong color** — `Return Rate ▼` rendered RED (lower is good); `Avg Days To Ship ▲` would render GREEN (higher is bad). Pill color uses raw direction (▲=green/▼=red). No metric-direction awareness.
+7. **Currency drift to £ in supervisor** — supervisor `domainGuidance` doesn't pin currency; model emitted `£286.4K` / `£725.5K` for USD data. Single-mode `domainGuidance` says "Cite figures with USD currency" so single rendered $.
+
+**Black holes / grey areas (17 — full list in Session 50 brainstorm)**
+- B1 final assembled outgoing payload not logged anywhere · B2 per-stage SQL not surfaced · B3 no test that PBI filter pins Genie SQL · B4 cache key missing 5 inputs · B5 no canonical time-scope contract · B6 PBI filter → Genie SQL not asserted
+- G1 manual-mode prompt structure unverified · G2 empty-data per-stage smoke missing · G3 no de-dup on custom vs universal section names · G4 no length cap / JSON validator on `insightsCustomSections` · G5 stage-N orphan when stage-1 fails · G6 no metric-direction map · G7 no structural compliance test (heading + table presence) · G8 no currency/format contract · G9 KB only injected at stage 1 (custom sections see no KB) · G10 supervisor-mode Insights not really tested · G11 `refreshInsights` debounce/abort missing · G12 cache TTL boundary UX · G13 section-aware pill suppression fragile · G14 `insightsDomain` not sanitised · G15 auto-fire on first render (DataView may be empty) · G16 PII redaction doesn't reach settings inputs · G17 stage parallelism unexplored
+
+**Sprint structure (3 phases · ~5 days)**
+- **Phase 1 — Observability (1d, shipped)**: per-stage `InsightsStageTrace` (prompt/SQL/status/durationMs) → upgraded trace pane (devMode-gated) → close cache-key parity gap (add `domainGuidance`/`genieFields`/`sendContextToGenie`/`host`/`apiBaseUrl`) → parity test → smoke hurdle.
+- **Phase 2 — Output correctness (2d)**: time-scope pinning (most-recent-complete-period + PBI filter; author override) · KPI Prior N/A fallback · dedupe arrows in `inlineFormat` · author-configurable metric-direction map (no hardcoded list — settings + KB rules; user direction: "Let's not hardcode... keep it as preset + KB for author because each requirement might be different and totally depends on clients ask and the dataset") · duplicate-section detection · JSON validator + length cap on `insightsCustomSections` · format-contract clause (currency, decimals, K/M).
+- **Phase 3 — Settings hygiene + IDEA-038 wedge (2d)**: `insightsDomainGuidance` field with fallback to `domainGuidance` → routes only into Insights stage prompts (closes anomaly #3) · `refreshInsights` debounce + abort in-flight stages · defer auto-fire until DataView has rows.
+
+**Decision contract (from user, 2026-04-30)**
+- **Time scope**: most-recent-complete-period + PBI page filter, **unless author overrides**.
+- **Metric-direction map**: NOT hardcoded — preset + KB-authorable; differs per client/dataset.
+- **Phase 1 before Phase 2**: yes — observability first so Phase 2 fixes are precise.
+
+**Smoke hurdle (Phase 1 acceptance)**
+`scripts/smoke-full.ps1` now includes `T11 IDEA-039 observability hurdle`: export check for `composeInsightsSettingsFingerprint`, code-shape check for `InsightsStageTrace` + `ChatMessageViewModel.stageTraces`, and the `IDEA-039 parity` vitest slice. This is a code-shape/cache-parity hurdle; a true mocked runtime trace assertion remains a future hardening option.
+
+---
+
+## 🧪 Live-test feedback — Session 49
 
 ### TRIPWIRE — External LLM codebase sweep regression (2026-04-29)
 | Field | Detail |

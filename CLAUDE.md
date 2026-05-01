@@ -35,7 +35,7 @@ Power BI custom visual that embeds Databricks Genie (natural language → SQL) a
 
 | Path | Purpose |
 |------|---------|
-| `genieChatVisual/src/visual.tsx` | Main React UI (~2200 lines) — state, tabs, orchestration |
+| `genieChatVisual/src/visual.tsx` | Main React UI (~5,200 lines) — state, tabs, orchestration. Split candidate (see Codex Review #2). |
 | `genieChatVisual/src/genie.ts` | Databricks Genie REST client — **XHR only, never fetch** (PBI Desktop sandbox blocks fetch) |
 | `genieChatVisual/src/contextBuilder.ts` | Power BI DataView → Genie context string, PII redaction |
 | `genieChatVisual/src/visualHelpers.ts` | `buildInsightsStagePrompts` (6 stages), formatting helpers |
@@ -97,6 +97,6 @@ Session 16 changes (aria-hidden SVGs, solution blueprint docs) were committed as
 
 ## Test counts (last passing run)
 
-- `vitest`: 325 tests
-- `jest` (proxy): 48 tests
+- `vitest`: 668 tests (Session 50, 2026-05-01 — IDEA-039 close)
+- `jest` (proxy): 103 tests
 - Smoke: `smoke-full.ps1` 10/10 · `smoke-rls-ols.ps1` 4/4
