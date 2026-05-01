@@ -1,11 +1,46 @@
 # DwD AI Assistant for PBI — Feedback Tracker
 
 > **Purpose**: Capture all feedback, bugs, and improvement ideas raised during testing sessions before any code changes are made.
-> **Updated**: 2026-04-30
+> **Updated**: 2026-05-01
 
 ---
 
-## 🧪 Live-test feedback — Session 50 (in progress)
+## 🟢 Session 52 close (2026-05-01) — Codex Review #2 + R1/R2 + ECONNRESET
+
+| ID | Title | Status |
+|---|---|---|
+| **CODEX-C1** | AI Insights cache parity — `metricDirectionRules` + `insightsMetricDirections` in fingerprint + parity tests | 🟢 Closed (commit `7f1d835`) |
+| **CODEX-C2** | Length caps for prompt-affecting author fields | 🟢 Closed (commit `7f1d835`) |
+| **CODEX-C3** | Author-prompt redaction (`promptRedaction.ts`) before any Insights stage call | 🟢 Closed (commit `7f1d835`) |
+| **CODEX-C4** | Dead-link sweep (`docs/reviews/`, `TESTING_TEAM_RUNBOOK.md`, `powerbi-sandbox/`, sandbox scripts) | 🟢 Closed (commit `3ef3201`) |
+| **CODEX-C5** | Stale entry-point facts refresh (CLAUDE.md, README.md, AGENDA.md) | 🟢 Closed (commit `3ef3201`) |
+| **CODEX-C6** | Demo PBIP simplified to `pg_genie_single` + `pg_supervisor` | 🟢 Closed (commit `12ad787`) |
+| **CODEX-H2a** | Quiet expected console noise from negative-path proxy jest | 🟢 Closed |
+| **CODEX-H2b** | `// @ts-check` + JSDoc typedefs on `proxy/server.js` | 🟢 Closed |
+| **CODEX-M1** | Structured runtime telemetry — audit counters + `GET /admin/health-summary` | 🟢 Closed |
+| **CODEX-M4** | ADR set in `docs/adr/` covering 6 load-bearing decisions | 🟢 Closed |
+| **CODEX-H1-partial** | Content-sanitizer extracted to `src/rendering/contentSanitizer.ts` (pure helpers only) | 🟢 Closed |
+| **R1** | Renderer no longer force-paints `HEADLINE` chrome on Adjust outputs | 🟢 Closed |
+| **R2** | Heading parser accepts `#`/`##`/`###` (level-1 SWOT outputs render cleanly) | 🟢 Closed |
+| **PROXY-RETRY** | `databricksRequest` retries idempotent GETs on transient socket errors (`ECONNRESET`, `EPIPE`, …) | 🟢 Closed |
+| **RELEASE-GATE** | `scripts/release-check.ps1` + `docs/RELEASE_CHECKLIST.md` + bundle-size cap | 🟢 Closed |
+
+**Still open (logged for next session):**
+
+| ID | Title | Status |
+|---|---|---|
+| **CODEX-H1** | Full JSX renderer split (`visual.tsx` ~5,200 lines + `visual.less` ~7,400 lines) | 🟡 Deferred — multi-day; sanitizer extraction proves the pattern |
+| **CODEX-M3** | Full `proxy/server.js` → `.ts` migration | 🟡 Deferred — `// @ts-check` covers ~80% |
+| **CODEX-C7** | Broader live PBI Desktop test matrix | 🟡 Deferred — cannot be code-closed |
+| **L1, L3, L6, L7** | Prompt tightening (HEADLINE shape, `pp` formatting, RECOMMENDED ACTIONS heading, time-scope discipline) | 🟡 Awaiting second-reviewer sanity check |
+| **L2, L4** | Two renderer-only fixes (neutral pill for `▪`/`flat`; orphan-noun stripper after STRUCTURED_TABLE rows) | 🟡 Queued — pending sign-off |
+| **L5** | `Supplies` sub-category hallucination — needs data check, not code | 🟡 Investigation, not code |
+
+Full live-test reading + proposed fixes are in [`docs/FEEDBACK_BY_COPILOT.md`](FEEDBACK_BY_COPILOT.md) — newest entry at the bottom.
+
+---
+
+## 🧪 Live-test feedback — Session 50 (closed by Session 52)
 
 ### IDEA-039 — AI Insights gold-standard sprint (live-test driven, in flight)
 | Field | Detail |

@@ -15,6 +15,32 @@
 
 ---
 
+### Session 52 — Codex Review #2 closures + R1/R2 renderer fixes + proxy ECONNRESET retry + ADR set
+
+**Summary:** Closed every Critical and High item from Codex Review #2 that doesn't require a multi-day refactor, plus shipped two renderer fixes uncovered during live SWOT testing and a proxy reliability fix discovered when the long-poll path failed at ~70 seconds. Live-tested green; three commits on `feature/setup-advanced-fields`.
+
+- `[FIX]` **Proxy ECONNRESET on long polls** — `proxy/server.js` keep-alive agent now uses 30s probe interval; `databricksRequest` retries idempotent GETs once on transient socket errors (`ECONNRESET` / `EPIPE` / `ETIMEDOUT` / `EAI_AGAIN` / `ECONNREFUSED` + `socket hang up`). Symptom was AI Insights aborting at stage 5–6 with `read ECONNRESET`.
+- `[FIX]` **R2 — heading parser accepts `#`/`##`/`###`** — `renderInsightsSections` and `renderNarrative` previously left `# STRENGTHS`-shaped Adjust outputs (e.g., SWOT) with literal `#` characters in the rendered card.
+- `[FIX]` **R1 — preamble HEADLINE chrome only when content looks like a headline** — sections that don't smell like a default-skeleton headline get a neutral `INSIGHTS` title instead of being falsely advertised as `HEADLINE`.
+- `[NEW]` `genieChatVisual/src/promptRedaction.ts` (Codex C3) — last-line scrubber for PATs, GitHub / AWS / Google / Slack / OpenAI / Anthropic keys, Bearer tokens, JWTs, emails. Applied at the top of `buildHybridInsightsStagePrompts`. 14 vitest cases.
+- `[NEW]` `genieChatVisual/src/rendering/contentSanitizer.ts` (H1 partial) — pure text helpers extracted from `visual.tsx`. 14 vitest cases.
+- `[NEW]` `proxy/server.js` `GET /admin/health-summary` (M1) — audit counters + 25-entry recent-errors ring, gated behind `sharedKey`. 3 jest cases.
+- `[UPDATED]` `proxy/server.js` `// @ts-check` + JSDoc typedefs (`ProxyConfig`, `ProfileConfig`, `ConversationEntry`). Wired into `release-check.ps1`.
+- `[UPDATED]` `proxy/tests/server.test.js` — `beforeAll`/`afterAll` spies silence expected console noise; +6 cases for `isTransientNetError`.
+- `[NEW]` Codex C1 close — `metricDirectionRules` + `insightsMetricDirections` wired into `composeInsightsSettingsFingerprint` and `computeInsightsCacheKey` deps; parity tests assert each field independently busts the cache.
+- `[NEW]` Codex C2 close — length caps for `domainGuidance` / `insightsDomainGuidance` / `metricDirectionRules` / `insightsMetricDirections` / `insightsCustomSections` (warn at soft cap, err at 2× cap).
+- `[NEW]` `scripts/release-check.ps1` (laptop=production reframe) — single-command lint / tsc / vitest / jest / credentials / build / smoke. Bundle-size guard via `-MaxPbivizKb` (default 350 KB).
+- `[NEW]` `docs/adr/` — 6 ADRs (XHR-only Genie client, dual-bind 127/::1, supervisor 800 ms stagger, JSON-string format-pane storage, two-tier insights cache, trend-pill allowlist + numeric anchor).
+- `[NEW]` `docs/FEEDBACK_BY_COPILOT.md`, `docs/RELEASE_CHECKLIST.md`, `docs/DOCUMENT_MAP.md`.
+- `[DOCS]` Codex C4/C5 — dead links removed; stale facts refreshed (visual.tsx ~5,200 lines, vitest 714, proxy jest 112, Node `>=18 <23`).
+- `[REMOVED]` `formatRelativeTime` local copy in `visual.tsx`; Setup zoom toggle + its LESS rules.
+
+**State at close:** vitest **714/714** (was 668), proxy jest **112/112** (was 103), tsc + eslint clean (visual + proxy), `.pbiviz` **286.5 KB** (under 350 KB cap), deployed to `PBI/DwD_PBI_Demo.Report`. Commits: `7f1d835` (feat code), `12ad787` (config pbi), `3ef3201` (docs close).
+
+**Deferred:** H1 main JSX renderer split, M3 full proxy `.ts` migration, C7 broader live test matrix, L1/L3/L6/L7 prompt tightening, L5 `Supplies` sub-category data check — all logged in [`docs/FEEDBACK_BY_COPILOT.md`](docs/FEEDBACK_BY_COPILOT.md).
+
+---
+
 ### Session 51 — AI Insights Adaptive Rendering Fixes
 
 **Summary:** We identified and fixed three critical UI rendering bugs caused by fragile regex logic in the AI Insights Markdown pipeline (`visual.tsx`). 
