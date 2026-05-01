@@ -4467,7 +4467,16 @@ function renderNarrative(text: string, sectionTitle?: string): React.ReactNode {
     return <>{elements}</>;
 }
 
-function TrendPyramid(props: { direction: "up" | "down" }) {
+function TrendPyramid(props: { direction: "up" | "down" | "flat" }) {
+    if (props.direction === "flat") {
+        // L2 — neutral "no change" indicator. Filled circle so it reads as
+        // a deliberate marker, not a leftover bullet character.
+        return (
+            <svg className="gn-trend-icon" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
+                <circle cx="6" cy="6" r="3.5" />
+            </svg>
+        );
+    }
     const isUp = props.direction === "up";
     return (
         <svg className="gn-trend-icon" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
@@ -4538,6 +4547,11 @@ function inlineFormat(text: string, sectionTitle?: string): React.ReactNode {
     // Trend patterns come FIRST so **number** trend-word matches before generic bold.
     const TREND = "increased|increases|increase|decreased|decreases|decrease|growth|declined|declines|decline|dropped|drops|drop|rises|risen|rise|rose|up|down|higher|lower|gained|gains|gain|loss|grew|fallen|fell|reduced|improved|stagnation|rebounded|rebound";
     const POS_RE = /^(increased?|increases?|growth|rises?|risen|rose|up|higher|gained?|gains?|grew|improved|rebounded?)$/i;
+    // L2 — neutral "no change" markers. Glyphs (▪ ■ ●) and words (flat, unchanged).
+    // The model frequently emits these for percentage-point deltas of 0; rendering
+    // them as bare text leaves a stray glyph dangling next to a bare number.
+    const FLAT_GLYPH = "[▪■●]";
+    const FLAT_WORD = "flat|unchanged|no\\s+change";
     // IDEA-039 anomaly #5 — Genie often emits a literal arrow glyph (▲/▼)
     // before the measurement (e.g. "▲ +16.26%"). The pill renderer adds its
     // own glyph via <TrendPyramid />, so without consuming the leading arrow
@@ -4566,7 +4580,11 @@ function inlineFormat(text: string, sectionTitle?: string): React.ReactNode {
         `|(?:[▲▼]\\s*)?(${TREND})\\s+(?:[▲▼]\\s*)?(${MEAS_NUM})\\b` +
         // G8,G9 — Emoji + number (e.g. "🟢 17.51%" or "🔴 -5.35%")
         // Converts literal emojis to CSS trend pills.
-        `|(🟢|🔴|🟡)\\s*(${MEAS_NUM})`,
+        `|(🟢|🔴|🟡)\\s*(${MEAS_NUM})` +
+        // G10 — flat-glyph + number (e.g. "▪ 0.13", "■ 0pp")
+        `|${FLAT_GLYPH}\\s*(${MEAS_NUM})` +
+        // G11,G12 — flat-word + number (e.g. "flat 0%", "unchanged 0pp")
+        `|(${FLAT_WORD})\\s+(${MEAS_NUM})`,
         "gi"
     );
     const parts: React.ReactNode[] = [];
@@ -4652,6 +4670,32 @@ function inlineFormat(text: string, sectionTitle?: string): React.ReactNode {
                 parts.push(
                     <React.Fragment key={match.index}>
                         <span className={cls} data-source="ai"><TrendPyramid direction={dir} />{match[9]}</span>
+                    </React.Fragment>
+                );
+            }
+        } else if (match[10] !== undefined) {
+            // G10 — flat glyph (▪/■/●) + number. Renders as a neutral grey pill.
+            if (suppressTrends) {
+                parts.push(<React.Fragment key={match.index}>{parseBold(match[0])}</React.Fragment>);
+            } else {
+                const cls = "gn-trend-pill gn-trend-flat";
+                parts.push(
+                    <span key={match.index} className={cls} data-source="ai">
+                        <TrendPyramid direction="flat" />{match[10]}
+                    </span>
+                );
+            }
+        } else if (match[11] !== undefined && match[12] !== undefined) {
+            // G11/G12 — flat-word ("flat"/"unchanged"/"no change") + number.
+            // Pill = `[● number]`; the word stays as plain text BEFORE the pill.
+            if (suppressTrends) {
+                parts.push(<React.Fragment key={match.index}>{parseBold(match[0])}</React.Fragment>);
+            } else {
+                const cls = "gn-trend-pill gn-trend-flat";
+                parts.push(
+                    <React.Fragment key={match.index}>
+                        {match[11]}{" "}
+                        <span className={cls} data-source="ai"><TrendPyramid direction="flat" />{match[12]}</span>
                     </React.Fragment>
                 );
             }

@@ -56,6 +56,43 @@ describe('contentSanitizer', () => {
             expect(out).not.toContain('Closing note');
         });
 
+        it('L4 — drops dangling-noun bullet after a TABLE_SECTIONS table', () => {
+            const input = [
+                '| Category | Sales | Margin % |',
+                '|---|---|---|',
+                '| Furniture | $741,999.80 | 2.49 |',
+                '',
+                '- Bookcases, Supplies, Tables'
+            ].join('\n');
+            const out = stripTrailingProse(input, 'CATEGORY MIX');
+            expect(out).toContain('| Furniture |');
+            expect(out).not.toContain('Bookcases, Supplies, Tables');
+        });
+
+        it('L4 — keeps INFORMATIVE bullet (colon-labelled) after a TABLE_SECTIONS table', () => {
+            const input = [
+                '| Category | Sales | Margin % |',
+                '|---|---|---|',
+                '| Furniture | $741,999.80 | 2.49 |',
+                '',
+                '- Profit-negative sub-categories: bookcases, tables'
+            ].join('\n');
+            const out = stripTrailingProse(input, 'CATEGORY MIX');
+            expect(out).toContain('Profit-negative sub-categories');
+        });
+
+        it('L4 — keeps a bullet that contains a number or percent after the table', () => {
+            const input = [
+                '| Region | Revenue | Margin % |',
+                '|---|---|---|',
+                '| West | $250,128.37 | 17.51% |',
+                '',
+                '- Top 3 regions account for 78% of revenue'
+            ].join('\n');
+            const out = stripTrailingProse(input, 'REGIONAL BREAKDOWN');
+            expect(out).toContain('Top 3 regions account for 78%');
+        });
+
         it('keeps content when section is not in any structured set', () => {
             const input = 'Some prose.\nMore prose.';
             const out = stripTrailingProse(input, 'HEADLINE');

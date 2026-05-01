@@ -105,17 +105,51 @@ export function stripTrailingProse(body: string, sectionTitle?: string): string 
     } else if (STRUCTURED_TABLE_SECTIONS.has(upperTitle)) {
         const isTableLine = (s: string) => /^\s*\|.*\|\s*$/.test(s);
         const isListLine = (s: string) => /^\s*(?:[-*+•]|\d+\.)\s+/.test(s);
-        let lastStructuralIdx = -1;
+        // L4 — bullet lines that show up AFTER the table can be either:
+        //   (a) a legitimate footnote like `- Profit-negative sub-categories: bookcases, tables`
+        //       (has a colon, or contains numbers / %), OR
+        //   (b) dangling nouns like `- Bookcases, Supplies, Tables` that are
+        //       trailing prose disguised as a bullet — drop these.
+        // Heuristic: a bullet is informative if it contains a `:` separator,
+        // a digit, a percent sign, or a currency symbol; otherwise it's nouns.
+        const isInformativeBullet = (s: string) => {
+            if (!isListLine(s)) return false;
+            const body = s.replace(/^\s*(?:[-*+•]|\d+\.)\s+/, "");
+            return /[:%]|\d|[$€£₹¥]/.test(body);
+        };
+        // Find the last table line first.
+        let lastTableIdx = -1;
         for (let i = workingLines.length - 1; i >= 0; i--) {
-            if (isTableLine(workingLines[i]) || isListLine(workingLines[i])) {
-                lastStructuralIdx = i;
+            if (isTableLine(workingLines[i])) { lastTableIdx = i; break; }
+        }
+        if (lastTableIdx >= 0) {
+            // Walk forward from the line after the table; keep informative
+            // bullets, drop everything else.
+            const kept: string[] = workingLines.slice(0, lastTableIdx + 1);
+            for (let j = lastTableIdx + 1; j < workingLines.length; j++) {
+                const ln = workingLines[j];
+                if (!ln.trim()) {
+                    kept.push(ln);
+                    continue;
+                }
+                if (isInformativeBullet(ln)) {
+                    kept.push(ln);
+                    continue;
+                }
+                // Non-informative line — stop and drop the rest.
                 break;
             }
-        }
-        if (lastStructuralIdx >= 0 && lastStructuralIdx < workingLines.length - 1) {
-            const tail = workingLines.slice(lastStructuralIdx + 1).join("\n").trim();
-            if (tail) {
-                workingLines = workingLines.slice(0, lastStructuralIdx + 1);
+            workingLines = kept;
+        } else {
+            // No table found — fall back to the prior list-line heuristic so
+            // sections that emit a list instead of a table still strip prose.
+            let lastListIdx = -1;
+            for (let i = workingLines.length - 1; i >= 0; i--) {
+                if (isListLine(workingLines[i])) { lastListIdx = i; break; }
+            }
+            if (lastListIdx >= 0 && lastListIdx < workingLines.length - 1) {
+                const tail = workingLines.slice(lastListIdx + 1).join("\n").trim();
+                if (tail) workingLines = workingLines.slice(0, lastListIdx + 1);
             }
         }
     }

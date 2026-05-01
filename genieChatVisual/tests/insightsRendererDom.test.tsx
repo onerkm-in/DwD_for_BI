@@ -51,4 +51,42 @@ describe('insights renderer DOM output', () => {
         expect(html).not.toContain('gn-cell-pill gn-cell-pill--good');
         expect(html).not.toContain('🟢');
     });
+
+    // L2 — neutral pill for "no change" markers (▪/■/●/flat/unchanged).
+    describe('flat-direction pill (L2)', () => {
+        it('pills a flat-glyph + number ("▪ 0.13")', () => {
+            const html = renderToStaticMarkup(
+                <>{__insightsRenderForTest.inlineFormat('Profit Margin ▪ 0.13 (no change YoY)', 'TRENDS')}</>
+            );
+            expect(html).toContain('gn-trend-pill gn-trend-flat');
+            // Pill carries the number, not the bare ▪ glyph in the rendered surface.
+            expect(html).toContain('0.13');
+        });
+
+        it('pills a flat-word + number ("flat 0%")', () => {
+            const html = renderToStaticMarkup(
+                <>{__insightsRenderForTest.inlineFormat('Order count flat 0% YoY', 'TRENDS')}</>
+            );
+            expect(html).toContain('gn-trend-pill gn-trend-flat');
+            expect(html).toContain('0%');
+            // The "flat" word stays as plain text BEFORE the pill.
+            expect(html.indexOf('flat')).toBeLessThan(html.indexOf('gn-trend-flat'));
+        });
+
+        it('pills "unchanged 0pp" with the same neutral tone', () => {
+            const html = renderToStaticMarkup(
+                <>{__insightsRenderForTest.inlineFormat('Margin unchanged 0pp YoY', 'TRENDS')}</>
+            );
+            expect(html).toContain('gn-trend-pill gn-trend-flat');
+            expect(html).toContain('0pp');
+        });
+
+        it('does not pill outside SECTIONS_WITH_TREND_PILLS', () => {
+            // RECOMMENDED ACTIONS is suppressed; the same input should pass through.
+            const html = renderToStaticMarkup(
+                <>{__insightsRenderForTest.inlineFormat('Order count flat 0% YoY', 'RECOMMENDED ACTIONS')}</>
+            );
+            expect(html).not.toContain('gn-trend-flat');
+        });
+    });
 });

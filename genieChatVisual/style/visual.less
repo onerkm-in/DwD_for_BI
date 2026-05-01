@@ -2437,6 +2437,16 @@
 }
 .gn-shell--light .gn-trend-down { color: #b22020; }
 
+/* L2 — neutral pill for "no change" markers (▪/■/●, "flat", "unchanged").
+ * Mid-tone grey that reads on both dark and light surfaces without competing
+ * with the up/down semantic colours. Filled circle icon (rendered via the
+ * "flat" branch in TrendPyramid) sits inline with the number. */
+.gn-trend-flat {
+    color: #aaa;
+    .gn-trend-icon circle { fill: currentColor; }
+}
+.gn-shell--light .gn-trend-flat { color: #666; }
+
 /* ── Bar chart ── */
 
 .gn-chart-bars {
