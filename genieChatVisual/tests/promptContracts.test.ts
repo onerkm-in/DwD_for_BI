@@ -43,3 +43,52 @@ describe('Naming-fidelity contract (L5)', () => {
         expect(timeIdx).toBeGreaterThan(namIdx);
     });
 });
+
+describe('Format contract — pp delta rule (L3)', () => {
+    it('every stage carries the pp suffix rule', () => {
+        const out = buildHybridInsightsStagePrompts(CTX, 'Sales', [
+            { name: 'CATEGORY MIX', instruction: 'Group by category.' }
+        ], 'analyst');
+        for (const stage of out.stages) {
+            expect(stage).toMatch(/`pp` suffix/);
+            expect(stage).toMatch(/`flat` or `0pp`/);
+        }
+    });
+});
+
+describe('HEADLINE shape contract (L1)', () => {
+    it('forbids SITUATION/IMPLICATION framing in the HEADLINE+KPI stage', () => {
+        const out = buildHybridInsightsStagePrompts(CTX, 'Sales', [], 'analyst');
+        const stage1 = out.stages[0];
+        expect(stage1).toMatch(/FORBIDDEN HEADLINE patterns/);
+        expect(stage1).toMatch(/SITUATION:/);
+        expect(stage1).toMatch(/IMPLICATION:/);
+        expect(stage1).toMatch(/BLUF:/);
+    });
+
+    it('shows a concrete good-vs-bad example in the HEADLINE rule', () => {
+        const out = buildHybridInsightsStagePrompts(CTX, 'Sales', [], 'analyst');
+        const stage1 = out.stages[0];
+        expect(stage1).toMatch(/Example HEADLINE \(good\)/);
+        expect(stage1).toMatch(/Example HEADLINE \(bad/);
+    });
+});
+
+describe('RECOMMENDED ACTIONS heading + period scoping (L6 + L7)', () => {
+    it('mandates the ## RECOMMENDED ACTIONS heading via load-bearing structure check', () => {
+        const out = buildHybridInsightsStagePrompts(CTX, 'Sales', [], 'analyst');
+        // RECOMMENDED ACTIONS is the last stage when no custom sections.
+        const stageActions = out.stages[out.stages.length - 1];
+        expect(stageActions).toMatch(/RESPONSE STRUCTURE CHECK \(load-bearing/);
+        expect(stageActions).toMatch(/## RECOMMENDED ACTIONS/);
+        expect(stageActions).toMatch(/heading is non-negotiable/);
+    });
+
+    it('forbids reaching outside the bound period for "growth" framings', () => {
+        const out = buildHybridInsightsStagePrompts(CTX, 'Sales', [], 'analyst');
+        const stageActions = out.stages[out.stages.length - 1];
+        expect(stageActions).toMatch(/Period scoping/);
+        expect(stageActions).toMatch(/2015/);
+        expect(stageActions).toMatch(/Do NOT reach back/);
+    });
+});

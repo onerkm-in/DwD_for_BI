@@ -876,7 +876,7 @@ export function buildHybridInsightsStagePrompts(
     // stage so currency / decimals / abbreviation behaviour is consistent
     // across stages (no more `£` showing up alongside `$`, no `2,300,000`
     // mixed with `2.30M`). Author can override via domainGuidance.
-    const formatContract = "Number format contract: prefer USD ($) unless the dataset is unambiguously in another currency; format large values as K/M/B (e.g. $2.30M); always 2 decimals for currency and percent; never mix currency symbols within a single response.";
+    const formatContract = "Number format contract: prefer USD ($) unless the dataset is unambiguously in another currency; format large values as K/M/B (e.g. $2.30M); always 2 decimals for currency and percent; never mix currency symbols within a single response. Percentage-point deltas MUST use the `pp` suffix (e.g. `+0.13pp`, `-0.85pp`, `flat`) — NEVER emit a bare number like `0.13` for a pp delta. Zero / no-change deltas should be written as `flat` or `0pp`, not `0` or `0%`.";
 
     // L5 — naming-fidelity contract. Live-test surfaced a case where the model
     // emitted `Supplies` as a "negative-margin sub-category" while the
@@ -953,6 +953,12 @@ export function buildHybridInsightsStagePrompts(
         "",
         "## HEADLINE",
         `One sentence (max 25 words) stating the single most important number from the current period for ${domainLabel}, its change vs the prior period, and whether overall performance is on-track, at-risk, or off-track. Use bold for the headline number. Use ▲/▼ to indicate direction.`,
+        // L1 — explicit ban on SITUATION/IMPLICATION/BLUF framing. Live-test
+        // showed the model defaulting to "SITUATION: ... IMPLICATION: ..."
+        // multi-sentence prose instead of the contracted single sentence.
+        "FORBIDDEN HEADLINE patterns (do NOT use): `SITUATION:` / `IMPLICATION:` / `BLUF:` / `Bottom Line:` / `Overview:` framing; multi-sentence summaries; bullet lists; tables. The HEADLINE is a SINGLE declarative sentence ending with on-track / at-risk / off-track.",
+        "Example HEADLINE (good): \"**$2.30M** total sales for the bound scope, ▲ +20.4% vs prior — on-track.\"",
+        "Example HEADLINE (bad — do not emit): \"SITUATION: Total sales is $2.30M ... IMPLICATION: Performance is strong.\"",
         "Rules: Never ask a clarifying question. Never offer alternatives. If data is ambiguous, pick the most prominent metric and state your assumption inline.",
         "",
         "## KPI SNAPSHOT",
@@ -1053,8 +1059,17 @@ export function buildHybridInsightsStagePrompts(
     ].join("\n");
 
     // Stage N — universal: RECOMMENDED ACTIONS, domain-coloured.
+    // L6 — heading enforcement upgraded to match the custom-stage pattern.
+    // Live-test showed the model emitting numbered bullets without the
+    // `## RECOMMENDED ACTIONS` heading, so the bullets rendered as if they
+    // belonged to the previous (RISKS) section.
+    // L7 — explicit period scoping clause. Live-test showed the model
+    // reaching out of the bound 2017 scope into 2015/2016 to find a
+    // "growth" framing. The time-scope contract is restated here.
     const sActions = [
         `You are an analytics assistant for a ${domainLabel} report.`,
+        "",
+        "RESPONSE STRUCTURE CHECK (load-bearing — read before producing output): your response MUST begin with the literal characters `## RECOMMENDED ACTIONS` on a line by itself, followed by a newline, followed by the 3 numbered actions. If you start writing actions without that heading first, the visual will render them as part of the previous section. The heading is non-negotiable.",
         "",
         formatContract,
         namingFidelity,
@@ -1066,6 +1081,10 @@ export function buildHybridInsightsStagePrompts(
         "",
         "## RECOMMENDED ACTIONS",
         `Exactly 3 numbered actions a ${ownerLabel} can take this week. Each action: imperative verb, specific target (metric or segment from the bound data), expected impact. ≤25 words per action.`,
+        // L7 — period scoping. Without this, the model reaches into earlier
+        // periods (2015 / 2016) to find a "growth" framing even when the
+        // bound scope is 2017. Forbid that explicitly.
+        "Period scoping (load-bearing): every action MUST reference numbers from the BOUND period only. Do NOT reach back to earlier periods (e.g. 2015 / 2016 baselines) to construct a narrative — if the action depends on historical context, frame it as a present-tense action (e.g. \"close the Furniture margin gap at current volume\") rather than a backward-looking observation.",
         "",
         noAsk,
         "Do not restate risks. Start directly with `## RECOMMENDED ACTIONS`."
