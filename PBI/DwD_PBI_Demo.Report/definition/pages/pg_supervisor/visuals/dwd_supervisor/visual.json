@@ -355,7 +355,49 @@
             "insightsCustomSections": {
               "expr": {
                 "Literal": {
-                  "Value": "'[{\"name\":\"SCORECARD\",\"instruction\":\"Pipe table: Domain | Headline KPI | Status | Key Watchpoint with rows for Sales, Customer, Operations, HSE; status 🟢/🟡/🔴.\"},{\"name\":\"TOP DRIVERS\",\"instruction\":\"Three bullets explaining what is moving the numbers, bold the driver, max 20 words each, cite which domain contributed.\"}]'"
+                  "Value": "'[{\"name\":\"SCORECARD\",\"instruction\":\"FORMAT: pipe table only. Start with the literal header row \\\"| Domain | Headline KPI | Status | Key Watchpoint |\\\" then the separator row, then 4 rows (Sales, Customer, Operations, HSE). NEVER write a prose paragraph. Each Status cell MUST be 🟢, 🟡, or 🔴 per the metric direction rules.\"},{\"name\":\"TOP DRIVERS\",\"instruction\":\"FORMAT: bullet list (- prefix) only — NEVER prose. Exactly 3 bullets explaining what is moving the numbers, bold the driver, max 20 words each. Cite which domain contributed in parentheses at the end of each bullet.\"}]'"
+                }
+              }
+            },
+            "insightsAuthoringMode": {
+              "expr": {
+                "Literal": {
+                  "Value": "'preset'"
+                }
+              }
+            },
+            "insightsDomainGuidance": {
+              "expr": {
+                "Literal": {
+                  "Value": "'You are summarising data from a single Genie space scoped to this Power BI report. Do NOT cite or invent helper agents (e.g. \"Sales helper\", \"Customer helper\"). Do NOT describe a fan-out across helpers. Provide a single coherent narrative as if reading directly from the bound dataset. Cite figures with USD currency and 2 decimal places. Surface concentration risk and worst-margin segments. Honour the active report filters in the Power BI Context above.'"
+                }
+              }
+            },
+            "metricDirectionRules": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Return Rate: lower is better — 🟢 ≤2% · 🟡 2-5% · 🔴 >5%. Avg Days To Ship: lower is better — 🟢 ≤7 days · 🟡 7-14 days · 🔴 >14 days. Profit Margin: higher is better — 🟢 ≥15% · 🟡 8-15% · 🔴 <8%. Sales YoY %: higher is better — 🟢 >10% · 🟡 0-10% · 🔴 <0%. Total Sales / Total Profit: higher is better.'"
+                }
+              }
+            },
+            "refreshInsights": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            },
+            "insightsCacheTtlMinutes": {
+              "expr": {
+                "Literal": {
+                  "Value": "'30'"
+                }
+              }
+            },
+            "enabledFeatures": {
+              "expr": {
+                "Literal": {
+                  "Value": "'insightsOnly'"
                 }
               }
             },

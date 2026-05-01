@@ -322,7 +322,49 @@
             "insightsCustomSections": {
               "expr": {
                 "Literal": {
-                  "Value": "'[{\"name\":\"REGIONAL BREAKDOWN\",\"instruction\":\"Pipe table with columns: Region | Revenue | Margin % | vs Prior. Show top 5 regions by revenue, ranked. Bold the worst-performing region by margin.\"},{\"name\":\"CATEGORY MIX\",\"instruction\":\"Pipe table with columns: Category | Sales | Profit | Margin %. Always compute Profit and Margin % for every Category — never use em-dashes or N/A. Append a bullet beneath the table listing any profit-negative sub-category by name.\"},{\"name\":\"OPPORTUNITIES\",\"instruction\":\"Three numbered growth bets, each with the segment in bold and a one-clause expected impact. Max 20 words per item.\"}]'"
+                  "Value": "'[{\"name\":\"REGIONAL BREAKDOWN\",\"instruction\":\"FORMAT: pipe table only. Start with the literal header row \\\"| Region | Revenue | Margin % | vs Prior |\\\" then the separator row, then 4-5 region rows ranked by revenue. NEVER write a prose paragraph. Bold the worst-performing region by margin in the Region cell. Each Margin % cell MUST start with the appropriate 🟢/🟡/🔴 emoji per the metric direction rules.\"},{\"name\":\"CATEGORY MIX\",\"instruction\":\"FORMAT: pipe table only. Start with the literal header row \\\"| Category | Sales | Profit | Margin % |\\\" then the separator row, then one row per Category (Furniture / Office Supplies / Technology). NEVER write a prose paragraph or sentence — the response MUST be a markdown table. Each Margin % cell MUST start with the appropriate 🟢/🟡/🔴 emoji per the metric direction rules. After the table, append exactly one bullet line listing any profit-negative sub-category by name (or write \\\"No profit-negative sub-categories.\\\" if none).\"},{\"name\":\"OPPORTUNITIES\",\"instruction\":\"FORMAT: numbered list (1., 2., 3.) only — NEVER prose. Three growth bets, each with the segment in bold and a one-clause expected impact. Max 20 words per item.\"}]'"
+                }
+              }
+            },
+            "insightsAuthoringMode": {
+              "expr": {
+                "Literal": {
+                  "Value": "'preset'"
+                }
+              }
+            },
+            "insightsDomainGuidance": {
+              "expr": {
+                "Literal": {
+                  "Value": "'You are the AI Insights generator for the Sample Superstore Sales Performance dashboard. Always answer in the context of selected report filters (region, category, segment, year). Cite figures with USD currency and 2 decimal places. Surface top opportunities (highest growth) and risks (negative-margin sub-categories). Never invent columns that are not in genieFields. Compare current period (most recent complete year) vs prior period only.'"
+                }
+              }
+            },
+            "metricDirectionRules": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Margin %: higher is better — 🟢 ≥15% · 🟡 8-15% · 🔴 <8%. Profit Margin: higher is better — same thresholds. Total Sales / Total Profit / Order Count: higher is better — 🟢 strong YoY growth (>10%) · 🟡 flat (-5..10%) · 🔴 declining (<-5%).'"
+                }
+              }
+            },
+            "refreshInsights": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            },
+            "insightsCacheTtlMinutes": {
+              "expr": {
+                "Literal": {
+                  "Value": "'30'"
+                }
+              }
+            },
+            "enabledFeatures": {
+              "expr": {
+                "Literal": {
+                  "Value": "'insightsOnly'"
                 }
               }
             },

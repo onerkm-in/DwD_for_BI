@@ -1,12 +1,8 @@
 {
   "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/pagesMetadata/1.0.0/schema.json",
   "pageOrder": [
-    "pg_overview",
     "pg_genie_single",
-    "pg_genie_multi",
-    "pg_supervisor",
-    "pg_genie_direct",
-    "pg_genie_gateway"
+    "pg_supervisor"
   ],
-  "activePageName": "pg_overview"
+  "activePageName": "pg_genie_single"
 }
