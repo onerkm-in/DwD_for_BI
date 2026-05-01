@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
     stripTrailingProse,
     stripTrailingProseKeywordsOnly,
+    stripHeadlineChrome,
     cleanInsightsContent,
     STRUCTURED_LIST_SECTIONS,
     STRUCTURED_TABLE_SECTIONS,
@@ -103,6 +104,17 @@ describe('contentSanitizer', () => {
             const out = stripTrailingProse('- alpha\nIn summary, things are fine.', 'TRENDS');
             expect(out).toBe('- alpha');
         });
+
+        it('50.E — strips SITUATION / IMPLICATION chrome from HEADLINE bodies', () => {
+            const input = 'SITUATION: **$2.30M** sales are up. IMPLICATION: performance is on-track.';
+            const out = stripTrailingProse(input, 'HEADLINE');
+            expect(out).toBe('**$2.30M** sales are up. performance is on-track.');
+        });
+
+        it('50.E — leaves non-HEADLINE label text untouched', () => {
+            const input = 'SITUATION: use this exact troubleshooting label.';
+            expect(stripHeadlineChrome(input, 'RISKS')).toBe(input);
+        });
     });
 
     describe('cleanInsightsContent', () => {
@@ -141,6 +153,12 @@ describe('contentSanitizer', () => {
 
         it('returns empty for empty input', () => {
             expect(cleanInsightsContent('')).toBe('');
+        });
+
+        it('50.E — applies HEADLINE chrome stripping during copy cleanup', () => {
+            const input = '## HEADLINE\nSITUATION: **$2.30M** sales. IMPLICATION: on-track.';
+            const out = cleanInsightsContent(input);
+            expect(out).toBe('## HEADLINE\n**$2.30M** sales. on-track.');
         });
     });
 });

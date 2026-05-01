@@ -72,10 +72,22 @@ export function stripTrailingProseKeywordsOnly(text: string): string {
     return earliest >= 0 ? lines.slice(0, earliest).join("\n").trimEnd() : text;
 }
 
+export function stripHeadlineChrome(body: string, sectionTitle?: string): string {
+    if (!body || !sectionTitle) return body;
+    if (sectionTitle.trim().toUpperCase() !== "HEADLINE") return body;
+
+    return body
+        .split("\n")
+        .map(line => line.replace(/\b(?:SITUATION|IMPLICATION|BLUF|Bottom Line|Overview|Recommendation)\s*[:—-]\s*/gi, ""))
+        .join("\n")
+        .replace(/[ \t]{2,}/g, " ")
+        .trim();
+}
+
 export function stripTrailingProse(body: string, sectionTitle?: string): string {
     if (!body || !sectionTitle) return body;
     const upperTitle = sectionTitle.trim().toUpperCase();
-    const lines = body.split("\n");
+    const lines = stripHeadlineChrome(body, sectionTitle).split("\n");
 
     let earliestWrapUp = -1;
     for (let i = 0; i < lines.length; i++) {

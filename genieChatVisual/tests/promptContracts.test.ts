@@ -71,6 +71,8 @@ describe('HEADLINE shape contract (L1)', () => {
     it('shows a concrete good-vs-bad example in the HEADLINE rule', () => {
         const out = buildHybridInsightsStagePrompts(CTX, 'Sales', [], 'analyst');
         const stage1 = out.stages[0];
+        expect(stage1).toMatch(/Few-shot HEADLINE shape to imitate/);
+        expect(stage1).toMatch(/first content token after `## HEADLINE` must be the bold number/);
         expect(stage1).toMatch(/Example HEADLINE \(good\)/);
         expect(stage1).toMatch(/Example HEADLINE \(bad/);
     });
@@ -141,5 +143,28 @@ describe('50.D — L9 RISKS template-vs-data consistency', () => {
         const stageRisks = out.stages[out.stages.length - 2];
         expect(stageRisks).toMatch(/Margin Compression/);
         expect(stageRisks).toMatch(/Prior-Period Underperformance/);
+    });
+});
+
+describe('50.E — L10/L13 prompt contract hardening', () => {
+    it('puts the TRENDS prose ban before the bullet instruction', () => {
+        const out = buildHybridInsightsStagePrompts(CTX, 'Sales', [], 'analyst');
+        const stageTrends = out.stages[1];
+        const headingIdx = stageTrends.indexOf('## TRENDS');
+        const banIdx = stageTrends.indexOf('DO NOT EMIT prose');
+        const bulletIdx = stageTrends.indexOf('3 to 5 short bullets');
+        expect(headingIdx).toBeGreaterThan(-1);
+        expect(banIdx).toBeGreaterThan(headingIdx);
+        expect(bulletIdx).toBeGreaterThan(banIdx);
+        expect(stageTrends).toMatch(/every content line after this heading MUST start with `- `/);
+    });
+
+    it('copies the period-scoping clause into RISKS', () => {
+        const out = buildHybridInsightsStagePrompts(CTX, 'Sales', [], 'analyst');
+        const stageRisks = out.stages[out.stages.length - 2];
+        expect(stageRisks).toMatch(/Period scoping/);
+        expect(stageRisks).toMatch(/every risk MUST reference numbers from the BOUND period only/);
+        expect(stageRisks).toMatch(/Do NOT reach back/);
+        expect(stageRisks).toMatch(/2015 \/ 2016/);
     });
 });

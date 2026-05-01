@@ -959,6 +959,7 @@ export function buildHybridInsightsStagePrompts(
         // moving it to the top puts the constraint where the model sees it
         // first when scanning what to emit.
         "DO NOT START WITH `SITUATION:` / `IMPLICATION:` / `BLUF:` / `Bottom Line:` / `Overview:` — these framings are FORBIDDEN. The HEADLINE is a SINGLE declarative sentence (no labels, no multi-clause prose, no bullets, no tables).",
+        "Few-shot HEADLINE shape to imitate (do not copy values): \"**$2.30M** total sales for 2017, ▲ +20.4% vs 2016 — on-track.\" The first content token after `## HEADLINE` must be the bold number, not a label.",
         "Example HEADLINE (good): \"**$2.30M** total sales for the bound scope, ▲ +20.4% vs prior — on-track.\"",
         "Example HEADLINE (bad — do not emit): \"SITUATION: Total sales is $2.30M ... IMPLICATION: Performance is strong.\"",
         `One sentence (max 25 words) stating the single most important number from the current period for ${domainLabel}, its change vs the prior period, and whether overall performance is on-track, at-risk, or off-track. Use bold for the headline number. Use ▲/▼ to indicate direction.`,
@@ -993,6 +994,7 @@ export function buildHybridInsightsStagePrompts(
         "Produce EXACTLY one markdown section and nothing else.",
         "",
         "## TRENDS",
+        "DO NOT EMIT prose, recap paragraphs, tables, or scope summaries. Emit bullet lines only; every content line after this heading MUST start with `- `.",
         `3 to 5 short bullets describing directional movement in the key metrics (${meas}) for ${domainLabel}. Each bullet: one metric, direction (▲/▼), magnitude (using the SAME period scope as HEADLINE — if HEADLINE compared 2017 vs 2016, TRENDS bullets MUST also compare 2017 vs 2016, never sub-yearly), and the most likely cause in one clause.`,
         "",
         noAsk,
@@ -1061,6 +1063,7 @@ export function buildHybridInsightsStagePrompts(
         // "Sales ▲ up …, Profit ▲ up …" (i.e. growth, not decline). The
         // template was filled regardless of what the data said. Refuse this.
         "Template-vs-data consistency rule (load-bearing): the bullet's HEADER must match the direction of the evidence cited beneath it. Do NOT emit a `Declining ...` bullet whose values are ▲ up. Do NOT emit a `Concentration Risk` bullet without a real concentration percentage. If a templated risk doesn't match the data, REPLACE it with a risk that does (e.g. `Margin Compression`, `Prior-Period Underperformance`, `Inventory Drag`) — or omit and emit only 1-2 bullets if there are genuinely fewer than 3 risks. NEVER force-fit a template that contradicts the numbers.",
+        "Period scoping (load-bearing): every risk MUST reference numbers from the BOUND period only. Do NOT reach back to earlier periods (e.g. 2015 / 2016 baselines) to construct a risk narrative — if the risk depends on historical context, frame it against the current-vs-prior period defined by Stage 1 / HEADLINE.",
         "",
         noAsk,
         "Do not restate trends or drivers. Start directly with `## RISKS`. After the 3rd bullet, STOP — do not write a closing paragraph, scope summary, or \"Current period: …\" recap."

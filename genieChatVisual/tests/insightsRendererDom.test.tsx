@@ -52,6 +52,36 @@ describe('insights renderer DOM output', () => {
         expect(html).not.toContain('🟢');
     });
 
+    it('50.E — de-dupes identical generic table rows and keeps the bolded copy', () => {
+        const body = [
+            '| Region | Sales |',
+            '| --- | --- |',
+            '| West | $10.00 |',
+            '| **West** | **$10.00** |',
+            '| East | $5.00 |'
+        ].join('\n');
+
+        const html = renderToStaticMarkup(<>{__insightsRenderForTest.renderSectionBody(body, 'REGIONAL BREAKDOWN')}</>);
+
+        expect((html.match(/<tbody><tr/g) ?? []).length).toBe(1);
+        expect((html.match(/<tr/g) ?? []).length).toBe(3);
+        expect(html).toContain('<strong>West</strong>');
+    });
+
+    it('50.E — de-dupes KPI tile rows before rendering', () => {
+        const body = [
+            '| KPI | Current | Prior | Delta | Status |',
+            '| --- | --- | --- | --- | --- |',
+            '| Sales | $10.00 | $8.00 | ▲ +25.00% | 🟢 Good |',
+            '| **Sales** | **$10.00** | **$8.00** | **▲ +25.00%** | **🟢 Good** |'
+        ].join('\n');
+
+        const html = renderToStaticMarkup(<>{__insightsRenderForTest.renderSectionBody(body, 'KPI SNAPSHOT')}</>);
+
+        expect((html.match(/gn-kpi-tile /g) ?? []).length).toBe(1);
+        expect(html).toContain('<strong>Sales</strong>');
+    });
+
     // L2 — neutral pill for "no change" markers (▪/■/●/flat/unchanged).
     describe('flat-direction pill (L2)', () => {
         it('pills a flat-glyph + number ("▪ 0.13")', () => {

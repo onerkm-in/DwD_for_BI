@@ -307,6 +307,8 @@ export interface InsightsStageTrace {
     sql: string | null;
     /** Length of the markdown response in chars (handy for sanity checks). */
     responseLength: number;
+    /** Raw markdown returned by Genie before client-side cleanup/stripping. */
+    rawMarkdown?: string;
     /** Outcome flag — `ok` if Genie returned non-empty content, `empty` if
      * content was blank/whitespace, `error` if the call threw. */
     status: "ok" | "empty" | "error";
@@ -1662,6 +1664,7 @@ function App(props: AppProps) {
             prompt: "",
             sql: null,
             responseLength: 0,
+            rawMarkdown: "",
             status: "ok" as const,
             durationMs: 0
         }));
@@ -1749,6 +1752,7 @@ function App(props: AppProps) {
             // path is handled in the outer catch block (see runInsights closure).
             stageTraces[index].sql = response.sqlQuery ?? null;
             stageTraces[index].responseLength = (response.content ?? "").length;
+            stageTraces[index].rawMarkdown = response.content ?? "";
             stageTraces[index].durationMs = Date.now() - stageStartMs;
             stageTraces[index].status = (contentParts[index].trim() ? "ok" : "empty");
             const assembled = joinParts();
@@ -4028,6 +4032,10 @@ function renderMessageBody(
                                         <pre className="gn-code gn-stage-trace-pre">{st.prompt || "(empty)"}</pre>
                                     </details>
                                     <details className="gn-stage-trace-block">
+                                        <summary>Raw markdown ({(st.rawMarkdown ?? "").length.toLocaleString()} chars)</summary>
+                                        <pre className="gn-code gn-stage-trace-pre">{st.rawMarkdown || "(empty)"}</pre>
+                                    </details>
+                                    <details className="gn-stage-trace-block">
                                         <summary>SQL{st.sql ? ` (${st.sql.length.toLocaleString()} chars)` : " — none"}</summary>
                                         <pre className="gn-code gn-stage-trace-pre" dangerouslySetInnerHTML={{ __html: st.sql ? highlightSql(st.sql) : "(no SQL produced for this stage)" }} />
                                     </details>
@@ -4786,6 +4794,38 @@ function renderInsightsSections(content: string, options?: InsightsRenderOptions
     );
 }
 
+function tableRowDedupeKey(row: string[]): string {
+    return row
+        .map(cell => cell.replace(/\*\*/g, "").replace(/\s+/g, " ").trim().toLowerCase())
+        .join("|");
+}
+
+function tableRowBoldScore(row: string[]): number {
+    return row.reduce((score, cell) => score + ((cell.match(/\*\*/g)?.length ?? 0) > 0 ? 1 : 0), 0);
+}
+
+function dedupePipeTableRows(rows: string[][]): string[][] {
+    const order: string[] = [];
+    const seen = new Map<string, { row: string[]; boldScore: number }>();
+
+    for (const row of rows) {
+        const key = tableRowDedupeKey(row);
+        if (!key.replace(/\|/g, "").trim()) continue;
+        const boldScore = tableRowBoldScore(row);
+        const existing = seen.get(key);
+        if (!existing) {
+            order.push(key);
+            seen.set(key, { row, boldScore });
+            continue;
+        }
+        if (boldScore > existing.boldScore) {
+            seen.set(key, { row, boldScore });
+        }
+    }
+
+    return order.map(key => seen.get(key)!.row);
+}
+
 /**
  * IDEA-039 step 1.1 — KPI tile grid. Detects the `## KPI SNAPSHOT` pipe
  * table and renders each row as a discrete tile (P1 design pattern from
@@ -4802,9 +4842,9 @@ function renderKpiTiles(body: string, sectionTitle?: string, options?: InsightsR
     if (!isPipeRow(lines[0]) || !/^\|[\s:|-]+\|$/.test(lines[1])) return null;
 
     const header = lines[0].slice(1, -1).split("|").map(c => c.trim().toLowerCase());
-    const rows = lines.slice(2).filter(isPipeRow).map(l =>
+    const rows = dedupePipeTableRows(lines.slice(2).filter(isPipeRow).map(l =>
         l.slice(1, -1).split("|").map(c => c.trim())
-    );
+    ));
     if (rows.length === 0) return null;
 
     const idx = (...names: string[]) => {
@@ -4958,11 +4998,12 @@ function renderSectionBody(body: string, sectionTitle?: string, options?: Insigh
             flushParagraph();
             const header = trimmed.slice(1, -1).split("|").map(c => c.trim());
             i += 2; // skip header + separator
-            const rows: string[][] = [];
+            const parsedRows: string[][] = [];
             while (i < lines.length && /^\|.*\|$/.test(lines[i].trim())) {
-                rows.push(lines[i].trim().slice(1, -1).split("|").map(c => c.trim()));
+                parsedRows.push(lines[i].trim().slice(1, -1).split("|").map(c => c.trim()));
                 i += 1;
             }
+            const rows = dedupePipeTableRows(parsedRows);
             // Identify the Status column (if any) so we can render status chips
             // instead of raw emoji / keyword cells. Fall back to plain inline
             // format for every other column.
