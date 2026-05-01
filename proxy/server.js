@@ -573,6 +573,26 @@ async function databricksRequest(profile, method, urlPath, body) {
     }
 }
 
+// Normalize upstream Databricks auth failures so clients can distinguish
+// invalid/expired credentials from generic transport errors.
+function errorStatusFromDatabricks(err, fallbackStatus = 500) {
+    const message = String(err?.message || 'Unexpected proxy error');
+    const m = message.match(/Databricks\s+(\d{3})\s*:/i);
+    if (m) {
+        const status = Number(m[1]);
+        if (status === 401 || status === 403) {
+            return {
+                status,
+                error: 'Databricks authentication failed. Check token/client credentials for the selected profile.'
+            };
+        }
+        if (status >= 400 && status < 600) {
+            return { status, error: message };
+        }
+    }
+    return { status: fallbackStatus, error: message };
+}
+
 // ── Warehouse auto-start ──────────────────────────────────────────────────────
 // If the profile has a warehouseId, check its state and start it if stopped.
 // Returns immediately if already running. Polls until RUNNING or timeout.
@@ -927,7 +947,8 @@ app.get('/warehouse/status', async (req, res) => {
         const info = await databricksRequest(resolved.profile, 'GET', `/api/2.0/sql/warehouses/${warehouseId}`);
         res.json({ configured: true, state: info.state, name: info.name, warehouseId });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        const mapped = errorStatusFromDatabricks(err, 500);
+        res.status(mapped.status).json({ error: mapped.error });
     }
 });
 
@@ -942,7 +963,8 @@ app.post('/warehouse/start', async (req, res) => {
         await ensureWarehouseRunning(resolved.profile);
         res.json({ ok: true, state: 'RUNNING' });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        const mapped = errorStatusFromDatabricks(err, 500);
+        res.status(mapped.status).json({ error: mapped.error });
     }
 });
 
@@ -969,7 +991,8 @@ app.get('/assistant/space-fetch', async (req, res) => {
         res.json(data);
     } catch (err) {
         console.error('[space-fetch]', err.message);
-        res.status(500).json({ error: err.message });
+        const mapped = errorStatusFromDatabricks(err, 500);
+        res.status(mapped.status).json({ error: mapped.error });
     }
 });
 
@@ -1010,7 +1033,8 @@ app.post('/assistant/space-update', async (req, res) => {
         res.json(data);
     } catch (err) {
         console.error('[space-update]', err.message);
-        res.status(500).json({ error: err.message });
+        const mapped = errorStatusFromDatabricks(err, 500);
+        res.status(mapped.status).json({ error: mapped.error });
     }
 });
 
@@ -1038,7 +1062,8 @@ app.post('/assistant/conversations/start', async (req, res) => {
         res.json(data);
     } catch (err) {
         console.error('[start-conversation]', err.message);
-        res.status(500).json({ error: err.message });
+        const mapped = errorStatusFromDatabricks(err, 500);
+        res.status(mapped.status).json({ error: mapped.error });
     }
 });
 
@@ -1068,7 +1093,8 @@ app.post('/assistant/conversations/:conversationId/messages', async (req, res) =
         res.json(data);
     } catch (err) {
         console.error('[send-message]', err.message);
-        res.status(500).json({ error: err.message });
+        const mapped = errorStatusFromDatabricks(err, 500);
+        res.status(mapped.status).json({ error: mapped.error });
     }
 });
 
@@ -1179,7 +1205,8 @@ app.get('/assistant/conversations/:conversationId/messages/:messageId', async (r
     } catch (err) {
         console.error('[poll]', err.message);
         auditLog(req, { profileName: resolved.name, spaceId: targetSpaceId, action: 'poll', status: 'ERROR', detail: err.message });
-        res.status(500).json({ error: err.message });
+        const mapped = errorStatusFromDatabricks(err, 500);
+        res.status(mapped.status).json({ error: mapped.error });
     }
 });
 
@@ -1459,7 +1486,8 @@ LIMIT ${limit}
 // The proxy maintains a simple in-memory conversation history keyed by
 // conversationId so follow-up questions carry full context.
 
-const openAiConversationHistory = new Map(); // conversationId → messages[]
+const SESSION_STATE_TTL_MS = 24 * 60 * 60 * 1000;
+const openAiConversationHistory = new Map(); // conversationId → { messages, storedAt }
 
 function resolveOpenAiProfile(body, headers) {
     const profileName = headers['x-assistant-profile'] || body?.assistantProfile || 'default';
@@ -1506,7 +1534,7 @@ app.post('/openai/conversations/start', async (req, res) => {
     const { content } = req.body;
     const convId = `aoai-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const messages = [{ role: 'user', content }];
-    openAiConversationHistory.set(convId, messages);
+    openAiConversationHistory.set(convId, { messages, storedAt: Date.now() });
 
     try {
         const data = await azureOpenAiRequest(resolved.profile, messages);
@@ -1533,14 +1561,15 @@ app.post('/openai/conversations/:conversationId/messages', async (req, res) => {
     if (!resolved) return res.status(400).json({ error: 'No Azure OpenAI profile configured.' });
 
     const { content } = req.body;
-    const history = openAiConversationHistory.get(conversationId) || [];
+    const entry = openAiConversationHistory.get(conversationId);
+    const history = Array.isArray(entry?.messages) ? entry.messages : [];
     history.push({ role: 'user', content });
 
     try {
         const data = await azureOpenAiRequest(resolved.profile, history);
         const answer = data.choices?.[0]?.message?.content ?? '';
         history.push({ role: 'assistant', content: answer });
-        openAiConversationHistory.set(conversationId, history);
+        openAiConversationHistory.set(conversationId, { messages: history, storedAt: Date.now() });
 
         const msgId = JSON.stringify({ id: `${conversationId}-${history.length}`, status: 'COMPLETED', content: answer });
         console.log(`[openai/send] profile=${resolved.name} conv=${conversationId}`);
@@ -1564,7 +1593,7 @@ app.post('/openai/conversations/:conversationId/messages', async (req, res) => {
 //
 // For production, prefer IAM role via Lambda/API Gateway rather than static keys.
 
-const bedrockSessionMap = new Map(); // conversationId → sessionId (Bedrock session)
+const bedrockSessionMap = new Map(); // conversationId → { sessionId, storedAt }
 
 function resolveBedrockProfile(body, headers) {
     const profileName = headers['x-assistant-profile'] || body?.assistantProfile || 'default';
@@ -1652,7 +1681,7 @@ app.post('/bedrock/conversations/start', async (req, res) => {
         const data = await bedrockRetrieveAndGenerate(resolved.profile, content, null);
         const answer = data.output?.text ?? '';
         const sessionId = data.sessionId;
-        if (sessionId) bedrockSessionMap.set(convId, sessionId);
+        if (sessionId) bedrockSessionMap.set(convId, { sessionId, storedAt: Date.now() });
 
         const msgId = JSON.stringify({ id: convId, status: 'COMPLETED', content: answer, citations: data.citations ?? [] });
         console.log(`[bedrock/start] profile=${resolved.name} conv=${convId} session=${sessionId}`);
@@ -1669,13 +1698,14 @@ app.post('/bedrock/conversations/:conversationId/messages', async (req, res) => 
     if (!resolved) return res.status(400).json({ error: 'No AWS Bedrock profile configured.' });
 
     const { content } = req.body;
-    const sessionId = bedrockSessionMap.get(conversationId) || null;
+    const sessionEntry = bedrockSessionMap.get(conversationId);
+    const sessionId = sessionEntry?.sessionId || null;
 
     try {
         const data = await bedrockRetrieveAndGenerate(resolved.profile, content, sessionId);
         const answer = data.output?.text ?? '';
         const newSessionId = data.sessionId;
-        if (newSessionId) bedrockSessionMap.set(conversationId, newSessionId);
+        if (newSessionId) bedrockSessionMap.set(conversationId, { sessionId: newSessionId, storedAt: Date.now() });
 
         const msgId = JSON.stringify({ id: `${conversationId}-${Date.now()}`, status: 'COMPLETED', content: answer, citations: data.citations ?? [] });
         console.log(`[bedrock/send] profile=${resolved.name} conv=${conversationId}`);
@@ -1685,6 +1715,24 @@ app.post('/bedrock/conversations/:conversationId/messages', async (req, res) => 
         res.status(500).json({ error: err.message });
     }
 });
+
+function pruneSessionMaps() {
+    const cutoff = Date.now() - SESSION_STATE_TTL_MS;
+    for (const [id, entry] of openAiConversationHistory.entries()) {
+        if (!entry?.storedAt || entry.storedAt < cutoff) {
+            openAiConversationHistory.delete(id);
+        }
+    }
+    for (const [id, entry] of bedrockSessionMap.entries()) {
+        if (!entry?.storedAt || entry.storedAt < cutoff) {
+            bedrockSessionMap.delete(id);
+        }
+    }
+}
+
+if (process.env.NODE_ENV !== 'test') {
+    setInterval(pruneSessionMaps, 60 * 60 * 1000).unref();
+}
 
 // ── Supervisor Agent (Databricks Mosaic AI serving endpoint) ──────────────────
 // The supervisor is a Mosaic AI Agent registered as a Databricks serving endpoint.
