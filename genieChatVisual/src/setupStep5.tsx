@@ -31,6 +31,8 @@ import { fetchSpace, computeDiff } from "./genieSpaceSync";
 import { parseSerializedSpace, stringifySerializedSpace, SerializedSpace } from "./genieSpaceTypes";
 import { parseCustomSections, HybridCustomSection, buildHybridInsightsStagePrompts } from "./visualHelpers";
 import { InsightsConfigSuggestion } from "./genie";
+import { CUSTOM_SECTION_PRESETS, CustomSectionPreset, METRIC_DIRECTION_PRESETS, MetricDirectionPreset } from "./insightsPresetLibrary";
+import { composeMetricDirectionsJsonFromLegacy, parseMetricDirectionsJson } from "./rendering/metricDirections";
 
 // 49.18 / IDEA-037 phase 2 — Common analytics domains the visual offers as a
 // dropdown in Section A so authors can pick a preset instead of typing free
@@ -173,6 +175,43 @@ const SECTION_A: FieldMeta[] = [
         example: "(leave blank — prefer Domain + Custom Sections above)",
         defaultValue: "",
         preview: d => (d.insightsPrompt || "").trim() ? "Advanced override active — single call" : "Using hybrid pipeline",
+    },
+    {
+        // IDEA-039 anomaly #3 — Insights-only domainGuidance override.
+        name: "insightsDomainGuidance", section: "A",
+        label: "AI Insights domain guidance (override)",
+        hint: "Insights-only override of the shared 'Business guidance'. When set, this is used in place of `domainGuidance` for AI Insights stage prompts. Useful when Chat-flow and Insights-flow need different framings — e.g. a supervisor space whose Chat fans out across helpers but whose Insights should stay single-space. Leave blank to inherit.",
+        example: "You are summarising data from a single space. Do NOT cite helper agents.",
+        defaultValue: "",
+        preview: d => (d.insightsDomainGuidance || "").trim() ? "Insights-specific guidance active" : "Inherits from Business guidance",
+    },
+    {
+        // IDEA-039 anomalies #6 + #9 — author-defined metric direction rules.
+        name: "metricDirectionRules", section: "A",
+        label: "Metric direction rules",
+        hint: "Free-text rules describing inverted-good metrics and color thresholds for AI Insights. Used by the model to emit 🟢 / 🟡 / 🔴 status emoji in pipe-table cells per your domain. Default behaviour (when empty): higher is better.",
+        example: "Return Rate: lower is better — 🟢 ≤2% 🟡 2-5% 🔴 >5%. Margin %: 🟢 ≥15% 🟡 8-15% 🔴 <8%.",
+        defaultValue: "",
+        preview: d => (d.metricDirectionRules || "").trim() ? "Custom direction rules active" : "Default: higher is better",
+    },
+    {
+        name: "insightsMetricDirections", section: "A",
+        label: "Metric direction map (structured JSON)",
+        hint: "Renderer-owned semantic map. When populated, the visual colors KPI tiles and table cells from these rules instead of depending only on AI-emitted emoji.",
+        example: `[{"name":"Return Rate","higherIsBetter":false,"aliases":["Returns %"],"amberPct":4,"redPct":8}]`,
+        defaultValue: "",
+        preview: d => {
+            const rules = parseMetricDirectionsJson(d.insightsMetricDirections || "");
+            if (rules.length > 0) return `${rules.length} renderer metric rule${rules.length === 1 ? "" : "s"}`;
+            return (d.metricDirectionRules || "").trim() ? "Legacy text will be best-effort migrated at render time" : "Default: higher is better";
+        },
+    },
+    {
+        name: "insightsShowProvenanceFooter", section: "A",
+        label: "Show AI provenance footer",
+        hint: "Adds a muted source/timestamp footer to each generated Insights card for review and local production QA.",
+        defaultValue: true,
+        preview: d => d.insightsShowProvenanceFooter ? "Footer shown" : "Footer hidden",
     },
     {
         name: "insightsCacheTtlMinutes", section: "A",
@@ -663,6 +702,84 @@ export function DomainPicker(props: { value: string; onChange: (v: string) => vo
     );
 }
 
+export function CustomSectionPresetPicker(props: {
+    currentDomain: string;
+    onApplyDomain: (v: string) => void;
+    onApplySections: (json: string) => void;
+}) {
+    const [selectedId, setSelectedId] = React.useState("");
+    const selected = CUSTOM_SECTION_PRESETS.find(p => p.id === selectedId);
+    const apply = (preset: CustomSectionPreset | undefined) => {
+        if (!preset) return;
+        if (!props.currentDomain.trim()) props.onApplyDomain(preset.domain);
+        props.onApplySections(JSON.stringify(preset.sections, null, 2));
+    };
+    return (
+        <div className="gn-setup-preset-library">
+            <select
+                value={selectedId}
+                onChange={e => setSelectedId(e.target.value)}
+                aria-label="Custom sections preset library"
+                title="Apply a generated custom-section preset"
+            >
+                <option value="">Preset library — choose custom sections</option>
+                {CUSTOM_SECTION_PRESETS.map(p => (
+                    <option key={p.id} value={p.id}>{p.label}</option>
+                ))}
+            </select>
+            <button
+                type="button"
+                className="gn-btn gn-btn--compact"
+                disabled={!selected}
+                onClick={() => apply(selected)}
+                title={selected ? selected.description : "Choose a custom-section preset"}
+            >
+                Apply sections
+            </button>
+            {selected && <span className="gn-setup-preset-library-desc">{selected.description}</span>}
+        </div>
+    );
+}
+
+export function MetricDirectionPresetPicker(props: {
+    currentDomain: string;
+    onApplyDomain: (v: string) => void;
+    onApplyRules: (rules: string) => void;
+}) {
+    const [selectedId, setSelectedId] = React.useState("");
+    const selected = METRIC_DIRECTION_PRESETS.find(p => p.id === selectedId);
+    const apply = (preset: MetricDirectionPreset | undefined) => {
+        if (!preset) return;
+        if (!props.currentDomain.trim()) props.onApplyDomain(preset.domain);
+        props.onApplyRules(preset.rules);
+    };
+    return (
+        <div className="gn-setup-preset-library">
+            <select
+                value={selectedId}
+                onChange={e => setSelectedId(e.target.value)}
+                aria-label="Metric direction preset library"
+                title="Apply generated metric direction rules"
+            >
+                <option value="">Preset library — choose metric rules</option>
+                {METRIC_DIRECTION_PRESETS.map(p => (
+                    <option key={p.id} value={p.id}>{p.label}</option>
+                ))}
+            </select>
+            <button
+                type="button"
+                className="gn-btn gn-btn--compact"
+                disabled={!selected}
+                onClick={() => apply(selected)}
+                title={selected ? selected.description : "Choose a metric direction preset"}
+            >
+                Apply rules
+            </button>
+            {selected && <span className="gn-setup-preset-library-desc">{selected.description}</span>}
+        </div>
+    );
+}
+
 export function CustomSectionsEditor(props: { value: string; onChange: (json: string) => void }) {
     const sections = parseCustomSections(props.value);
     const update = (next: HybridCustomSection[]) => props.onChange(JSON.stringify(next));
@@ -849,7 +966,6 @@ export function AiAssistedSuggestionPanel(props: {
         if (!isEmpty) return;
         autoFiredRef.current = true;
         void runSuggest();
-        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
     const applyAll = () => {
@@ -1389,17 +1505,32 @@ export function SetupStep5(props: SetupStep5Props) {
                 <span className="gn-setup-step-number">5</span>
                 <div className="gn-setup-step-header-body">
                     <h4>{mode === "guided" ? "Guided setup" : "Advanced configuration"}</h4>
-                    <p>{mode === "guided"
-                        ? "A short wizard that walks through Step 5 in plain language — AI behaviour, security posture, multi-space, and the optional advanced areas. Switch to Advanced for direct field editing."
-                        : "Operational settings the visual uses at runtime — AI behaviour, knowledge base, security, multi-space, supervisor, and developer toggles. Optional in basic deployments; required when the bundled PBIP demo's defaults aren't right for your data."}</p>
+                    {/* IDEA-039 sub-item 2 — full description moved to `title`
+                        attribute so it appears on hover instead of consuming
+                        ~5 lines of vertical space inline. One-line summary
+                        kept here for at-a-glance context. */}
+                    <p
+                        className="gn-setup-step-header-summary"
+                        title={mode === "guided"
+                            ? "A short Quick Setup walks through every essential field in plain language — AI behaviour, security posture, multi-space, and optional advanced areas. End on Review and click Apply Changes to save."
+                            : "Field-by-field editor for every operational setting — AI behaviour, knowledge base, security, multi-space, supervisor, and developer toggles. Use this when a single field needs a precise change without walking the whole wizard."}
+                    >
+                        {mode === "guided"
+                            ? "Plain-language wizard. Hover for details."
+                            : "Direct field editing for every operational setting. Hover for details."}
+                    </p>
                 </div>
                 {/* 48.8 mode toggle. Persisted per-author in localStorage so
-                    the choice sticks across sessions. Guided is default for
-                    new PBIPs; Advanced is sticky once chosen. */}
+                    the choice sticks across sessions. Quick Setup is the
+                    default for new PBIPs; Advanced Editor is sticky once
+                    chosen. Renamed 2026-05-01 from "Guided / Advanced form"
+                    → "Quick Setup / Advanced Editor" per IDEA-039 UX clarity
+                    pass — the wizard is now a complete, self-contained flow
+                    that ends with its own Apply Changes button on Review. */}
                 <div
                     className="gn-setup-step-mode-toggle"
                     role="tablist"
-                    aria-label="Step 5 mode"
+                    aria-label="Setup mode"
                 >
                     <button
                         type="button"
@@ -1407,9 +1538,9 @@ export function SetupStep5(props: SetupStep5Props) {
                         aria-selected={mode === "guided"}
                         className={`gn-setup-step-mode-tab${mode === "guided" ? " gn-setup-step-mode-tab--active" : ""}`}
                         onClick={() => switchMode("guided")}
-                        title="Step-by-step wizard with smart defaults and live previews"
+                        title="Step-by-step Quick Setup with smart defaults, live previews, and Apply Changes on the Review page"
                     >
-                        Guided
+                        Quick Setup
                     </button>
                     <button
                         type="button"
@@ -1417,9 +1548,9 @@ export function SetupStep5(props: SetupStep5Props) {
                         aria-selected={mode === "advanced"}
                         className={`gn-setup-step-mode-tab${mode === "advanced" ? " gn-setup-step-mode-tab--active" : ""}`}
                         onClick={() => switchMode("advanced")}
-                        title="Full form with every field — search, presets, diff, validate, JSON import/export"
+                        title="Advanced Editor — every field, with search, presets, diff, validate, and JSON import/export"
                     >
-                        Advanced form
+                        Advanced Editor
                     </button>
                 </div>
             </header>
@@ -1580,7 +1711,7 @@ export function SetupStep5(props: SetupStep5Props) {
                 Section 0 field matches the query. */}
             {(q ? matchingSections.has("0") : true) && (
             <fieldset className="gn-setup-features-gate" role="radiogroup" aria-label="Enabled features">
-                <legend>0 · Enabled features <span className="gn-setup-advanced-summary-hint">choose which tabs the visual exposes</span></legend>
+                <legend title="Controls which assistant surfaces are available: insights, chat, or both. Adjust when a report should limit the experience to a single surface.">0 · Enabled features <span className="gn-setup-advanced-summary-hint">Choose active assistant surfaces</span></legend>
                 <p className="gn-setup-features-gate-intro">Decide whether viewers see AI Insights, Chat, or both. Picks below shape every other section: chat-only skips AI Insights pipelines entirely, insights-only hides the chat compose bar.</p>
                 <div className="gn-setup-features-gate-options">
                     <label className={`gn-setup-features-gate-option${draft.enabledFeatures === "both" ? " gn-setup-features-gate-option--active" : ""}`}>
@@ -1642,15 +1773,19 @@ export function SetupStep5(props: SetupStep5Props) {
                 const fInsightsDomain = findMeta("insightsDomain");
                 const fInsightsCustomSections = findMeta("insightsCustomSections");
                 const fInsightsAuthoringMode = findMeta("insightsAuthoringMode");
+                const fInsightsDomainGuidance = findMeta("insightsDomainGuidance");
+                const fMetricDirectionRules = findMeta("metricDirectionRules");
+                const fMetricDirections = findMeta("insightsMetricDirections");
+                const fShowProvenanceFooter = findMeta("insightsShowProvenanceFooter");
                 const fCacheTtl = findMeta("insightsCacheTtlMinutes");
                 const fRefresh = findMeta("refreshInsights");
                 const authoringMode = (draft.insightsAuthoringMode || "preset") as "manual" | "preset" | "ai-assisted";
                 return (
                     <details className="gn-setup-advanced-section" open={isOpen("A")} onToggle={onSectionToggle("A")}>
-                        <summary>
+                        <summary title="Groups the main AI settings: domain guidance, fields, context sharing, authoring mode, custom sections, refresh behavior, and cache timing. Use when shaping generated insight content.">
                             A · AI behaviour
                             <SectionStatus state={sectionA_state} />
-                            <span className="gn-setup-advanced-summary-hint">domain guidance · AI Insights prompt · column hints · cache TTL</span>
+                            <span className="gn-setup-advanced-summary-hint">Set guidance and insight behavior</span>
                         </summary>
                         <div className="gn-setup-advanced-body">
 
@@ -1806,6 +1941,11 @@ export function SetupStep5(props: SetupStep5Props) {
                                     </>
                                 }
                             >
+                                <CustomSectionPresetPicker
+                                    currentDomain={draft.insightsDomain || ""}
+                                    onApplyDomain={d => setField("insightsDomain", d)}
+                                    onApplySections={j => setField("insightsCustomSections", j)}
+                                />
                                 <CustomSectionsEditor
                                     value={draft.insightsCustomSections || "[]"}
                                     onChange={v => setField("insightsCustomSections", v)}
@@ -1856,6 +1996,116 @@ export function SetupStep5(props: SetupStep5Props) {
                                 />
                             </FieldRow>
                             )}
+
+                            <FieldRow
+                                name={fInsightsDomainGuidance.name as string}
+                                label={fInsightsDomainGuidance.label}
+                                optional
+                                hint={<>Insights-only override of the shared Business guidance. Leave blank to inherit the Section A domain instructions.</>}
+                                example={fInsightsDomainGuidance.example}
+                                preview={fInsightsDomainGuidance.preview?.(draft)}
+                                helpBody={
+                                    <>
+                                        <p><strong>What it does:</strong> overrides the shared Business guidance for AI Insights stage prompts only.</p>
+                                        <p><strong>Use when:</strong> Chat and AI Insights need different framing, such as supervisor Chat with single-space Insights.</p>
+                                        <p><strong>Leave blank:</strong> AI Insights inherits the shared Domain-specific instructions above.</p>
+                                    </>
+                                }
+                            >
+                                <textarea
+                                    rows={4}
+                                    value={draft.insightsDomainGuidance}
+                                    onChange={e => setField("insightsDomainGuidance", e.target.value)}
+                                    placeholder="e.g. Summarise from the active space only. Do not cite helper agents."
+                                />
+                            </FieldRow>
+
+                            <FieldRow
+                                name={fMetricDirectionRules.name as string}
+                                label={fMetricDirectionRules.label}
+                                optional
+                                hint={<>Rules for inverted-good metrics and status thresholds. Use a preset, then tune thresholds for the report.</>}
+                                example={fMetricDirectionRules.example}
+                                preview={fMetricDirectionRules.preview?.(draft)}
+                                helpBody={
+                                    <>
+                                        <p><strong>What it does:</strong> tells AI Insights which metrics are higher-is-better or lower-is-better, plus the status thresholds to use in KPI tables.</p>
+                                        <p><strong>Use when:</strong> metrics such as Return Rate, Days To Ship, readmissions, or defect rate should improve when values go down.</p>
+                                        <p><strong>Preset library:</strong> generated rules from TXT-B provide starting points for retail, supply chain, and hospital operations.</p>
+                                    </>
+                                }
+                            >
+                                <MetricDirectionPresetPicker
+                                    currentDomain={draft.insightsDomain || ""}
+                                    onApplyDomain={d => setField("insightsDomain", d)}
+                                    onApplyRules={rules => {
+                                        setField("metricDirectionRules", rules);
+                                        const structured = composeMetricDirectionsJsonFromLegacy(rules);
+                                        if (structured) setField("insightsMetricDirections", structured);
+                                    }}
+                                />
+                                <textarea
+                                    rows={5}
+                                    value={draft.metricDirectionRules}
+                                    onChange={e => setField("metricDirectionRules", e.target.value)}
+                                    placeholder="Return Rate: lower is better — 🟢 <=4% 🟡 >4-8% 🔴 >8%. Margin %: higher is better — 🟢 >=32% 🟡 22-31.9% 🔴 <22%."
+                                />
+                            </FieldRow>
+
+                            <FieldRow
+                                name={fMetricDirections.name as string}
+                                label={fMetricDirections.label}
+                                optional
+                                hint={<>Structured rules used directly by the renderer for green/red semantics. Use Generate from text after editing the legacy rules above.</>}
+                                example={fMetricDirections.example}
+                                preview={fMetricDirections.preview?.(draft)}
+                                helpBody={
+                                    <>
+                                        <p><strong>Why it exists:</strong> the visual can enforce color semantics from JSON even when the model forgets status emoji.</p>
+                                        <p><strong>Supported shape:</strong> array of <code>{`{name, higherIsBetter, aliases?, amberPct?, redPct?}`}</code>.</p>
+                                        <p><strong>Thresholds:</strong> for higher-is-better metrics, values below red are bad and below amber are warning. For lower-is-better metrics, values above red are bad and above amber are warning.</p>
+                                    </>
+                                }
+                            >
+                                <div className="gn-setup-field-actions">
+                                    <button
+                                        type="button"
+                                        className="gn-btn gn-btn--compact gn-btn--outline"
+                                        onClick={() => setField("insightsMetricDirections", composeMetricDirectionsJsonFromLegacy(draft.metricDirectionRules))}
+                                    >
+                                        Generate from text
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="gn-btn gn-btn--compact gn-btn--ghost"
+                                        onClick={() => setField("insightsMetricDirections", "")}
+                                    >
+                                        Clear map
+                                    </button>
+                                </div>
+                                <textarea
+                                    rows={5}
+                                    value={draft.insightsMetricDirections}
+                                    onChange={e => setField("insightsMetricDirections", e.target.value)}
+                                    placeholder='[{"name":"Return Rate","higherIsBetter":false,"aliases":["Returns %"],"amberPct":4,"redPct":8}]'
+                                />
+                            </FieldRow>
+
+                            <FieldRow
+                                name={fShowProvenanceFooter.name as string}
+                                label={fShowProvenanceFooter.label}
+                                hint={<>Adds compact review metadata to each AI Insights card.</>}
+                                preview={fShowProvenanceFooter.preview?.(draft)}
+                            >
+                                <label className="gn-toggle-row">
+                                    <input
+                                        type="checkbox"
+                                        checked={draft.insightsShowProvenanceFooter}
+                                        onChange={e => setBool("insightsShowProvenanceFooter", e.target.checked)}
+                                    />
+                                    <span>Show source and generated-time footer on Insights cards</span>
+                                </label>
+                            </FieldRow>
 
                             <FieldRow
                                 name={fCacheTtl.name as string}
@@ -1928,10 +2178,10 @@ export function SetupStep5(props: SetupStep5Props) {
                     : "Disabled — domain guidance only";
                 return (
                     <details className="gn-setup-advanced-section" open={isOpen("B")} onToggle={onSectionToggle("B")}>
-                        <summary>
+                        <summary title="Injects shared analytics rules such as chart conventions, statistical guardrails, and reporting formats into prompts. Use when every run should follow the same analysis standards.">
                             B · Knowledge base
                             <SectionStatus state={sectionB_state} />
-                            <span className="gn-setup-advanced-summary-hint">analytics intelligence · chart · stat · reporting standards</span>
+                            <span className="gn-setup-advanced-summary-hint">Add reusable analytics guidance</span>
                         </summary>
                         <div className="gn-setup-advanced-body">
 
@@ -2053,10 +2303,10 @@ export function SetupStep5(props: SetupStep5Props) {
                 })();
                 return (
                     <details className="gn-setup-advanced-section" open={isOpen("C")} onToggle={onSectionToggle("C")}>
-                        <summary>
+                        <summary title="Records auth mode and access declarations for prompt context. Use when documenting report access assumptions. Informational only — Unity Catalog enforces.">
                             C · Security &amp; access
                             <SectionStatus state={sectionC_state} />
-                            <span className="gn-setup-advanced-summary-hint">auth mode · UC row filters · UC column masks</span>
+                            <span className="gn-setup-advanced-summary-hint">Declare access assumptions</span>
                         </summary>
                         <div className="gn-setup-advanced-body">
 
@@ -2175,10 +2425,10 @@ export function SetupStep5(props: SetupStep5Props) {
 
                 return (
                     <details className="gn-setup-advanced-section" open={isOpen("D")} onToggle={onSectionToggle("D")}>
-                        <summary>
+                        <summary title="Adds up to 8 helper spaces with separate labels, profiles, space IDs, hosts, and tokens. Use when insight generation needs multiple specialized Genie spaces.">
                             D · Multi-space
                             <SectionStatus state={sectionD_state} />
-                            <span className="gn-setup-advanced-summary-hint">enable · slot count · per-slot label/profile/space-id (up to 9 additional)</span>
+                            <span className="gn-setup-advanced-summary-hint">Configure helper Genie spaces</span>
                         </summary>
                         <div className="gn-setup-advanced-body">
 
@@ -2359,10 +2609,10 @@ export function SetupStep5(props: SetupStep5Props) {
                     : "Local fusion (proxy-side)";
                 return (
                     <details className="gn-setup-advanced-section" open={isOpen("E")} onToggle={onSectionToggle("E")}>
-                        <summary>
+                        <summary title="Defines the supervisor endpoint, agent, synthesis profile, fusion behavior, and synthesis prompt. Use when multiple helper outputs need one combined answer.">
                             E · Supervisor
                             <SectionStatus state={sectionE_state} />
-                            <span className="gn-setup-advanced-summary-hint">endpoint · display name · synthesis profile · auto-fusion · synthesis prompt</span>
+                            <span className="gn-setup-advanced-summary-hint">Coordinate helper synthesis</span>
                         </summary>
                         <div className="gn-setup-advanced-body">
 
@@ -2516,10 +2766,10 @@ export function SetupStep5(props: SetupStep5Props) {
                 };
                 return (
                     <details className="gn-setup-advanced-section" open={isOpen("F")} onToggle={onSectionToggle("F")}>
-                        <summary>
+                        <summary title="Controls SQL display, trace output, dev mode, report actions, and setup access. Use during testing, troubleshooting, or controlled author-facing deployments.">
                             F · Developer surface
                             <SectionStatus state={sectionF_state} />
-                            <span className="gn-setup-advanced-summary-hint">developer mode · SQL · trace · guided filters · report actions</span>
+                            <span className="gn-setup-advanced-summary-hint">Expose power-user controls</span>
                         </summary>
                         <div className="gn-setup-advanced-body">
 
@@ -2649,10 +2899,10 @@ export function SetupStep5(props: SetupStep5Props) {
                 const sectionG_state = sectionState("G");
                 return (
                     <details className="gn-setup-advanced-section" open={isOpen("G")} onToggle={onSectionToggle("G")}>
-                        <summary>
+                        <summary title="Pulls instructions, sample questions, and trusted SQL from the upstream Genie space for local editing and pushback. Use as the strongest hallucination-reducer.">
                             G · Genie space sync
                             <SectionStatus state={sectionG_state} />
-                            <span className="gn-setup-advanced-summary-hint">text instructions · sample questions · trusted SQL examples (push to upstream Genie)</span>
+                            <span className="gn-setup-advanced-summary-hint">Sync trusted space context</span>
                         </summary>
                         <div className="gn-setup-advanced-body">
 

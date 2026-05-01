@@ -1,4 +1,41 @@
+// @ts-check
 'use strict';
+
+/**
+ * UniBridge AI Proxy — auth fan-out + CORS bypass between the Power BI
+ * custom visual and Databricks Genie / supervisor / OpenAI / Bedrock.
+ *
+ * Type-checking is opt-in (`// @ts-check` at the top) so this file plays
+ * well with VS Code without a build step. JSDoc typedefs below describe
+ * the load-bearing shapes; everything else relies on Express' own types.
+ *
+ * @typedef {Object} ProfileConfig
+ * @property {string} [host]            Workspace base URL (Direct/Genie modes).
+ * @property {string} [token]           PAT used when authMode is sharedPat.
+ * @property {string} [spaceId]         Target Genie space ID for this profile.
+ * @property {string} [type]            'supervisor-local' marks a profile reserved for supervisor synthesis.
+ * @property {string} [warehouseId]     SQL warehouse ID for /warehouse routes.
+ * @property {string} [tenantId]        Azure tenant for managed-identity auth.
+ * @property {string} [clientId]        Azure client ID.
+ * @property {string} [clientSecret]    Azure client secret.
+ * @property {string} [agentName]       Supervisor display name.
+ * @property {string} [synthesisEndpoint] Databricks model-serving endpoint used for supervisor synthesis.
+ * @property {string[]} [spaces]        Helper space keys the supervisor can fan out to.
+ *
+ * @typedef {Object} ProxyConfig
+ * @property {number} [port]
+ * @property {string} [sharedKey]
+ * @property {Record<string, ProfileConfig>} [profiles]
+ * @property {{ spaces?: string[], staggerMs?: number }} [supervisor]
+ * @property {{ key?: string, deploymentName?: string, endpoint?: string }} [openai]
+ * @property {{ region?: string, accessKeyId?: string, secretAccessKey?: string, knowledgeBaseId?: string }} [bedrock]
+ *
+ * @typedef {Object} ConversationEntry
+ * @property {string} conversationId
+ * @property {string} profile
+ * @property {string} spaceId
+ * @property {number} createdAt
+ */
 
 const express = require('express');
 const https = require('https');
@@ -8,6 +45,7 @@ const path = require('path');
 
 let azureIdentity = null;
 try {
+    // @ts-ignore — optional peer dep; not present in PAT-only deployments.
     azureIdentity = require('@azure/identity');
 } catch {
     // @azure/identity not installed — PAT-only mode
@@ -31,12 +69,14 @@ function envConfig() {
     const host = process.env.DATABRICKS_HOST || '';
     const profileName = process.env.ASSISTANT_PROFILE || 'default';
     const warehouseId = process.env.WAREHOUSE_ID || process.env.DATABRICKS_WAREHOUSE_ID || '';
+    /** @type {ProfileConfig} */
     const profile = {
         host,
         token: process.env.DATABRICKS_TOKEN || process.env.DATABRICKS_PAT || '',
         spaceId: process.env.GENIE_SPACE_ID || process.env.DATABRICKS_GENIE_SPACE_ID || '',
         warehouseId,
     };
+    /** @type {Record<string, ProfileConfig>} */
     const profiles = { [profileName]: profile };
     if (profileName !== 'default') profiles.default = profile;
 
@@ -419,9 +459,38 @@ async function resolveToken(profile) {
 // ── Databricks HTTP ───────────────────────────────────────────────────────────
 // Persistent keep-alive agent: reuses TCP+TLS connections across requests,
 // saving ~200-400ms per call vs creating a fresh handshake every time.
-const keepAliveAgent = new https.Agent({ keepAlive: true, maxSockets: 4, maxFreeSockets: 4 });
+//
+// `keepAliveMsecs` (default 1000) is how often we send a probe. Setting it
+// lower than the idle period the upstream LB uses means a stale-half-open
+// socket is detected before we try to reuse it. Set to 30s to balance probe
+// traffic against catching idle drops during long Genie polls.
+const keepAliveAgent = new https.Agent({
+    keepAlive: true,
+    keepAliveMsecs: 30000,
+    maxSockets: 4,
+    maxFreeSockets: 4
+});
 
-function databricksRequest(profile, method, urlPath, body) {
+// Errors that indicate a transient socket/transport failure. Retrying once
+// for idempotent methods (GET) cleanly fixes the long-poll ECONNRESET that
+// would otherwise abort an AI Insights stage 60-90s into the run.
+const TRANSIENT_NET_CODES = new Set([
+    'ECONNRESET',
+    'ECONNREFUSED',
+    'EPIPE',
+    'ETIMEDOUT',
+    'EAI_AGAIN'
+]);
+function isTransientNetError(err) {
+    if (!err) return false;
+    if (err.code && TRANSIENT_NET_CODES.has(err.code)) return true;
+    // The underlying socket may have been silently closed and Node surfaces it
+    // as `read ECONNRESET` in the message rather than the code. Catch both.
+    const msg = String(err.message || '').toLowerCase();
+    return /econnreset|epipe|etimedout|socket hang up/.test(msg);
+}
+
+function _databricksRequestOnce(profile, method, urlPath, body) {
     return new Promise(async (resolve, reject) => {
         let token;
         try {
@@ -479,6 +548,29 @@ function databricksRequest(profile, method, urlPath, body) {
         if (bodyStr) req.write(bodyStr);
         req.end();
     });
+}
+
+/**
+ * Public wrapper. Retries idempotent (GET) requests once on transient
+ * socket errors (ECONNRESET / EPIPE / ETIMEDOUT). Non-GET requests fail
+ * fast — retrying a POST that may have already partially executed on the
+ * server is unsafe. Long-poll callers (e.g. message status) only ever GET,
+ * so this fully covers the AI Insights stale-keep-alive failure mode.
+ */
+async function databricksRequest(profile, method, urlPath, body) {
+    try {
+        return await _databricksRequestOnce(profile, method, urlPath, body);
+    } catch (err) {
+        const upper = String(method || '').toUpperCase();
+        if (upper === 'GET' && isTransientNetError(err)) {
+            console.warn('[databricksRequest] retry-once', upper, urlPath, err.code || err.message);
+            // Brief pause so the keep-alive pool has a chance to drop the
+            // bad socket before we redial.
+            await new Promise(r => setTimeout(r, 250));
+            return _databricksRequestOnce(profile, method, urlPath, body);
+        }
+        throw err;
+    }
 }
 
 // ── Warehouse auto-start ──────────────────────────────────────────────────────
@@ -640,6 +732,34 @@ app.use('/bedrock', sharedKeyMiddleware);
 // Lightweight structured log: who (ip), what (route), which profile, and result.
 // NOT a replacement for Databricks unified audit logs, but helps trace local
 // development and misbehaving clients.
+//
+// M1 (Codex Review #1) — added in-process rolling counters keyed by route +
+// status class. Kept tiny on purpose; aggregation belongs in a proper sink
+// (Datadog, Loki, etc.) for any deploy beyond a single laptop.
+const _auditCounters = {
+    /** @type {Record<string, number>} */ byAction: {},
+    /** @type {Record<string, number>} */ byStatusClass: {},
+    /** @type {Record<string, number>} */ byProfile: {},
+    /** @type {Array<{ ts: string, action: string, status: number|string|null, detail: string|null, profile: string|null }>} */
+    recentErrors: [],
+    startedAt: new Date().toISOString(),
+    total: 0
+};
+
+function _statusClass(status) {
+    const n = typeof status === 'number' ? status : Number(status);
+    if (!Number.isFinite(n)) return 'unknown';
+    if (n >= 200 && n < 300) return '2xx';
+    if (n >= 300 && n < 400) return '3xx';
+    if (n >= 400 && n < 500) return '4xx';
+    if (n >= 500) return '5xx';
+    return 'other';
+}
+
+/**
+ * @param {import('express').Request} req
+ * @param {{ profileName?: string|null, spaceId?: string|null, action: string, status?: number|string|null, detail?: string|null }} args
+ */
 function auditLog(req, { profileName, spaceId, action, status, detail }) {
     const ts = new Date().toISOString();
     const ip = req.ip || req.socket?.remoteAddress || 'unknown';
@@ -650,6 +770,21 @@ function auditLog(req, { profileName, spaceId, action, status, detail }) {
         status: status ?? null, detail: detail ?? null
     });
     console.log('[audit]', line);
+
+    // M1 — counters
+    _auditCounters.total++;
+    _auditCounters.byAction[action] = (_auditCounters.byAction[action] || 0) + 1;
+    const sc = _statusClass(status);
+    _auditCounters.byStatusClass[sc] = (_auditCounters.byStatusClass[sc] || 0) + 1;
+    if (profileName) {
+        _auditCounters.byProfile[profileName] = (_auditCounters.byProfile[profileName] || 0) + 1;
+    }
+    if (sc === '4xx' || sc === '5xx') {
+        _auditCounters.recentErrors.push({
+            ts, action, status: status ?? null, detail: detail ?? null, profile: profileName || null
+        });
+        if (_auditCounters.recentErrors.length > 25) _auditCounters.recentErrors.shift();
+    }
 }
 
 // ── Health ────────────────────────────────────────────────────────────────────
@@ -668,6 +803,36 @@ app.get('/health', (_req, res) => {
         databricksApp: Boolean(process.env.DATABRICKS_APP_NAME),
         appName: process.env.DATABRICKS_APP_NAME || null,
         authMode,
+    });
+});
+
+// ── Admin health summary (M1) ─────────────────────────────────────────────────
+// Aggregates the in-process audit counters so an operator can answer
+// "is the proxy healthy and what's been failing?" with a single curl.
+// Gated behind sharedKey when one is configured — the summary contains no
+// secrets but does expose request volume by profile, which is mildly
+// sensitive in multi-tenant deploys.
+app.get('/admin/health-summary', (req, res) => {
+    const c = cfg();
+    const expected = process.env.PROXY_SHARED_KEY || c.sharedKey;
+    if (expected) {
+        const provided = req.headers['x-genie-key'];
+        if (provided !== expected) {
+            return res.status(401).json({ error: 'Unauthorized' });
+        }
+    }
+    const uptimeSec = Math.floor(process.uptime());
+    res.json({
+        ok: true,
+        startedAt: _auditCounters.startedAt,
+        uptimeSec,
+        totalAudited: _auditCounters.total,
+        byStatusClass: _auditCounters.byStatusClass,
+        byAction: _auditCounters.byAction,
+        byProfile: _auditCounters.byProfile,
+        recentErrors: _auditCounters.recentErrors,
+        memoryMb: Math.round((process.memoryUsage().rss / 1024 / 1024) * 10) / 10,
+        nodeVersion: process.version
     });
 });
 
@@ -2391,4 +2556,4 @@ if (require.main === module) {
     }
 }
 
-module.exports = { app, conversationMap, normalizeGenieResponse, loadEnvProfiles };
+module.exports = { app, conversationMap, normalizeGenieResponse, loadEnvProfiles, isTransientNetError };

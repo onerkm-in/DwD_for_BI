@@ -153,6 +153,47 @@ $txt2 = Extract-Text $r2
 $verdict = if ($r1.status -eq 'COMPLETED' -and $r2.status -eq 'COMPLETED' -and $txt1 -match 'ALPHA' -and $txt2 -match 'BETA') { 'PASS' } else { 'FAIL' }
 Add-Result 'T10 hse 2-turn ALPHA->BETA' $lat "$($r1.status)/$($r2.status)" "t1=$txt1 | t2=$txt2" $verdict
 
+# T11 IDEA-039 Phase 1 — AI Insights observability hurdle.
+# Three checks gated as one smoke step:
+#   (a) `composeInsightsSettingsFingerprint` is exported from insightsCache.ts.
+#   (b) `InsightsStageTrace` interface is declared and exported from visual.tsx.
+#   (c) The cache-key parity vitest suite (IDEA-039) passes — proves changing
+#       `domainGuidance` / `genieFields` / `sendContextToGenie` / `host` /
+#       `apiBaseUrl` independently busts the cache key.
+$t = Get-Date
+$visualRoot = Join-Path (Split-Path $PSScriptRoot -Parent) 'genieChatVisual'
+$detailParts = @()
+$verdict = 'PASS'
+
+# (a) helper export check
+$cacheSrc = Get-Content (Join-Path $visualRoot 'src/insightsCache.ts') -Raw
+if ($cacheSrc -notmatch 'export function composeInsightsSettingsFingerprint') {
+    $verdict = 'FAIL'; $detailParts += 'composeInsightsSettingsFingerprint missing'
+} else { $detailParts += 'fp-helper:ok' }
+
+# (b) trace interface check
+$visualSrc = Get-Content (Join-Path $visualRoot 'src/visual.tsx') -Raw
+if ($visualSrc -notmatch 'export interface InsightsStageTrace') {
+    $verdict = 'FAIL'; $detailParts += 'InsightsStageTrace missing'
+} else { $detailParts += 'trace-iface:ok' }
+if ($visualSrc -notmatch 'stageTraces\?: InsightsStageTrace\[\]') {
+    $verdict = 'FAIL'; $detailParts += 'ChatMessageViewModel.stageTraces missing'
+} else { $detailParts += 'viewmodel-field:ok' }
+
+# (c) parity vitest must pass
+Push-Location $visualRoot
+try {
+    $vitestOut = & npx --no-install vitest run tests/insightsCache.test.ts -t 'IDEA-039 parity' 2>&1 | Out-String
+    if ($LASTEXITCODE -ne 0) {
+        $verdict = 'FAIL'; $detailParts += 'vitest IDEA-039 parity suite failed'
+    } else {
+        $detailParts += 'vitest:ok'
+    }
+} finally { Pop-Location }
+
+$lat = [Math]::Round(((Get-Date) - $t).TotalSeconds, 2)
+Add-Result 'T11 IDEA-039 observability hurdle' $lat 200 ($detailParts -join '; ') $verdict
+
 # Summary
 Write-Host ""
 Write-Host "=== SMOKE TEST SUMMARY ==="

@@ -134,6 +134,31 @@
                         { "value": "manual",      "displayName": "Manual" }
                     ] }
                 },
+                "insightsDomainGuidance": {
+                    "displayName": "AI Insights domain guidance (override)",
+                    "description": "Insights-only override of the shared 'Business guidance'. When non-empty, used in place of `domainGuidance` for AI Insights stage prompts. Empty falls back to `domainGuidance`. Lets supervisor pages keep Chat-flow guidance shared while pinning Insights-flow guidance separately.",
+                    "type": { "text": true }
+                },
+                "metricDirectionRules": {
+                    "displayName": "Metric direction rules",
+                    "description": "Free-text rules describing inverted-good metrics and color thresholds for AI Insights. Used by the model to emit 🟢 / 🟡 / 🔴 status emoji in pipe-table cells. Example: 'Return Rate: lower is better — 🟢 ≤2% 🟡 2-5% 🔴 >5%. Margin %: 🟢 ≥15% 🟡 8-15% 🔴 <8%.'",
+                    "type": { "text": true }
+                },
+                "insightsMetricDirections": {
+                    "displayName": "Metric direction map (JSON)",
+                    "description": "JSON array of {name, higherIsBetter, aliases?, redPct?, amberPct?}. Used by the renderer to color Insights KPI tiles and table cells deterministically.",
+                    "type": { "text": true }
+                },
+                "insightsShowProvenanceFooter": {
+                    "displayName": "Show AI provenance footer",
+                    "description": "Show a compact AI-generated source/timestamp footer on each Insights section.",
+                    "type": { "bool": true }
+                },
+                "refreshInsights": {
+                    "displayName": "Apply / Refresh AI Insights",
+                    "description": "Manual refresh trigger for AI Insights. Flip the value after changing settings to re-run the Insights pipeline.",
+                    "type": { "bool": true }
+                },
                 "insightsCacheTtlMinutes": {
                     "displayName": "AI Insights cache TTL",
                     "description": "Minutes the AI Insights run is cached so PBI page-switches don't re-trigger Genie. 0 disables caching.",
@@ -214,6 +239,21 @@
                 "supervisorAgentName": {
                     "displayName": "Genie Supervisor Agent Name",
                     "description": "Optional display label for the supervisor shown in the visual header.",
+                    "type": { "text": true }
+                },
+                "supervisorSynthesisProfile": {
+                    "displayName": "Supervisor Synthesis Profile",
+                    "description": "Profile or space ID used for proxy-side synthesis when fusing multi-space answers.",
+                    "type": { "text": true }
+                },
+                "supervisorAutoFusion": {
+                    "displayName": "Auto-Fuse Synchronized Answers",
+                    "description": "When enabled, automatically fuses synchronized multi-space answers after all selected spaces respond.",
+                    "type": { "bool": true }
+                },
+                "supervisorSynthesisPrompt": {
+                    "displayName": "Supervisor Synthesis Prompt",
+                    "description": "Instructions that guide synthesis/fusion when combining multiple space answers.",
                     "type": { "text": true }
                 },
                 "useReportTheme": {

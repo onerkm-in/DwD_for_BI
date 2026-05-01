@@ -41,6 +41,14 @@ export type SetupDraft = {
     insightsCustomSections: string;
     /** 49.19 / IDEA-037 phase 3 — authoring mode radio. */
     insightsAuthoringMode: "manual" | "preset" | "ai-assisted";
+    /** IDEA-039 anomaly #3 — Insights-only domainGuidance override. */
+    insightsDomainGuidance: string;
+    /** IDEA-039 anomalies #6 + #9 — author-defined metric direction rules. */
+    metricDirectionRules: string;
+    /** Structured renderer-owned metric direction map. */
+    insightsMetricDirections: string;
+    /** Whether generated Insights sections show source/timestamp provenance. */
+    insightsShowProvenanceFooter: boolean;
     insightsCacheTtlMinutes: number;
     refreshInsights: boolean;
     // Step 5B — Knowledge Base
@@ -116,6 +124,10 @@ export function setupDraftFromSettings(s: GenieVisualSettings): SetupDraft {
         insightsDomain: s.insightsDomain ?? "",
         insightsCustomSections: s.insightsCustomSections ?? "[]",
         insightsAuthoringMode: s.insightsAuthoringMode ?? "preset",
+        insightsDomainGuidance: s.insightsDomainGuidance ?? "",
+        metricDirectionRules: s.metricDirectionRules ?? "",
+        insightsMetricDirections: s.insightsMetricDirections ?? "",
+        insightsShowProvenanceFooter: s.insightsShowProvenanceFooter ?? true,
         insightsCacheTtlMinutes: s.insightsCacheTtlMinutes,
         refreshInsights: s.refreshInsights,
         kbEnabled: s.kbEnabled,

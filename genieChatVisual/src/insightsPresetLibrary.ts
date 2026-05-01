@@ -1,0 +1,172 @@
+export type MetricDirectionPreset = {
+    id: string;
+    label: string;
+    description: string;
+    domain: string;
+    rules: string;
+};
+
+export type CustomSectionPreset = {
+    id: string;
+    label: string;
+    description: string;
+    domain: string;
+    sections: Array<{ name: string; instruction: string }>;
+};
+
+export const METRIC_DIRECTION_PRESETS: MetricDirectionPreset[] = [
+    {
+        id: "retail-sales",
+        label: "Retail / sales",
+        description: "Revenue, margin, returns, AOV, CAC, repeat purchase, stock and discounting.",
+        domain: "Retail Performance",
+        rules: "Total Sales/Revenue higher is better: 🟢 >=8% growth, 🟡 0-7.9%, 🔴 <0%. Profit/Gross Margin higher is better: 🟢 >=10% growth or >=35% margin, 🟡 3-9.9% or 25-34.9%, 🔴 <3% or <25%. Profit Margin % higher is better: 🟢 >=32%, 🟡 22-31.9%, 🔴 <22%. Orders/Transactions higher is better: 🟢 >=6% growth, 🟡 0-5.9%, 🔴 <0%. Return Rate lower is better: 🟢 <=4%, 🟡 >4-8%, 🔴 >8%. Avg Order Value higher is better: 🟢 >=5% growth, 🟡 0-4.9%, 🔴 <0%. CAC lower is better: 🟢 <=12% of AOV, 🟡 >12-20%, 🔴 >20%. Repeat Purchase Rate higher is better: 🟢 >=35%, 🟡 20-34.9%, 🔴 <20%. Stock Turnover higher is better: 🟢 >=6x, 🟡 3-5.9x, 🔴 <3x. Discount % lower is better: 🟢 <=12%, 🟡 >12-25%, 🔴 >25%. Cart Abandonment Rate lower is better: 🟢 <=65%, 🟡 >65-75%, 🔴 >75%."
+    },
+    {
+        id: "operations-supply-chain",
+        label: "Operations / supply chain",
+        description: "OTIF, cycle time, shipping days, stock-outs, suppliers, quality and emissions.",
+        domain: "Supply Chain Operations",
+        rules: "OTIF % higher is better: 🟢 >=95%, 🟡 90-94.9%, 🔴 <90%. Order Cycle Time lower is better: 🟢 <=2 days, 🟡 >2-5, 🔴 >5. Avg Days To Ship lower is better: 🟢 <=1.5, 🟡 >1.5-3, 🔴 >3. Stock Out Rate lower is better: 🟢 <=2%, 🟡 >2-5%, 🔴 >5%. Supplier Lead Time lower is better: 🟢 <=7 days, 🟡 >7-14, 🔴 >14. Defect/Quality Failure Rate lower is better: 🟢 <=1%, 🟡 >1-3%, 🔴 >3%. Inventory Days lower is better unless service risk rises: 🟢 30-60, 🟡 61-90 or 20-29, 🔴 >90 or <20. Forecast Accuracy % higher is better: 🟢 >=85%, 🟡 70-84.9%, 🔴 <70%. Return Rate lower is better: 🟢 <=3%, 🟡 >3-7%, 🔴 >7%. Pick Accuracy higher is better: 🟢 >=99%, 🟡 97-98.9%, 🔴 <97%. Carbon Emissions per Order lower is better: 🟢 <=1.5 kg, 🟡 >1.5-3 kg, 🔴 >3 kg."
+    },
+    {
+        id: "healthcare-hospital-ops",
+        label: "Healthcare / hospital ops",
+        description: "Length of stay, readmissions, occupancy, wait time, safety, cost and staffing.",
+        domain: "Hospital Operations",
+        rules: "Avg Length of Stay lower is usually better: 🟢 <=4.5 days, 🟡 >4.5-6, 🔴 >6. 30-day Readmission Rate lower is better: 🟢 <=10%, 🟡 >10-15%, 🔴 >15%. Bed Occupancy % balanced is best: 🟢 80-90%, 🟡 70-79.9% or 90.1-95%, 🔴 <70% or >95%. ER Wait Time lower is better: 🟢 <=30 min, 🟡 >30-60, 🔴 >60. Patient Satisfaction higher is better: 🟢 >=85, 🟡 70-84, 🔴 <70. Risk-adjusted Mortality lower is better: 🟢 <=expected, 🟡 >1.0-1.1x expected, 🔴 >1.1x. HAI Rate lower is better: 🟢 <=1 per 1,000 patient days, 🟡 >1-3, 🔴 >3. Cost per Discharge lower is better: 🟢 <=budget, 🟡 >0-8% over, 🔴 >8% over. Door-to-Doctor lower is better: 🟢 <=20 min, 🟡 >20-45, 🔴 >45. Patient:Nurse Ratio lower is better: 🟢 <=5:1, 🟡 >5-7:1, 🔴 >7:1. Operating Margin higher is better: 🟢 >=4%, 🟡 0-3.9%, 🔴 <0%."
+    }
+];
+
+export const CUSTOM_SECTION_PRESETS: CustomSectionPreset[] = [
+    {
+        id: "sales-performance",
+        label: "Sales performance",
+        description: "Segments, regional hotspots, product mix and next actions.",
+        domain: "Sales Performance",
+        sections: [
+            { name: "SEGMENT MOVEMENT", instruction: "Create a pipe table ranking customer segments by revenue, profit, and growth versus prior period. Include columns Segment, Current Sales, Prior Sales, Growth %, Profit Margin %, and Status. Bold the segment with the strongest profitable growth and add one concise interpretation below the table." },
+            { name: "REGION HOTSPOTS", instruction: "Summarize regional performance as a ranked bullet list. For each region, mention sales trend, margin trend, and the most likely driver. Bold any region where sales grew but margin declined, and keep each bullet under 28 words." },
+            { name: "PRODUCT MIX", instruction: "Build a pipe table showing the top product or category contributors to sales and profit. Include Product or Category, Sales Share, Profit Share, Discount Level, and Action. Rank by profit impact, not sales volume, and flag loss-making entries clearly." },
+            { name: "NEXT ACTIONS", instruction: "List three numbered actions for the sales owner. Each action should name the segment, region, or product affected, explain the expected business impact, and state whether it is a pricing, coverage, promotion, or retention action." }
+        ]
+    },
+    {
+        id: "customer-health",
+        label: "Customer health",
+        description: "Churn signals, NPS drivers, segment growth and save plays.",
+        domain: "Customer Success",
+        sections: [
+            { name: "CHURN SIGNALS", instruction: "Create a pipe table ranking churn risk drivers. Include Segment, At-Risk Customers, Revenue Exposure, Primary Signal, and Recommended Save Motion. Bold the highest revenue exposure and make the recommendation operational, not generic." },
+            { name: "NPS DRIVERS", instruction: "Summarize the strongest satisfaction and dissatisfaction drivers in two short bullet groups. Mention the customer segment, direction of movement, and likely operational cause. Bold drivers that appear to affect both NPS and retention." },
+            { name: "SEGMENT GROWTH", instruction: "Produce a ranked list of segments by net growth. For each segment, include current period growth, retention signal, expansion opportunity, and one risk. Keep the list concise and focus on what a customer success lead can act on this week." },
+            { name: "SAVE PLAYS", instruction: "Recommend three numbered save plays. Each play should specify target cohort, trigger condition, owner role, and expected outcome. Prioritize actions that protect high-value recurring revenue before lower-value volume fixes." }
+        ]
+    },
+    {
+        id: "operations-supply-chain",
+        label: "Operations supply chain",
+        description: "Service gaps, supplier risk, stock pressure and ops actions.",
+        domain: "Supply Chain Operations",
+        sections: [
+            { name: "SERVICE GAPS", instruction: "Create a pipe table ranking operational gaps by customer impact. Include Metric, Current Value, Target, Gap, Affected Region or Supplier, and Status. Bold any gap that combines poor service level with high order volume." },
+            { name: "SUPPLIER RISK", instruction: "Summarize supplier risk as ranked bullets. For each supplier or supplier group, mention lead time, defect rate, fill rate, and likely root cause. Use concrete language and avoid recommendations that require unavailable fields." },
+            { name: "STOCK PRESSURE", instruction: "Build a pipe table covering stock-outs and excess inventory together. Include Item or Category, Stock Out Rate, Inventory Days, Demand Trend, and Action. Rank entries by service risk first, then by working-capital impact." },
+            { name: "OPS ACTIONS", instruction: "List four numbered actions for an operations manager. Each action should name the metric it improves, identify the operational owner, and include a short expected impact statement. Separate quick fixes from structural changes." }
+        ]
+    },
+    {
+        id: "hospital-operations",
+        label: "Hospital operations",
+        description: "Bed pressure, readmissions, flow bottlenecks and care ops actions.",
+        domain: "Hospital Operations",
+        sections: [
+            { name: "BED PRESSURE", instruction: "Create a pipe table showing bed pressure by department or unit. Include Occupancy %, Avg Length of Stay, Discharges, Waiting Volume, and Risk Level. Bold units where high occupancy and long stays appear together." },
+            { name: "READMISSION COHORTS", instruction: "Rank readmission cohorts in a pipe table. Include Cohort, Readmission Rate, Discharge Volume, Prior Rate, Change, and Follow-Up Action. Focus interpretation on operational intervention opportunities rather than clinical diagnosis." },
+            { name: "FLOW BOTTLENECKS", instruction: "Write concise bullets identifying patient-flow bottlenecks. Mention intake, discharge, staffing, or transfer signals when present. Bold the bottleneck with the largest downstream effect and include one practical mitigation per bullet." },
+            { name: "CARE OPS ACTIONS", instruction: "Provide three numbered actions for hospital operations leadership. Each action should include owner, affected unit or cohort, metric expected to improve, and urgency. Avoid medical advice and keep recommendations process-oriented." }
+        ]
+    },
+    {
+        id: "hr-workforce",
+        label: "HR workforce",
+        description: "Attrition hotspots, hiring funnel, performance mix and workforce actions.",
+        domain: "HR Analytics",
+        sections: [
+            { name: "ATTRITION HOTSPOTS", instruction: "Create a pipe table ranking attrition risk by department, role, or location. Include Headcount, Attrition Rate, Prior Rate, High-Risk Cohort, and Recommended Action. Bold areas with both high attrition and high business coverage." },
+            { name: "HIRING FUNNEL", instruction: "Summarize hiring funnel health as a ranked bullet list. Mention applicant volume, conversion rate, time to fill, and bottleneck stage when available. Keep each bullet action-oriented for recruiting and workforce planning leaders." },
+            { name: "PERFORMANCE MIX", instruction: "Build a pipe table showing performance distribution by team or role. Include High Performer %, Meets %, Low Performer %, Engagement Signal, and Risk. Do not infer protected-class causality; focus on staffing, enablement, and manager actions." },
+            { name: "WORKFORCE ACTIONS", instruction: "List three numbered workforce actions. Each action should name the target group, state the expected metric movement, and identify whether the action is retention, hiring, training, or manager enablement." }
+        ]
+    },
+    {
+        id: "finance-budget",
+        label: "Finance budget",
+        description: "Variance drivers, expense hotspots, cash position and finance actions.",
+        domain: "Financial Performance",
+        sections: [
+            { name: "VARIANCE DRIVERS", instruction: "Create a pipe table ranking budget variance drivers. Include Category, Actual, Budget, Variance, Variance %, and Driver. Bold unfavorable variances above the materiality threshold and explain whether the driver appears volume, price, or timing related." },
+            { name: "EXPENSE HOTSPOTS", instruction: "Summarize expense category hotspots as ranked bullets. Mention current spend, prior or forecast comparison, owner, and likely cause. Separate controllable operating expenses from structural or timing-related increases." },
+            { name: "CASH POSITION", instruction: "Write a short prose assessment of cash position using available inflow, outflow, runway, or working-capital signals. Bold the single most important cash risk or opportunity and avoid overstating precision when fields are missing." },
+            { name: "FINANCE ACTIONS", instruction: "Provide four numbered actions for finance leadership. Each action should include owner, financial lever, expected impact, and timing. Prioritize actions that improve forecast confidence or reduce unfavorable variance." }
+        ]
+    },
+    {
+        id: "superstore-executive-brief",
+        label: "Superstore executive brief",
+        description: "Two-section 30-second read for US retail Sample Superstore.",
+        domain: "Retail Performance",
+        sections: [
+            { name: "EXECUTIVE READOUT", instruction: "Write a compact executive summary in three bullets using Sample Superstore context. Each bullet must connect sales, profit, and margin movement across Furniture, Office Supplies, and Technology. Bold the biggest business implication and avoid operational detail that would slow a 30-second read." },
+            { name: "DECISION FOCUS", instruction: "Create a ranked list of the top three decisions leaders should make next. Each item must name a segment, category, or region such as Consumer, Corporate, West, South, Furniture, or Technology, and state the likely financial outcome if acted on." }
+        ]
+    },
+    {
+        id: "superstore-operational-drilldown",
+        label: "Superstore operational drilldown",
+        description: "Regional-manager view for margin investigation.",
+        domain: "Retail Performance",
+        sections: [
+            { name: "REGION MARGIN MAP", instruction: "Create a pipe table by Central, East, South, and West. Include Sales, Profit, Profit Margin %, Discount %, and Status. Rank by profit risk, not sales volume, and bold any region where high sales hide weak or negative profitability." },
+            { name: "SEGMENT PRESSURE", instruction: "Compare Consumer, Corporate, and Home Office in a pipe table with current sales, profit, order count, average discount, and profit per order. Add one sentence below explaining which segment deserves manager attention first and why." },
+            { name: "SHIP MODE SIGNALS", instruction: "Summarize operational signals by ship mode if available. Use bullets that mention delivery mix, profit impact, and customer segment concentration. Bold any mode that appears tied to lower profit or unusually high discounting." },
+            { name: "STATE OUTLIERS", instruction: "Produce a ranked list of up to five states with unusual performance. Each item should include region, category or segment driver, profit impact, and recommended manager action. Include both upside opportunities and loss-making hotspots where present." },
+            { name: "FIELD ACTIONS", instruction: "List five numbered actions for a regional manager investigating margin issues. Each action must identify owner, target region or segment, affected category, and the metric expected to improve. Keep actions practical for the next review cycle." }
+        ]
+    },
+    {
+        id: "superstore-merchandising-focus",
+        label: "Superstore merchandising focus",
+        description: "Category mix, sub-category ranking, loss makers and merchandising actions.",
+        domain: "Retail Performance",
+        sections: [
+            { name: "CATEGORY MIX", instruction: "Create a pipe table for Furniture, Office Supplies, and Technology. Include Sales Share, Profit Share, Profit Margin %, Discount %, and Mix Action. Bold the category where sales contribution and profit contribution diverge most." },
+            { name: "SUBCATEGORY RANKING", instruction: "Rank sub-categories by profit impact in a pipe table. Include Sub-Category, Category, Sales, Profit, Profit Margin %, and Discount %. Put profit-negative sub-categories at the top and mark them clearly in the Status column." },
+            { name: "LOSS MAKERS", instruction: "Write bullets for the most important profit-negative items or sub-categories. Mention whether the issue appears driven by discounting, low margin, region mix, or segment mix. Bold any item that combines high sales with negative profit." },
+            { name: "MERCH ACTIONS", instruction: "Recommend four merchandising actions. Each action should name a category or sub-category, specify whether to reprice, reduce discounting, promote, bundle, or deprioritize, and state the expected effect on profit or margin." }
+        ]
+    },
+    {
+        id: "superstore-growth-opportunities",
+        label: "Superstore growth opportunities",
+        description: "Segment growth, geographic upside and attach plays.",
+        domain: "Retail Performance",
+        sections: [
+            { name: "SEGMENT GROWTH", instruction: "Create a ranked pipe table for Consumer, Corporate, and Home Office. Include Sales Growth %, Profit Growth %, Order Growth %, Profit Margin %, and Opportunity. Bold the segment with the best combination of growth and profitability." },
+            { name: "GEOGRAPHIC UPSIDE", instruction: "Summarize expansion opportunities across Central, East, South, and West as bullets. Each bullet should mention one category or segment with room to grow, the supporting performance signal, and a practical sales coverage action." },
+            { name: "ATTACH PLAYS", instruction: "List three product attach or cross-sell plays using Furniture, Office Supplies, and Technology. Each play should name the target segment, anchor category, attach category, and success metric. Prioritize profitable growth over raw sales lift." }
+        ]
+    },
+    {
+        id: "superstore-risk-and-compliance",
+        label: "Superstore risk and compliance",
+        description: "Returns, discount abuse, margin erosion and controls.",
+        domain: "Retail Performance",
+        sections: [
+            { name: "RETURN EXPOSURE", instruction: "Create a pipe table of return risk by category, region, or segment if return fields are available. Include Sales, Return Rate, Profit Impact, Driver, and Action. If returns are unavailable, state that clearly and use discount and profit signals as risk proxies." },
+            { name: "DISCOUNT ABUSE", instruction: "Rank discount risk in a pipe table with Region, Segment, Category, Average Discount, Profit Margin %, and Risk Level. Bold combinations where discounting is high and profit is negative, especially in Furniture or Technology." },
+            { name: "MARGIN EROSION", instruction: "Write concise bullets explaining where margin erosion is concentrated. Mention whether the issue is category mix, regional mix, segment behavior, or discounting. Include a clear signal for Central, East, South, or West when present." },
+            { name: "CONTROL ACTIONS", instruction: "Provide four numbered risk-control actions. Each action should name a report owner or business owner, the targeted risk, the affected category or region, and the monitoring metric to track in the next reporting cycle." }
+        ]
+    }
+];

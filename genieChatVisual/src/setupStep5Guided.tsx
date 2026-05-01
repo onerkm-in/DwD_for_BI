@@ -92,6 +92,12 @@ export interface GuidedPageProps {
     id: GuidedPageId;
     total: number;
     title: string;
+    /** IDEA-039 TXT-A5 — short ≤7-word summary shown inline next to the
+     *  page badge (compact density). When omitted, falls back to no summary. */
+    summary?: string;
+    /** IDEA-039 TXT-A5 — longer 2-3 sentence tooltip shown on hover via the
+     *  browser `title=""` attribute on the page header. Pairs with `summary`. */
+    tooltip?: string;
     question: ReactNode;
     children: ReactNode;
     onBack?: () => void;
@@ -120,10 +126,26 @@ function GuidedPage(props: GuidedPageProps) {
                 <span className="gn-setup-guided-progress-label">Page {props.id} of {props.total}</span>
             </div>
 
-            <header className="gn-setup-guided-header">
+            <header className="gn-setup-guided-header" title={props.tooltip}>
                 <h5 id={`gn-setup-guided-page-${props.id}-title`}>
                     <span className="gn-setup-guided-page-num">{props.id}</span>
                     {props.title}
+                    {props.summary && (
+                        <span className="gn-setup-guided-page-summary">{props.summary}</span>
+                    )}
+                    {/* IDEA-039 UX clarity pass — escape hatch demoted from a
+                     * prominent footer button to a small text link in the
+                     * header. Available for power users who want to jump
+                     * straight to the field-by-field editor, but no longer
+                     * competes visually with Back / Skip / Next on every page. */}
+                    <button
+                        type="button"
+                        className="gn-setup-guided-switch-link"
+                        onClick={props.onSwitchToAdvanced}
+                        title="Switch to the Advanced Editor for field-by-field editing — your in-progress edits transfer over"
+                    >
+                        Switch to Advanced Editor →
+                    </button>
                 </h5>
                 <p className="gn-setup-guided-question">{props.question}</p>
             </header>
@@ -133,14 +155,11 @@ function GuidedPage(props: GuidedPageProps) {
             </div>
 
             <footer className="gn-setup-guided-footer">
-                <button
-                    type="button"
-                    className="gn-btn gn-btn--compact"
-                    onClick={props.onSwitchToAdvanced}
-                    title="Open the Advanced form for direct field editing"
-                >
-                    ↗ Open Advanced form
-                </button>
+                {/* Footer is now navigation-only — Back / Skip / Next.
+                 * Apply Changes lives in the persistent action row BELOW
+                 * the wizard (rendered by SetupEditFlow), so the wizard
+                 * doesn't need its own Apply button. Single source of
+                 * truth = the bottom action row. */}
                 <div className="gn-setup-guided-footer-spacer" />
                 {props.onBack && (
                     <button type="button" className="gn-btn" onClick={props.onBack}>← Back</button>
@@ -218,6 +237,8 @@ export function SetupStep5Guided(props: SetupStep5GuidedProps) {
                 id={1}
                 total={total}
                 title="Enabled features"
+                summary="Choose active assistant surfaces"
+                tooltip="Selects which surfaces appear in the report: insights, chat, or both. Fill when the report needs a narrower experience; keep both when unsure."
                 question={<>What experience do you want this report to offer? You can change this later.</>}
                 onBack={undefined}
                 onSkip={() => goNext()}
@@ -277,6 +298,8 @@ export function SetupStep5Guided(props: SetupStep5GuidedProps) {
                 id={2}
                 total={total}
                 title="Domain knowledge"
+                summary="Shape domain and prompt guidance"
+                tooltip="Sets the domain label and free-text business guidance that the AI applies to every Genie answer. Highest-leverage setting in Step 5 — fill thoughtfully."
                 question={<>What does this report cover, and what should the AI keep in mind? This is the highest-leverage setting in Step 5.</>}
                 onBack={goBack}
                 onSkip={goNext}
@@ -339,6 +362,8 @@ export function SetupStep5Guided(props: SetupStep5GuidedProps) {
                 id={3}
                 total={total}
                 title="AI Insights & analytics intelligence"
+                summary="Tune insights and KB rules"
+                tooltip="Controls the AI Insights authoring mode plus optional analytics-intelligence rules (charts, statistics, reporting). Fill when the auto-insights output needs a stronger or domain-specific shape."
                 question={
                     insightsActive
                         ? <>How should AI Insights behave when a viewer opens the report? You can also tune the embedded analytics knowledge base.</>
@@ -431,6 +456,8 @@ export function SetupStep5Guided(props: SetupStep5GuidedProps) {
                 id={4}
                 total={total}
                 title="Security posture"
+                summary="Declare access assumptions"
+                tooltip="Records auth mode and access declarations for prompt context. Informational only — Unity Catalog enforces actual row-filter and column-mask policies upstream."
                 question={<>What access controls does your data have in Unity Catalog? <strong>Reminder: these are declarations, not enforcement</strong> — UC still does the actual gating.</>}
                 onBack={goBack}
                 onSkip={goNext}
@@ -513,6 +540,8 @@ export function SetupStep5Guided(props: SetupStep5GuidedProps) {
                 id={5}
                 total={total}
                 title="Multi-space"
+                summary="Add optional helper spaces"
+                tooltip="Adds helper spaces with separate labels, profiles, and credentials. Fill when multiple specialist spaces should contribute; skip if single-space."
                 question={<>Does this report draw on one Genie space or several?</>}
                 onBack={goBack}
                 onSkip={goNext}
@@ -610,6 +639,8 @@ export function SetupStep5Guided(props: SetupStep5GuidedProps) {
                 id={6}
                 total={total}
                 title="Trusted SQL examples (optional)"
+                summary="Add few-shot SQL exemplars"
+                tooltip="Pushes vetted SQL examples into the upstream Genie space as few-shot exemplars. Strongest hallucination-reducer available; skip when the space already has trusted SQL configured."
                 question={<>Do you have known-good SQL queries for common questions? Sharing them with Genie reduces hallucination significantly.</>}
                 onBack={goBack}
                 onSkip={goNext}
@@ -634,18 +665,26 @@ export function SetupStep5Guided(props: SetupStep5GuidedProps) {
     }
 
     // ── Page 7: Review ──────────────────────────────────────────────────
+    // IDEA-039 UX clarity pass — Quick Setup is now self-contained. Apply
+    // Changes lives in the persistent action row BELOW the wizard (in
+    // SetupEditFlow), so Page 7's Next button is removed entirely. User
+    // flow: Page 7 → review → click `Apply Changes` in the bottom action
+    // row → done. No mode switch required.
     return (
         <GuidedPage
             id={7}
             total={total}
             title="Review"
-            question={<>You're all set. Here's a recap of what you customised — switch to Advanced for fine-tuning, or close this dialog and apply.</>}
+            summary="Confirm changes, then click Apply"
+            tooltip="Recaps the fields you customised. Click Apply Changes in the action row below to commit. Save Report afterwards to persist the changes for other viewers."
+            question={<>You're all set. Here's a recap of what you customised. Click <strong>Apply Changes</strong> at the bottom of this dialog to commit, or click <strong>Back</strong> to revisit any step.</>}
             onBack={goBack}
-            onNext={onSwitchToAdvanced}
-            nextLabel="Open Advanced form to apply"
             onSwitchToAdvanced={onSwitchToAdvanced}
         >
             <ReviewSummary draft={draft} onJumpToSection={onJumpToSection} onSwitchToAdvanced={onSwitchToAdvanced} />
+            <p className="gn-setup-field-hint" style={{ marginTop: 12, paddingTop: 10, borderTop: "1px dashed var(--gn-border-subtle, rgba(0,0,0,0.06))" }}>
+                ✅ Ready to save. Use <strong>Apply Changes</strong> in the action row below to write these settings to the visual.
+            </p>
         </GuidedPage>
     );
 }
@@ -673,7 +712,7 @@ function ReviewSummary(props: {
         return (
             <div className="gn-setup-guided-review-empty">
                 <p>You haven't customised anything — the visual will use the bundled defaults across every section.</p>
-                <p className="gn-setup-field-hint">That's perfectly fine for first-pass deployment. Open the Advanced form to fine-tune any field individually.</p>
+                <p className="gn-setup-field-hint">That's perfectly fine for first-pass deployment. You can still click <strong>Apply Changes</strong> below to commit the defaults, or use the <em>Switch to Advanced Editor</em> link at the top to fine-tune any field individually.</p>
             </div>
         );
     }
@@ -692,9 +731,10 @@ function ReviewSummary(props: {
                             <button
                                 type="button"
                                 className="gn-btn gn-btn--compact"
+                                title="Open this section in the Advanced Editor for field-by-field tuning. In-progress edits transfer over."
                                 onClick={() => { props.onJumpToSection!(section as "0" | "A" | "B" | "C" | "D" | "E" | "F"); props.onSwitchToAdvanced(); }}
                             >
-                                ✎ Edit in Advanced form
+                                ✎ Open in Advanced Editor
                             </button>
                         )}
                     </h6>

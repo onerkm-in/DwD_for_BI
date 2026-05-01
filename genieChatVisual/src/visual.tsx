@@ -30,7 +30,7 @@ import {
     VisualFormattingSettingsModel
 } from "./settings";
 import { getKBSystemPrompt, getKBChatHint, parseOrgRules, getSupervisorSystemPrompt } from "./knowledgeBase";
-import { buildInsightsCacheKey, readInsightsCache, writeInsightsCache, clearInsightsCache, pruneInsightsCache } from "./insightsCache";
+import { buildInsightsCacheKey, readInsightsCache, writeInsightsCache, clearInsightsCache, pruneInsightsCache, composeInsightsSettingsFingerprint } from "./insightsCache";
 import {
     Backend,
     BACKEND_LABELS,
@@ -45,6 +45,17 @@ import {
 } from "./connectionMatrix";
 import { ProgressIndicator } from "./progressIndicator";
 import { describeGenieStatus, describeInsightsStage, formatHelperRunLabel, HelperChipView, inferIconFromLabel, ProgressStep, StepState } from "./progressVocab";
+import {
+    getDeltaPillA11y,
+    getStatusA11y,
+    getStatusTone,
+    getTrendDirectionFromDelta,
+    normaliseDirectionalGlyphs,
+    stripLeadingDirectionGlyphs,
+    stripStatusGlyphs,
+    Tone
+} from "./rendering/insightsTone";
+import { getMetricTone } from "./rendering/metricDirections";
 import { SetupDraft, setupDraftFromSettings } from "./setupDraft";
 import { SetupStep5 } from "./setupStep5";
 import {
@@ -118,6 +129,7 @@ import {
     validateAssignedFields,
 } from "./visualHelpers";
 import { buildThemeFromHost, buildThemeStyle, mergeTheme, ThemeName } from "./themeConfig";
+import { cleanInsightsContent, stripTrailingProse } from "./rendering/contentSanitizer";
 
 import IViewport = powerbi.IViewport;
 import IVisual = powerbi.extensibility.visual.IVisual;
@@ -126,6 +138,48 @@ import VisualConstructorOptions = powerbi.extensibility.visual.VisualConstructor
 import VisualUpdateOptions = powerbi.extensibility.visual.VisualUpdateOptions;
 type MessageRole = "assistant" | "user" | "system";
 type StageStatus = "idle" | "pending" | "running" | "done" | "error";
+type SessionLogLevel = "INFO" | "WARN" | "ERROR";
+interface InsightsRenderOptions {
+    metricDirectionsJson?: string;
+    legacyMetricDirectionRules?: string;
+    generatedAt?: number;
+    sourceLabel?: string;
+    showProvenanceFooter?: boolean;
+}
+
+interface ParsedSessionLogEntry {
+    index: number;
+    line: string;
+    time: string;
+    level: SessionLogLevel;
+    message: string;
+}
+
+function describeInsightsBatchPlan(stageCount: number): string {
+    if (stageCount <= 1) return "single call";
+    const batches: number[] = [1];
+    let remaining = stageCount - 1;
+    while (remaining > 0) {
+        const size = Math.min(2, remaining);
+        batches.push(size);
+        remaining -= size;
+    }
+    return `batch plan ${batches.join("-")}`;
+}
+
+function parseSessionLogEntry(line: string, index: number): ParsedSessionLogEntry {
+    const match = line.match(/^\[([^\]]+)\]\s+(INFO|WARN|ERROR):\s*(.*)$/);
+    if (!match) {
+        return { index, line, time: "", level: "INFO", message: line };
+    }
+    return {
+        index,
+        line,
+        time: match[1],
+        level: match[2] as SessionLogLevel,
+        message: match[3]
+    };
+}
 
 // ─── Multi-space types & utility ──────────────────────────────────────────────
 
@@ -219,6 +273,47 @@ interface ChatMessageViewModel extends GenieMessage {
      * ("show me a bar chart of …"). When set, the chart renderer uses
      * this instead of the auto-recommended chart kind. */
     forcedChartType?: ChartKind;
+    /** IDEA-039 Phase 1 — per-stage diagnostic trace for AI Insights runs.
+     * Populated by runInsights() with the assembled outgoing payload, the
+     * Genie-generated SQL (if any), and timing/status per stage. Memory-only
+     * (NOT cached) — surfaced only when devMode is true. */
+    stageTraces?: InsightsStageTrace[];
+    /** IDEA-039 Step 2.2 — partial-failure annotation. When a stage fails
+     * mid-run but earlier stages produced content, we keep `status` as
+     * COMPLETED so the partial output renders, AND surface the failure via
+     * an inline red card ABOVE the partial output (P1.5 design ref). Cleared
+     * when the user retries. */
+    failureMessage?: string;
+    failedStageTitle?: string;
+}
+
+/**
+ * IDEA-039 Phase 1 — per-stage observability artifact for AI Insights runs.
+ * Captured in `runInsights()` and attached to the `ChatMessageViewModel` so
+ * the trace pane can show exactly what was sent to Genie at each stage.
+ *
+ * Memory-only — never written to the localStorage insights cache. Live as
+ * long as the message viewmodel does (lost on page-switch / re-mount).
+ */
+export interface InsightsStageTrace {
+    /** Zero-based stage index (0..N-1). */
+    index: number;
+    /** Human-readable stage name (e.g. "HEADLINE + KPI SNAPSHOT"). */
+    title: string;
+    /** Full assembled outgoing payload — system + user + KB + domainGuidance
+     * + context + filters concatenation as built by `buildGenieRequest`. */
+    prompt: string;
+    /** Genie-generated SQL for this stage's response, if any. */
+    sql: string | null;
+    /** Length of the markdown response in chars (handy for sanity checks). */
+    responseLength: number;
+    /** Outcome flag — `ok` if Genie returned non-empty content, `empty` if
+     * content was blank/whitespace, `error` if the call threw. */
+    status: "ok" | "empty" | "error";
+    /** Populated when `status === "error"`. */
+    errorMessage?: string;
+    /** Wall-clock duration of this stage's Genie round-trip, in ms. */
+    durationMs: number;
 }
 
 interface AppProps {
@@ -319,7 +414,6 @@ class VisualErrorBoundary extends React.Component<
         return { error };
     }
     componentDidCatch(error: Error, info: React.ErrorInfo) {
-        // eslint-disable-next-line no-console
         console.error("[gn-visual] render error:", error, info?.componentStack);
     }
     render() {
@@ -487,22 +581,6 @@ function App(props: AppProps) {
     const [historyIncludeAll, setHistoryIncludeAll] = useState(false);
     const setupPanelVisible = props.settings.showSetupAccess && devPanel === "setup";
 
-    // 49.13 — author-only zoom toggle for the Setup body. Cycles
-    // 100 → 90 → 80 → 100. Persisted in localStorage so the choice survives
-    // visual reloads. Only ever applied when Setup is the active dev panel.
-    const [setupZoom, setSetupZoom] = useState<100 | 90 | 80>(() => {
-        try {
-            const v = parseInt(localStorage.getItem("dwd.setup.zoom") || "100", 10);
-            return v === 80 ? 80 : v === 90 ? 90 : 100;
-        } catch { return 100; }
-    });
-    const cycleSetupZoom = () => {
-        setSetupZoom(prev => {
-            const next: 100 | 90 | 80 = prev === 100 ? 90 : prev === 90 ? 80 : 100;
-            try { localStorage.setItem("dwd.setup.zoom", String(next)); } catch {}
-            return next;
-        });
-    };
 
     // Setup panel state lifted to App so it survives tab switches inside the
     // Developer Tools modal (Diagnostics ↔ Session Log ↔ Setup). Otherwise the
@@ -519,7 +597,6 @@ function App(props: AppProps) {
     useEffect(() => {
         if (setupIsEditing) return;
         setSetupDraft(setupDraftFromSettings(props.settings));
-        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [setupIsEditing, settingsSignature]);
 
     // Confidence scoring — async, fires after answer renders
@@ -648,9 +725,29 @@ function App(props: AppProps) {
         // Runtime Adjust box takes precedence; fall back to the settings-level
         // insightsPrompt + 49.17 hybrid fields (insightsDomain + insightsCustomSections)
         // so any Setup tab change busts the cache and triggers a fresh run.
-        const effectivePromptText = insightsCustomPrompt
-            || props.settings.insightsPrompt.trim()
-            || `mode:${props.settings.insightsAuthoringMode || "preset"}|domain:${(props.settings.insightsDomain || "").trim()}|sections:${(props.settings.insightsCustomSections || "").trim()}`;
+        //
+        // IDEA-039 Phase 1 — close cache-key parity gap via shared fingerprint
+        // helper. Embeds `domainGuidance`, `genieFields`, `sendContextToGenie`,
+        // `host`, `apiBaseUrl` (5 inputs that previously left the cache stale).
+        // See `composeInsightsSettingsFingerprint` for ordering and the parity
+        // test that asserts each field independently busts the key.
+        const settingsFingerprint = composeInsightsSettingsFingerprint({
+            insightsAuthoringMode: props.settings.insightsAuthoringMode,
+            insightsDomain: props.settings.insightsDomain,
+            insightsCustomSections: props.settings.insightsCustomSections,
+            insightsDomainGuidance: props.settings.insightsDomainGuidance,
+            metricDirectionRules: props.settings.metricDirectionRules,
+            insightsMetricDirections: props.settings.insightsMetricDirections,
+            domainGuidance: props.settings.domainGuidance,
+            genieFields: props.settings.genieFields,
+            sendContextToGenie: props.settings.sendContextToGenie,
+            host: props.settings.host,
+            apiBaseUrl: props.settings.apiBaseUrl
+        });
+        const promptHead = insightsCustomPrompt || props.settings.insightsPrompt.trim();
+        const effectivePromptText = promptHead
+            ? `${promptHead}${settingsFingerprint}`
+            : settingsFingerprint;
         return buildInsightsCacheKey({
             spaceKey,
             assistantProfile: space?.genieConfig.assistantProfile || "",
@@ -662,7 +759,7 @@ function App(props: AppProps) {
             customPromptText: effectivePromptText,
             kbFlags
         });
-    }, [activeSpaces, roleMode, selectedFilters, insightsActivePromptId, insightsCustomPrompt, props.settings.insightsPrompt, props.settings.insightsDomain, props.settings.insightsCustomSections, props.settings.insightsAuthoringMode, kbFlags]);
+    }, [activeSpaces, roleMode, selectedFilters, insightsActivePromptId, insightsCustomPrompt, props.settings.insightsPrompt, props.settings.insightsDomain, props.settings.insightsCustomSections, props.settings.insightsAuthoringMode, props.settings.insightsDomainGuidance, props.settings.metricDirectionRules, props.settings.insightsMetricDirections, props.settings.domainGuidance, props.settings.genieFields, props.settings.sendContextToGenie, props.settings.host, props.settings.apiBaseUrl, kbFlags]);
     const sessionLogRef = useRef<string[]>([]);
     const [sessionLogVersion, setSessionLogVersion] = useState(0);
     const logSession = useCallback((level: "INFO" | "ERROR" | "WARN", message: string) => {
@@ -677,6 +774,10 @@ function App(props: AppProps) {
         // execCommand fallback that the PBI Desktop sandbox actually accepts.
         copyText(text);
     }, []);
+    const sessionLogEntries = useMemo(
+        () => sessionLogRef.current.map((line, index) => parseSessionLogEntry(line, index)),
+        [sessionLogVersion]
+    );
 
     // Proactive proxy health probe (BUG-002 + IDEA-015). Fires once on
     // mount and again whenever proxy URL or auth fields change. Surfaces
@@ -1483,7 +1584,23 @@ function App(props: AppProps) {
             titles = ["Custom Insights"];
         } else if ((authoringMode === "preset" || authoringMode === "ai-assisted") && hasHybridConfig) {
             // Preset / AI-assisted with config present → hybrid pipeline.
-            const hybrid = buildHybridInsightsStagePrompts(props.context, settingsDomain, customSections, roleMode, kbFlags);
+            // IDEA-039 author-precedence — pass the effective author guidance
+            // (insightsDomainGuidance > domainGuidance) into the stage builder
+            // so it gets injected AFTER the default contracts inside each
+            // stage prompt. Pairs with `omitDomainGuidance: true` in the
+            // runStage `buildGenieRequest` call so the same text doesn't
+            // appear twice in the assembled outgoing payload.
+            const effectiveAuthorGuidance = (props.settings.insightsDomainGuidance ?? "").trim()
+                || (props.settings.domainGuidance ?? "").trim();
+            const hybrid = buildHybridInsightsStagePrompts(
+                props.context,
+                settingsDomain,
+                customSections,
+                roleMode,
+                kbFlags,
+                props.settings.metricDirectionRules,
+                effectiveAuthorGuidance
+            );
             prompts = hybrid.stages;
             titles = hybrid.titles;
         } else {
@@ -1535,21 +1652,47 @@ function App(props: AppProps) {
         const joinParts = () => contentParts.filter(Boolean).join("\n\n");
         let lastResponse: GenieMessage | null = null;
 
+        // IDEA-039 Phase 1 — pre-allocate one trace slot per stage. Slots are
+        // filled as stages run; the array is attached to the insights
+        // viewmodel after every state update so the trace pane sees a
+        // consistent snapshot regardless of completion order.
+        const stageTraces: InsightsStageTrace[] = prompts.map((_, i) => ({
+            index: i,
+            title: titles[i] ?? `Stage ${i + 1}`,
+            prompt: "",
+            sql: null,
+            responseLength: 0,
+            status: "ok" as const,
+            durationMs: 0
+        }));
+
         const runStage = async (index: number): Promise<void> => {
             updateStatus(index, "running");
-            // Only the first stage of each batch carries domain guidance —
-            // later stages are fresh conversations anyway so the guidance
-            // is not needed again (saves tokens per call).
-            const includeGuidance = index === 0;
+            const stageStartMs = Date.now();
+            // IDEA-039 author-precedence — for hybrid Insights stages, the
+            // author's guidance is now embedded INSIDE each stage prompt by
+            // `buildHybridInsightsStagePrompts` (positioned after the default
+            // contracts with a "below overrides above" precedence note). We
+            // omit it from the `buildGenieRequest`-level "Business guidance:"
+            // injection to avoid duplication. Non-hybrid paths (manual prompt,
+            // runtime override, fallback) still pass guidance through here so
+            // the author's rules reach the model in those flows too.
+            const isHybridStage = !hasOverride && (authoringMode === "preset" || authoringMode === "ai-assisted") && hasHybridConfig;
+            const includeGuidance = index === 0 && !isHybridStage;
+            const insightsGuidance = (props.settings.insightsDomainGuidance ?? "").trim() || props.settings.domainGuidance;
             const req = buildGenieRequest(
                 prompts[index],
                 "summary",
                 props.context,
                 selectedFilters,
-                includeGuidance ? props.settings.domainGuidance : "",
+                includeGuidance ? insightsGuidance : "",
                 props.settings.sendContextToGenie,
-                { kbFlags }
+                { kbFlags, omitDomainGuidance: isHybridStage }
             );
+            // IDEA-039 Phase 1 — capture the assembled outgoing payload before
+            // it leaves the boundary. Once Genie has it, we can't reconstruct
+            // it later (settings/context may have moved on).
+            stageTraces[index].prompt = req;
             const start = await client.startConversation(req, { intent: "summary", contextText: "" });
             // BUG-017: capture stage-1 conversationId so a later Chat-tab
             // follow-up click can continue this conversation rather than
@@ -1601,6 +1744,13 @@ function App(props: AppProps) {
                 }
             }
             lastResponse = response;
+            // IDEA-039 Phase 1 — fill the trace slot for this stage. Status is
+            // `empty` if Genie returned blank/whitespace, otherwise `ok`. Error
+            // path is handled in the outer catch block (see runInsights closure).
+            stageTraces[index].sql = response.sqlQuery ?? null;
+            stageTraces[index].responseLength = (response.content ?? "").length;
+            stageTraces[index].durationMs = Date.now() - stageStartMs;
+            stageTraces[index].status = (contentParts[index].trim() ? "ok" : "empty");
             const assembled = joinParts();
             // 49.16 — detect empty Genie response as a soft failure. Without this,
             // the message status stays "RUNNING" (because contentParts has empty
@@ -1621,7 +1771,8 @@ function App(props: AppProps) {
                     viewMode: "narrative",
                     sqlQuery: prev?.sqlQuery,
                     queryResult: prev?.queryResult,
-                    trace: prev?.trace
+                    trace: prev?.trace,
+                    stageTraces: stageTraces.map(s => ({ ...s }))
                 }));
                 updateStatus(index, "error");
                 return;
@@ -1636,7 +1787,8 @@ function App(props: AppProps) {
                 viewMode: getDefaultViewMode(response, canShowSql, canShowTrace),
                 sqlQuery: prev?.sqlQuery || response.sqlQuery,
                 queryResult: prev?.queryResult || response.queryResult,
-                trace: prev?.trace || response.trace
+                trace: prev?.trace || response.trace,
+                stageTraces: stageTraces.map(s => ({ ...s }))
             }));
             updateStatus(index, "done");
             // Multi-stage runs: if this was the LAST stage and ALL parts are
@@ -1660,7 +1812,7 @@ function App(props: AppProps) {
                     // Single-stage path (override prompts, chips) — no batching needed.
                     await runStage(0);
                 } else {
-                    // 1-2-2 batch strategy:
+                    // Stage 0 first, then the remaining stages in pairs:
                     //   Stage 0 (HEADLINE + KPI SNAPSHOT) fires alone first — one cold-start,
                     //   first visible content as soon as it lands (~15-20s).
                     //   Remaining stages fire in pairs with 2s inter-batch pause to stay
@@ -1679,7 +1831,7 @@ function App(props: AppProps) {
                 }
                 const generatedAt = Date.now();
                 setInsightsGeneratedAtMap(previous => ({ ...previous, [spaceKey]: generatedAt }));
-                logSession("INFO", `AI Insights generated (${prompts.length} stage${prompts.length > 1 ? "s" : ""}, 1-2-2 batch).`);
+                logSession("INFO", `AI Insights generated (${prompts.length} stage${prompts.length > 1 ? "s" : ""}, ${describeInsightsBatchPlan(prompts.length)}).`);
                 if (lastResponse && contentParts.every(p => p !== "")) {
                     try {
                         const ttlMs = (props.settings.insightsCacheTtlMinutes ?? 30) * 60 * 1000;
@@ -1700,15 +1852,40 @@ function App(props: AppProps) {
                 // Mark any still-running stage as errored; completed stages
                 // keep their content visible so the user sees partial results.
                 statusesRef.forEach((s, i) => { if (s === "running") updateStatus(i, "error"); });
+                // IDEA-039 Phase 1 — mirror the error into stage traces so the
+                // dev trace pane shows which stage(s) blew up. Any trace still
+                // marked "ok" with a zero duration was in-flight when we threw.
+                const errMsg = error?.message ?? "Unknown error";
+                stageTraces.forEach((t, i) => {
+                    if (statusesRef[i] === "running" || (t.status === "ok" && t.durationMs === 0)) {
+                        t.status = "error";
+                        t.errorMessage = errMsg;
+                        if (t.durationMs === 0) t.durationMs = -1;
+                    }
+                });
+                // IDEA-039 Step 2.2 — when partial output exists, mark the run
+                // COMPLETED and surface the failure via `failureMessage` so the
+                // P1.5 red error-card renders ABOVE the partial output rather
+                // than replacing it. When no partial exists, full FAILED state.
+                const failedTrace = stageTraces.find(t => t.status === "error");
                 setSpaceInsightsResult(spaceKey, prev => prev && prev.content
-                    ? { ...prev, status: "COMPLETED" } // keep partial
+                    ? {
+                        ...prev,
+                        status: "COMPLETED",
+                        stageTraces: stageTraces.map(s => ({ ...s })),
+                        failureMessage: errMsg,
+                        failedStageTitle: failedTrace?.title ?? "Pipeline"
+                    }
                     : {
                         id: prev?.id ?? createLocalId("insights"),
                         role: "system",
                         status: "FAILED",
-                        content: error?.message ?? "Failed to generate AI Insights."
+                        content: errMsg,
+                        stageTraces: stageTraces.map(s => ({ ...s })),
+                        failureMessage: errMsg,
+                        failedStageTitle: failedTrace?.title ?? "Pipeline"
                     });
-                logSession("ERROR", `AI Insights failed: ${error?.message ?? "Unknown error"}`);
+                logSession("ERROR", `AI Insights failed: ${errMsg}`);
             } finally {
                 setInsightsBusyMap(previous => ({ ...previous, [spaceKey]: false }));
             }
@@ -1727,6 +1904,24 @@ function App(props: AppProps) {
         // this mode, so there'd be nothing to render the pipeline output on
         // and we'd just spend Genie calls.
         if (enabledFeatures === "chatOnly") return;
+
+        // IDEA-039 anomaly #8 — DataView race. PBI fires the visual's update()
+        // multiple times during page-load: the first call typically arrives
+        // with an empty/sparse DataView before measures and dimensions have
+        // been populated. Auto-firing in that window made Stage 1 see zero
+        // values while Stage 2 (running ~2s later after the inter-batch pause)
+        // saw real data — producing a "$0 vs $2.30M" hard contradiction in
+        // the rendered narrative. Defer the run until contextBuilder reports
+        // at least one bound measure or dimension. The effect re-runs on every
+        // settings/context change so this resolves automatically once PBI's
+        // DataView pump completes.
+        const measCount = Object.keys(props.context?.measures ?? {}).length;
+        const dimCount = Object.keys(props.context?.dimensions ?? {}).length;
+        if (measCount === 0 && dimCount === 0) {
+            // Don't set insightsFiredRef yet — we want this effect to retry
+            // when context populates on a later render.
+            return;
+        }
 
         const cacheKey = computeInsightsCacheKey(activeSpaceKey);
         const ttlMs = (props.settings.insightsCacheTtlMinutes ?? 30) * 60 * 1000;
@@ -1753,7 +1948,7 @@ function App(props: AppProps) {
 
         insightsFiredRef.current[activeSpaceKey] = true;
         runInsights();
-    }, [activeClient, activeSpaceKey, isConfigured, insightsBusy, runInsights, computeInsightsCacheKey, setSpaceInsightsResult, setSpaceStageStatuses, logSession, enabledFeatures]);
+    }, [activeClient, activeSpaceKey, isConfigured, insightsBusy, runInsights, computeInsightsCacheKey, setSpaceInsightsResult, setSpaceStageStatuses, logSession, enabledFeatures, props.context]);
 
     // Apply / Refresh pulse — re-run AI Insights when the author actually
     // edits a Genie setting. We can't gate on render count because PBI fires
@@ -1983,10 +2178,16 @@ function App(props: AppProps) {
                                     type="button"
                                     className={`gn-pill gn-pill--compact${copiedFlash["insights"] ? " gn-pill--copied" : ""}`}
                                     disabled={insightsBusy || !insightsResult?.content}
-                                    title="Copy the narrative text to the clipboard"
+                                    title="Copy insight text"
+                                    aria-label="Copy the current AI Insights output"
                                     onClick={() => {
                                         if (insightsResult?.content) {
-                                            flashCopy("insights", insightsResult.content);
+                                            // IDEA-039 — clean trailing prose before copying so
+                                            // the clipboard matches what's rendered on screen.
+                                            // Without this, "Bottom Line Up Front..." and similar
+                                            // wrap-ups bleed through to the copied text even
+                                            // though the renderer drops them.
+                                            flashCopy("insights", cleanInsightsContent(insightsResult.content));
                                             logSession("INFO", "AI Insights copied to clipboard.");
                                         }
                                     }}
@@ -1997,7 +2198,8 @@ function App(props: AppProps) {
                                     type="button"
                                     className="gn-pill gn-pill--compact"
                                     disabled={insightsBusy}
-                                    title="Re-run the narrative with the current filters"
+                                    title="Refresh insights"
+                                    aria-label="Refresh AI Insights for the current report context"
                                     onClick={() => {
                                         clearInsightsCache(computeInsightsCacheKey(activeSpaceKey));
                                         setInsightsActivePromptId(null);
@@ -2007,6 +2209,11 @@ function App(props: AppProps) {
                                 >
                                     ↻
                                 </button>
+                                {/* IDEA-039 step 1.3 — the standalone Configure pill
+                                    here was redundant with the existing top-right
+                                    "Connected | Managed" status capsule, which also
+                                    opens the Developer Tools drawer. Removed to
+                                    avoid two entry points for the same surface. */}
                             </div>
                             {(stageStatuses.length > 0 || insightsBusy) && (
                                 <div className="gn-insights-progress-wrap gn-insights-progress-wrap--header">
@@ -2065,33 +2272,140 @@ function App(props: AppProps) {
                         // has settled (busy=false AND all stages reached a terminal
                         // state) yet content is still empty, show a soft-fail
                         // message so the user is never stuck on a blank panel
-                        // with no retry path.
+                        // with no retry path. Copy + layout from
+                        // _TempTestingImages/Generated_ChatGPT/A_ui-copy/empty-state-copy.md (variant 1).
                         (!insightsBusy && stageStatuses.length > 0 && stageStatuses.every(s => s === "done" || s === "error")) ? (
-                            <div className="gn-insights-placeholder">
-                                <span className="gn-insights-icon">⚠️</span>
-                                <h3>Empty AI response</h3>
-                                <p>The pipeline finished but no narrative was returned. This is usually a rate-limit (5 req/min/workspace), a clarifier-only response from the assistant, or a stale cached entry. Click <strong>Retry</strong> to try again, or open Setup → Section A → Custom AI Insights prompt if this repeats.</p>
-                                <button className="gn-pill" onClick={() => {
-                                    clearInsightsCache(computeInsightsCacheKey(activeSpaceKey));
-                                    insightsFiredRef.current[activeSpaceKey] = false;
-                                    setSpaceInsightsResult(activeSpaceKey, null);
-                                    setSpaceStageStatuses(activeSpaceKey, []);
-                                }}>Retry</button>
+                            <div className="gn-insights-empty">
+                                <div className="gn-insights-empty-card">
+                                    <div className="gn-insights-empty-icon" aria-hidden="true">
+                                        <svg width="56" height="56" viewBox="0 0 56 56" fill="none">
+                                            <rect x="6" y="14" width="44" height="34" rx="4" stroke="currentColor" strokeWidth="2" opacity="0.4"/>
+                                            <path d="M14 26h28M14 32h22M14 38h18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" opacity="0.5"/>
+                                            <circle cx="40" cy="14" r="6" stroke="currentColor" strokeWidth="2" fill="none"/>
+                                            <path d="M37 14h6M40 11v6" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/>
+                                        </svg>
+                                    </div>
+                                    <h3 className="gn-insights-empty-title">No rows found</h3>
+                                    <p className="gn-insights-empty-subtitle">
+                                        This filter context returned no data. Refresh the visual or adjust filters to broaden the result set.
+                                    </p>
+                                    <div className="gn-insights-empty-actions">
+                                        <button
+                                            type="button"
+                                            className="gn-btn gn-btn--compact gn-btn--outline"
+                                            onClick={() => {
+                                                clearInsightsCache(computeInsightsCacheKey(activeSpaceKey));
+                                                insightsFiredRef.current[activeSpaceKey] = false;
+                                                setSpaceInsightsResult(activeSpaceKey, null);
+                                                setSpaceStageStatuses(activeSpaceKey, []);
+                                            }}
+                                        >
+                                            Refresh
+                                        </button>
+                                        {props.settings.showSetupAccess && (
+                                            <button
+                                                type="button"
+                                                className="gn-btn gn-btn--compact gn-btn--outline"
+                                                onClick={() => {
+                                                    setDevPanel("setup");
+                                                    setShowDevModal(true);
+                                                }}
+                                            >
+                                                Adjust filters
+                                            </button>
+                                        )}
+                                    </div>
+                                </div>
                             </div>
                         ) : null
                     ) : insightsResult.status === "FAILED" ? (
-                        <div className="gn-insights-placeholder">
-                            <span className="gn-insights-icon">⚠️</span>
-                            <h3>Insights Unavailable</h3>
-                            <p>{insightsResult.content}</p>
-                            <button className="gn-pill" onClick={() => {
-                                clearInsightsCache(computeInsightsCacheKey(activeSpaceKey));
-                                insightsFiredRef.current[activeSpaceKey] = false;
-                                setSpaceInsightsResult(activeSpaceKey, null);
-                            }}>Retry</button>
+                        // P1.5 error-state redesign — full failure (no partial content).
+                        // Copy from ChatGPT's error-state-copy.md variant 1.
+                        <div className="gn-insights-error gn-insights-error--full">
+                            <div className="gn-insights-error-card">
+                                <div className="gn-insights-error-icon" aria-hidden="true">
+                                    <svg width="40" height="40" viewBox="0 0 40 40" fill="none">
+                                        <circle cx="20" cy="20" r="18" stroke="currentColor" strokeWidth="2" fill="none"/>
+                                        <path d="M20 12v10M20 26v2" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"/>
+                                    </svg>
+                                </div>
+                                <h3 className="gn-insights-error-title">Insight run stopped</h3>
+                                <p className="gn-insights-error-body">
+                                    {(insightsResult.failedStageTitle ?? "Pipeline")} could not finish: {insightsResult.failureMessage ?? insightsResult.content}.
+                                </p>
+                                <div className="gn-insights-error-actions">
+                                    <button
+                                        type="button"
+                                        className="gn-btn gn-btn--compact gn-btn--danger-outline"
+                                        onClick={() => {
+                                            clearInsightsCache(computeInsightsCacheKey(activeSpaceKey));
+                                            insightsFiredRef.current[activeSpaceKey] = false;
+                                            setSpaceInsightsResult(activeSpaceKey, null);
+                                        }}
+                                    >
+                                        Retry
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="gn-btn gn-btn--compact gn-btn--outline"
+                                        onClick={() => {
+                                            setDevPanel("diagnostics");
+                                            setShowDevModal(true);
+                                        }}
+                                    >
+                                        View trace
+                                    </button>
+                                </div>
+                            </div>
                         </div>
                     ) : (
                         <div className="gn-insights-content">
+                            {/* P1.5 — partial-failure inline error card. Renders ABOVE the
+                                preserved partial output when a mid-run stage failed but
+                                earlier stages produced content. The bubble below stays at
+                                full opacity (the design's ~90% dim was a static-image
+                                convention; in PBI Desktop the content is functional). */}
+                            {insightsResult.failureMessage && (
+                                <div className="gn-insights-error gn-insights-error--inline" role="alert">
+                                    <div className="gn-insights-error-card">
+                                        <div className="gn-insights-error-icon" aria-hidden="true">
+                                            <svg width="32" height="32" viewBox="0 0 40 40" fill="none">
+                                                <circle cx="20" cy="20" r="18" stroke="currentColor" strokeWidth="2" fill="none"/>
+                                                <path d="M20 12v10M20 26v2" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"/>
+                                            </svg>
+                                        </div>
+                                        <div className="gn-insights-error-text">
+                                            <h3 className="gn-insights-error-title">Insight run stopped</h3>
+                                            <p className="gn-insights-error-body">
+                                                {(insightsResult.failedStageTitle ?? "Pipeline")} could not finish: {insightsResult.failureMessage}. Any completed stages remain visible below.
+                                            </p>
+                                        </div>
+                                        <div className="gn-insights-error-actions">
+                                            <button
+                                                type="button"
+                                                className="gn-btn gn-btn--compact gn-btn--danger-outline"
+                                                onClick={() => {
+                                                    clearInsightsCache(computeInsightsCacheKey(activeSpaceKey));
+                                                    insightsFiredRef.current[activeSpaceKey] = false;
+                                                    setSpaceInsightsResult(activeSpaceKey, null);
+                                                }}
+                                            >
+                                                Retry
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className="gn-btn gn-btn--compact gn-btn--outline"
+                                                onClick={() => {
+                                                    setDevPanel("diagnostics");
+                                                    setShowDevModal(true);
+                                                }}
+                                            >
+                                                View trace
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
                             <div className="gn-msg gn-msg--assistant">
                                 <div className="gn-bubble">
                                     {/* 49.10 — sender label "AI for BI · just now" removed
@@ -2120,7 +2434,13 @@ function App(props: AppProps) {
                                                 The always-on indicator now lives in the
                                                 header row 2 (right side) so the bubble
                                                 contains only narrative content. */}
-                                            {renderInsightsSections(insightsResult.content || "")}
+                                            {renderInsightsSections(insightsResult.content || "", {
+                                                metricDirectionsJson: props.settings.insightsMetricDirections,
+                                                legacyMetricDirectionRules: props.settings.metricDirectionRules,
+                                                generatedAt: insightsGeneratedAtMap[activeSpaceKey],
+                                                sourceLabel: activeSpace?.genieConfig.assistantProfile || props.settings.assistantProfile || "default",
+                                                showProvenanceFooter: props.settings.insightsShowProvenanceFooter
+                                            })}
                                         </>
                                     )}
                                 </div>
@@ -2558,23 +2878,19 @@ function App(props: AppProps) {
             )}
 
             {showDevModal && (
-                <div className="gn-modal-overlay" onClick={() => setShowDevModal(false)}>
-                    <div className={`gn-modal${setupPanelVisible ? " gn-modal--setup" : ""}`} onClick={e => e.stopPropagation()}>
+                <div className={`gn-modal-overlay gn-modal-overlay--drawer${setupPanelVisible ? " gn-modal-overlay--setup" : ""}`} onClick={() => setShowDevModal(false)}>
+                    <div className={`gn-modal gn-modal--drawer${setupPanelVisible ? " gn-modal--setup" : ""}`} onClick={e => e.stopPropagation()}>
                         <div className="gn-modal-header">
                             <span className="gn-modal-title">Developer Tools</span>
                             <div style={{ display: "flex", alignItems: "center", gap: 0 }}>
-                                {setupPanelVisible && (
-                                    <button
-                                        type="button"
-                                        className="gn-modal-zoom-toggle"
-                                        onClick={cycleSetupZoom}
-                                        title="Cycle Setup zoom level (100% → 90% → 80%) — author-only fit-to-page aid"
-                                        aria-label={`Setup zoom level. Current ${setupZoom}%. Click to cycle.`}
-                                    >
-                                        {setupZoom}%
-                                    </button>
-                                )}
-                                <button className="gn-modal-close" onClick={() => setShowDevModal(false)}>✕</button>
+                                <button
+                                    className="gn-modal-close"
+                                    onClick={() => setShowDevModal(false)}
+                                    title={setupPanelVisible ? "Close setup drawer" : "Close Developer Tools"}
+                                    aria-label={setupPanelVisible ? "Close AI Insights setup drawer" : "Close Developer Tools"}
+                                >
+                                    ✕
+                                </button>
                             </div>
                         </div>
                         {/* BUG-017: Confidence indicator demoted from chat header into
@@ -2637,13 +2953,15 @@ function App(props: AppProps) {
                                 <button
                                     className={`gn-dev-btn${devPanel === "setup" ? " gn-dev-btn--active" : ""}`}
                                     onClick={() => setDevPanel(prev => prev === "setup" ? "" : "setup")}
+                                    title="Configure AI Insights"
+                                    aria-label="Open AI Insights setup drawer"
                                 >
                                     <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M7 1h2l.35 1.65c.36.12.7.26 1.02.43l1.42-.91 1.42 1.42-.91 1.42c.17.32.31.66.43 1.02L14.38 6v2l-1.65.35c-.12.36-.26.7-.43 1.02l.91 1.42-1.42 1.42-1.42-.91c-.32.17-.66.31-1.02.43L9 13.38H7l-.35-1.65a5.5 5.5 0 0 1-1.02-.43l-1.42.91-1.42-1.42.91-1.42a5.5 5.5 0 0 1-.43-1.02L1.62 8V6l1.65-.35c.12-.36.26-.7.43-1.02l-.91-1.42 1.42-1.42 1.42.91c.32-.17.66-.31 1.02-.43L7 1zm1 4a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></svg>
                                     Setup
                                 </button>
                             )}
                         </div>
-                        <div className={`gn-modal-body${setupPanelVisible && setupZoom !== 100 ? ` gn-modal-body--zoom-${setupZoom}` : ""}`}>
+                        <div className="gn-modal-body">
                             {devPanel === "diagnostics" && (
                                 <pre className="gn-dev-pre">{promptContextPreview}</pre>
                             )}
@@ -2657,7 +2975,22 @@ function App(props: AppProps) {
                                             {copiedFlash["log"] ? "✓ Copied!" : "Copy"}
                                         </button>
                                     </div>
-                                    <pre className="gn-dev-pre">{sessionLogRef.current.join("\n") || "No entries yet."}</pre>
+                                    {sessionLogEntries.length > 0 ? (
+                                        <div className="gn-session-log" role="log" aria-label="Session log">
+                                            {sessionLogEntries.map(entry => (
+                                                <div
+                                                    key={`${entry.index}-${entry.line}`}
+                                                    className={`gn-session-entry gn-session-entry--${entry.level.toLowerCase()}`}
+                                                >
+                                                    {entry.time && <span className="gn-session-entry-time">[{entry.time}]</span>}
+                                                    <span className="gn-session-entry-level">{entry.level}</span>
+                                                    <span className="gn-session-entry-message">{entry.message}</span>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    ) : (
+                                        <div className="gn-session-empty">No entries yet.</div>
+                                    )}
                                 </>
                             )}
                             {setupPanelVisible && (
@@ -2860,18 +3193,20 @@ function SetupPanel(props: {
                 <strong>Connection Health</strong><br/>
                 <div className="gn-setup-check-actions">
                     <button
-                        className="gn-btn gn-btn--compact"
+                        className="gn-btn gn-btn--compact gn-btn--outline"
                         disabled={healthCheck.kind === "running"}
+                        title="Run a quick connectivity check against the configured backend (uses in-progress draft when editing)"
                         onClick={runConnectivityCheck}
                     >
-                        {healthCheck.kind === "running" ? "Checking..." : "Run Connectivity Check"}
+                        {healthCheck.kind === "running" ? "Checking…" : "Check connection"}
                     </button>
                     <button
                         className="gn-btn gn-btn--compact gn-btn--primary"
                         disabled={testQuestion.kind === "running"}
+                        title="Send a tiny PING to verify the AI backend round-trips correctly (uses in-progress draft when editing)"
                         onClick={runTestQuestion}
                     >
-                        {testQuestion.kind === "running" ? "Testing..." : "Test Question"}
+                        {testQuestion.kind === "running" ? "Testing…" : "Test Question"}
                     </button>
                 </div>
                 {healthCheck.kind !== "idle" && (
@@ -3285,15 +3620,17 @@ function SetupEditFlow(props: {
                 </header>
                 <div className="gn-setup-check-actions">
                     <button
-                        className="gn-btn gn-btn--compact"
+                        className="gn-btn gn-btn--compact gn-btn--outline"
                         disabled={props.healthCheck.kind === "running"}
+                        title="Run a quick connectivity check against the configured backend"
                         onClick={props.runConnectivityCheck}
                     >
-                        {props.healthCheck.kind === "running" ? "Checking…" : "Run Connectivity Check"}
+                        {props.healthCheck.kind === "running" ? "Checking…" : "Check connection"}
                     </button>
                     <button
                         className="gn-btn gn-btn--compact gn-btn--primary"
                         disabled={props.testQuestion.kind === "running"}
+                        title="Send a tiny PING to verify the AI backend round-trips correctly"
                         onClick={props.runTestQuestion}
                     >
                         {props.testQuestion.kind === "running" ? "Testing…" : "Test Question"}
@@ -3332,7 +3669,8 @@ function SetupEditFlow(props: {
                     className="gn-btn gn-btn--primary"
                     onClick={props.onApply}
                     disabled={!pairSupport.ok}
-                    title={pairSupport.ok ? undefined : pairSupport.reason}
+                    title={pairSupport.ok ? "Apply setup changes" : pairSupport.reason || "No changes to apply"}
+                    aria-label={pairSupport.ok ? "Apply AI Insights setup changes" : "Apply changes unavailable until setup changes"}
                 >
                     Apply Changes
                 </button>
@@ -3626,6 +3964,12 @@ function renderMessageBody(
                     key={v}
                     className={`gn-toggle${view === v ? " gn-toggle--active" : ""}`}
                     onClick={() => onViewChange(v)}
+                    title={v === "trace"
+                        ? (view === "trace" ? "Hide trace details" : "Show trace details")
+                        : `Switch to ${titleCase(v)} view`}
+                    aria-label={v === "trace"
+                        ? (view === "trace" ? "Hide prompts and SQL for each insight stage" : "Show prompts and SQL for each insight stage")
+                        : `Switch to ${titleCase(v)} view`}
                 >
                     {titleCase(v)}
                 </button>
@@ -3660,11 +4004,41 @@ function renderMessageBody(
         );
     }
 
-    if (view === "trace" && message.trace?.length) {
+    if (view === "trace" && (message.stageTraces?.length || message.trace?.length)) {
         return (
             <>
                 {toggles}
-                <pre className="gn-code">{message.trace.join("\n")}</pre>
+                {message.stageTraces?.length ? (
+                    <div className="gn-stage-traces" data-testid="gn-stage-traces">
+                        {message.stageTraces.map(st => (
+                            <details key={st.index} className={`gn-stage-trace gn-stage-trace--${st.status}`}>
+                                <summary title="Expand stage trace" aria-label={`Stage ${st.index + 1} trace details, collapsed`}>
+                                    <span className="gn-stage-trace-idx">Stage {st.index + 1}</span>
+                                    <span className="gn-stage-trace-title">{st.title}</span>
+                                    <span className="gn-stage-trace-dur">{st.durationMs >= 0 ? `${(st.durationMs / 1000).toFixed(1)}s` : "—"}</span>
+                                    <span className={`gn-stage-trace-status gn-stage-trace-status--${st.status}`}>{st.status}</span>
+                                </summary>
+                                <div className="gn-stage-trace-body">
+                                    <div className="gn-stage-trace-meta">
+                                        Response: <strong>{st.responseLength.toLocaleString()}</strong> chars
+                                        {st.errorMessage ? <> · Error: <strong>{st.errorMessage}</strong></> : null}
+                                    </div>
+                                    <details className="gn-stage-trace-block">
+                                        <summary>Assembled prompt ({st.prompt.length.toLocaleString()} chars)</summary>
+                                        <pre className="gn-code gn-stage-trace-pre">{st.prompt || "(empty)"}</pre>
+                                    </details>
+                                    <details className="gn-stage-trace-block">
+                                        <summary>SQL{st.sql ? ` (${st.sql.length.toLocaleString()} chars)` : " — none"}</summary>
+                                        <pre className="gn-code gn-stage-trace-pre" dangerouslySetInnerHTML={{ __html: st.sql ? highlightSql(st.sql) : "(no SQL produced for this stage)" }} />
+                                    </details>
+                                </div>
+                            </details>
+                        ))}
+                    </div>
+                ) : null}
+                {message.trace?.length ? (
+                    <pre className="gn-code">{message.trace.join("\n")}</pre>
+                ) : null}
             </>
         );
     }
@@ -3677,7 +4051,7 @@ function renderMessageBody(
     );
 }
 
-function GenieTable(props: { columns: string[]; rows: any[][] }) {
+function GenieTable(props: { columns: string[]; rows: any[][]; isNarrative?: boolean; sectionTitle?: string }) {
     const rows = props.rows.slice(0, 25);
     const numericColumns = detectNumericColumns(props.columns, props.rows);
     return (
@@ -3687,7 +4061,9 @@ function GenieTable(props: { columns: string[]; rows: any[][] }) {
                     <thead>
                         <tr>
                             {props.columns.map((column, ci) => (
-                                <th key={column} className={numericColumns.has(ci) ? "gn-cell-numeric" : ""}>{column}</th>
+                                <th key={column} className={numericColumns.has(ci) ? "gn-cell-numeric" : ""}>
+                                    {props.isNarrative ? inlineFormat(column, props.sectionTitle) : column}
+                                </th>
                             ))}
                         </tr>
                     </thead>
@@ -3696,7 +4072,7 @@ function GenieTable(props: { columns: string[]; rows: any[][] }) {
                             <tr key={`row-${rowIndex}`}>
                                 {props.columns.map((column, columnIndex) => (
                                     <td key={`${column}-${rowIndex}`} className={numericColumns.has(columnIndex) ? "gn-cell-numeric" : ""}>
-                                        {formatCell(row[columnIndex])}
+                                        {props.isNarrative ? inlineFormat(row[columnIndex] || "", props.sectionTitle) : formatCell(row[columnIndex])}
                                     </td>
                                 ))}
                             </tr>
@@ -4009,10 +4385,7 @@ const SECTIONS_WITH_TREND_PILLS = new Set([
  * "mixed direction" at a glance. BUG-016 fix.
  */
 function normaliseAmbiguousArrows(text: string): string {
-    if (!text) return text;
-    return text
-        .replace(/▲\s*\/\s*▼/g, "↔")
-        .replace(/▼\s*\/\s*▲/g, "↔");
+    return normaliseDirectionalGlyphs(text);
 }
 
 function renderNarrative(text: string, sectionTitle?: string): React.ReactNode {
@@ -4046,29 +4419,35 @@ function renderNarrative(text: string, sectionTitle?: string): React.ReactNode {
             elements.push(<h2 key={`h2-${i}`} className="gn-narrative-h2">{inlineFormat(trimmed.replace(/^##\s+/, ""), sectionTitle)}</h2>);
             i++; continue;
         }
+        // R2 fix — level-1 `# ` was previously falling through to the
+        // paragraph branch, leaking the literal `#` into the rendered output
+        // (visible when an Adjust prompt emits SWOT-style `# STRENGTHS`).
+        // Render as h2 so it matches the default section-heading weight.
+        if (/^#\s+/.test(trimmed)) {
+            flushList();
+            elements.push(<h2 key={`h1-${i}`} className="gn-narrative-h2">{inlineFormat(trimmed.replace(/^#\s+/, ""), sectionTitle)}</h2>);
+            i++; continue;
+        }
 
         // Pipe table: current line is a header row, next is a separator
         if (/^\|.+\|$/.test(trimmed) && i + 1 < lines.length && /^\|[\s:|-]+\|$/.test(lines[i + 1].trim())) {
             flushList();
             const headerCells = trimmed.split("|").slice(1, -1).map(c => c.trim());
             i += 2; // skip header + separator
-            const tableRows: React.ReactNode[] = [];
-            while (i < lines.length && /^\|.+\|$/.test(lines[i].trim())) {
-                const cells = lines[i].trim().split("|").slice(1, -1).map(c => c.trim());
-                tableRows.push(
-                    <tr key={`tr-${i}`}>
-                        {cells.map((c, ci) => <td key={ci} className="gn-narrative-td">{inlineFormat(c, sectionTitle)}</td>)}
-                    </tr>
-                );
+            const tableRows: string[][] = [];
+            while (i < lines.length) {
+                const rowTrimmed = lines[i].trim();
+                if (!rowTrimmed) break; // empty line ends table
+                if (/^\|.+\|$/.test(rowTrimmed)) {
+                    const cells = rowTrimmed.split("|").slice(1, -1).map(c => c.trim());
+                    tableRows.push(cells);
+                } else {
+                    break; // new block type
+                }
                 i++;
             }
             elements.push(
-                <div key={`tbl-${elements.length}`} className="gn-narrative-table-wrap">
-                    <table className="gn-narrative-table">
-                        <thead><tr>{headerCells.map((h, hi) => <th key={hi} className="gn-narrative-th">{inlineFormat(h, sectionTitle)}</th>)}</tr></thead>
-                        <tbody>{tableRows}</tbody>
-                    </table>
-                </div>
+                <GenieTable key={`tbl-${elements.length}`} columns={headerCells} rows={tableRows} isNarrative={true} sectionTitle={sectionTitle} />
             );
             continue;
         }
@@ -4117,6 +4496,10 @@ function isMeasurementNumber(numToken: string): boolean {
     if (/%$/.test(clean)) return true;
     if (/pp$/i.test(clean)) return true;
     if (/[KMBT]\b/.test(clean)) return true;
+    // IDEA-039 currency-prefix hotfix — `$11,644.10`, `€100.00`, `£5K` are
+    // all measurements even without an explicit `+`/`-` sign. The currency
+    // symbol itself is the signal that the value is a financial measurement.
+    if (/^[+-]?[$€£₹¥]/.test(clean)) return true;
     // Reject bare 4-digit years (1900-2099) — most common false positive.
     if (/^(19|20)\d{2}$/.test(clean)) return false;
     // Bare integer with no unit — likely a list ordinal or count, not a delta.
@@ -4124,7 +4507,23 @@ function isMeasurementNumber(numToken: string): boolean {
     return false;
 }
 
+function parseBold(text: string): React.ReactNode {
+    const boldRegex = /\*\*(.+?)\*\*/g;
+    const parts: React.ReactNode[] = [];
+    let lastIndex = 0;
+    let match: RegExpExecArray | null;
+
+    while ((match = boldRegex.exec(text)) !== null) {
+        if (match.index > lastIndex) parts.push(text.slice(lastIndex, match.index));
+        parts.push(<strong key={`b-${match.index}`}>{match[1]}</strong>);
+        lastIndex = match.index + match[0].length;
+    }
+    if (lastIndex < text.length) parts.push(text.slice(lastIndex));
+    return parts.length > 0 ? <>{parts}</> : text;
+}
+
 function inlineFormat(text: string, sectionTitle?: string): React.ReactNode {
+    const sourceText = normaliseDirectionalGlyphs(text);
     // BUG-016 fix: in sections that contain imperatives or contributors (not
     // measurements), suppress trend pills entirely. Only handle bold and bare
     // signed percentages so the section still gets light formatting.
@@ -4139,74 +4538,144 @@ function inlineFormat(text: string, sectionTitle?: string): React.ReactNode {
     // Trend patterns come FIRST so **number** trend-word matches before generic bold.
     const TREND = "increased|increases|increase|decreased|decreases|decrease|growth|declined|declines|decline|dropped|drops|drop|rises|risen|rise|rose|up|down|higher|lower|gained|gains|gain|loss|grew|fallen|fell|reduced|improved|stagnation|rebounded|rebound";
     const POS_RE = /^(increased?|increases?|growth|rises?|risen|rose|up|higher|gained?|gains?|grew|improved|rebounded?)$/i;
+    // IDEA-039 anomaly #5 — Genie often emits a literal arrow glyph (▲/▼)
+    // before the measurement (e.g. "▲ +16.26%"). The pill renderer adds its
+    // own glyph via <TrendPyramid />, so without consuming the leading arrow
+    // we render two arrows side by side. The optional `[▲▼]\s*` prefix below
+    // is captured but discarded so the pill output stays clean.
+    // IDEA-039 currency-prefix hotfix — measurement numbers can start with a
+    // currency symbol ($, €, £, ₹, ¥) followed by digits. Earlier patterns
+    // required `\d` start, so `$11,644.10`, `$2.30M`, `-$5,000` etc. fell
+    // through and rendered without a pill. The MEAS_NUM fragment now allows
+    // an optional sign + optional currency before the digit. Used inside
+    // every group below.
+    const MEAS_NUM = "[+-]?[$€£₹¥]?\\d[\\d,.]*(?:%|pp|[KMBT])?";
     const inlineRegex = new RegExp(
-        // G1,G2: [**]number[**] trend-word
-        `\\*{0,2}([+-]?\\d[\\d,.]*(?:%|pp|[KMBT])?)\\*{0,2}\\s+(${TREND})\\b` +
-        // G3,G4: trend-word of/by [**]number[**]
-        `|(${TREND})\\s+(?:of|by)\\s+\\*{0,2}([+-]?\\d[\\d,.]*(?:%|pp|[KMBT])?)\\*{0,2}` +
-        // G5: standalone signed percentage (possibly bold)
-        `|\\*{0,2}([+-]\\d[\\d,.]*%)\\*{0,2}` +
-        // G6: generic bold (fallback)
-        `|\\*\\*(.+?)\\*\\*`,
+        // G1,G2: [**][arrow]number[**] trend-word
+        `(?:[▲▼]\\s*)?\\*{0,2}(?:[▲▼]\\s*)?(${MEAS_NUM})\\*{0,2}\\s+(${TREND})\\b` +
+        // G3,G4: trend-word of/by [**][arrow]number[**]
+        `|(?:[▲▼]\\s*)?(${TREND})\\s+(?:of|by)\\s+\\*{0,2}(?:[▲▼]\\s*)?(${MEAS_NUM})\\*{0,2}` +
+        // G5: [arrow] standalone signed percentage (possibly bold) — keep the
+        // explicit signed-percent rule because it's a stronger signal than
+        // a bare currency-prefixed number, which alone could be a static value.
+        `|\\*{0,2}(?:[▲▼]\\s*)?([+-]\\d[\\d,.]*%)\\*{0,2}` +
+        // G6,G7 — natural prose `trend-word [arrow]? number` (no "of/by").
+        // Picks up "up 20.4%", "down 0.7pp", "up 372", "rose 14%", and now
+        // "up $11,644.10" / "down $5K" thanks to the currency prefix in
+        // MEAS_NUM. Optionally consumes a leading ▲/▼ glyph from the source.
+        `|(?:[▲▼]\\s*)?(${TREND})\\s+(?:[▲▼]\\s*)?(${MEAS_NUM})\\b` +
+        // G8,G9 — Emoji + number (e.g. "🟢 17.51%" or "🔴 -5.35%")
+        // Converts literal emojis to CSS trend pills.
+        `|(🟢|🔴|🟡)\\s*(${MEAS_NUM})`,
         "gi"
     );
     const parts: React.ReactNode[] = [];
     let lastIndex = 0;
     let match: RegExpExecArray | null;
 
-    while ((match = inlineRegex.exec(text)) !== null) {
+    while ((match = inlineRegex.exec(sourceText)) !== null) {
         if (match.index > lastIndex) {
-            parts.push(text.slice(lastIndex, match.index));
+            parts.push(<React.Fragment key={`raw-${lastIndex}`}>{parseBold(sourceText.slice(lastIndex, match.index))}</React.Fragment>);
         }
 
         if (match[2] !== undefined) {
             // number + trend word (e.g. **-5.35%** drop)
-            // BUG-016 fix: reject bare years/ordinals — pill only when the
-            // number qualifies as a measurement. Also suppress in sections
-            // where pills don't make sense (RECOMMENDED ACTIONS, DRIVERS).
+            // IDEA-039 pill-content hotfix — pill carries only `[▲ number]`;
+            // the trend word stays as plain text after the pill.
+            // Result: `[▲ -5.35%] drop` instead of `[▲ -5.35% drop]`.
             if (suppressTrends || !isMeasurementNumber(match[1])) {
-                // Pass-through verbatim — no pill. Keep original text.
-                parts.push(match[0]);
+                parts.push(<React.Fragment key={match.index}>{parseBold(match[0])}</React.Fragment>);
             } else {
                 const dir = POS_RE.test(match[2]) ? "up" : "down";
                 const cls = `gn-trend-pill gn-trend-${dir}`;
-                parts.push(<span key={match.index} className={cls}><TrendPyramid direction={dir} />{match[1]} {match[2]}</span>);
+                parts.push(
+                    <React.Fragment key={match.index}>
+                        <span className={cls} data-source="ai"><TrendPyramid direction={dir} />{match[1]}</span>
+                        {" " + match[2]}
+                    </React.Fragment>
+                );
             }
         } else if (match[4] !== undefined) {
             // trend word of/by number (e.g. increased by **7,916.78**)
-            // BUG-016 fix: same measurement-qualifier check + section guard.
+            // Pill carries only `[▲ number]`; the "trend-word of/by " prefix
+            // stays as plain text before the pill.
+            // Result: `up by [▲ 20.4%]` instead of `[▲ up by 20.4%]`.
             if (suppressTrends || !isMeasurementNumber(match[4])) {
-                parts.push(match[0]);
+                parts.push(<React.Fragment key={match.index}>{parseBold(match[0])}</React.Fragment>);
             } else {
                 const dir = POS_RE.test(match[3]) ? "up" : "down";
                 const cls = `gn-trend-pill gn-trend-${dir}`;
-                const display = match[0].replace(/\*\*/g, "");
-                parts.push(<span key={match.index} className={cls}><TrendPyramid direction={dir} />{display}</span>);
+                // Recover the connective ("of" or "by") from the original match.
+                const connective = /\b(of|by)\b/i.exec(match[0])?.[1] ?? "by";
+                parts.push(
+                    <React.Fragment key={match.index}>
+                        {match[3]} {connective}{" "}
+                        <span className={cls} data-source="ai"><TrendPyramid direction={dir} />{match[4]}</span>
+                    </React.Fragment>
+                );
             }
         } else if (match[5] !== undefined) {
             // standalone signed percentage (+33.42% or -0.22%) — already has
             // an explicit sign, so it always qualifies as a measurement. Still
-            // suppressed in non-measurement sections.
+            // suppressed in non-measurement sections. Pill = number only.
             if (suppressTrends) {
-                parts.push(match[0]);
+                parts.push(<React.Fragment key={match.index}>{parseBold(match[0])}</React.Fragment>);
             } else {
                 const dir = match[5].startsWith("+") ? "up" : "down";
                 const cls = `gn-trend-pill gn-trend-${dir}`;
-                parts.push(<span key={match.index} className={cls}><TrendPyramid direction={dir} />{match[5]}</span>);
+                parts.push(<span key={match.index} className={cls} data-source="ai"><TrendPyramid direction={dir} />{match[5]}</span>);
             }
-        } else if (match[6] !== undefined) {
-            // generic bold
-            parts.push(<strong key={match.index}>{match[6]}</strong>);
+        } else if (match[6] !== undefined && match[7] !== undefined) {
+            // G6/G7 — trend-word + number (no "of/by" required).
+            // e.g. "up 20.4%" / "down 0.7pp" / "rose 14%" / "up 372"
+            // Pill = `[▲ number]` only; trend word stays as plain text BEFORE.
+            // Result: `up [▲ 20.4%]` instead of `[▲ up 20.4%]`.
+            if (suppressTrends || !isMeasurementNumber(match[7])) {
+                parts.push(<React.Fragment key={match.index}>{parseBold(match[0])}</React.Fragment>);
+            } else {
+                const dir = POS_RE.test(match[6]) ? "up" : "down";
+                const cls = `gn-trend-pill gn-trend-${dir}`;
+                parts.push(
+                    <React.Fragment key={match.index}>
+                        {match[6]}{" "}
+                        <span className={cls} data-source="ai"><TrendPyramid direction={dir} />{match[7]}</span>
+                    </React.Fragment>
+                );
+            }
+        } else if (match[8] !== undefined && match[9] !== undefined) {
+            // G8/G9 — emoji + number. Converts native emojis to standard CSS pills.
+            if (suppressTrends || !isMeasurementNumber(match[9])) {
+                parts.push(<React.Fragment key={match.index}>{parseBold(match[0])}</React.Fragment>);
+            } else {
+                const dir = match[8] === "🟢" ? "up" : match[8] === "🔴" ? "down" : "up"; // fallback to up for yellow
+                const cls = `gn-trend-pill gn-trend-${dir}`;
+                parts.push(
+                    <React.Fragment key={match.index}>
+                        <span className={cls} data-source="ai"><TrendPyramid direction={dir} />{match[9]}</span>
+                    </React.Fragment>
+                );
+            }
         }
-
         lastIndex = match.index + match[0].length;
     }
 
     if (lastIndex < text.length) {
-        parts.push(text.slice(lastIndex));
+        parts.push(<React.Fragment key={`raw-${lastIndex}`}>{parseBold(sourceText.slice(lastIndex))}</React.Fragment>);
     }
 
-    return parts.length > 0 ? <>{parts}</> : text;
+    return parts.length > 0 ? <>{parts}</> : parseBold(sourceText);
+}
+
+
+function renderInsightsProvenance(options?: InsightsRenderOptions): React.ReactNode {
+    if (!options?.showProvenanceFooter) return null;
+    return (
+        <footer className="gn-insights-provenance">
+            <span>AI-generated</span>
+            <span>Source: {options.sourceLabel || "default"}</span>
+            <span>{options.generatedAt ? formatRelativeTime(options.generatedAt) : "just now"}</span>
+        </footer>
+    );
 }
 
 /**
@@ -4215,17 +4684,17 @@ function inlineFormat(text: string, sectionTitle?: string): React.ReactNode {
  * so the user perceives progressive loading even though all sections come
  * from a single Genie call. Pipe tables (`| a | b |`) are rendered as
  * proper HTML tables rather than raw pipe characters.
- *
- * Kept deliberately in this file (not visualHelpers) because it couples
- * to renderNarrative / inlineFormat which live here.
  */
-function renderInsightsSections(content: string): React.ReactNode {
+function renderInsightsSections(content: string, options?: InsightsRenderOptions): React.ReactNode {
     const text = content.trim();
     if (!text) return <div className="gn-msg-body">{renderNarrative("No response returned.")}</div>;
 
-    // Split on `## ` headings. If the response has no headings at all, fall
-    // back to a single untitled card so the output still looks sectioned.
-    const parts = text.split(/^##\s+/m);
+    // R2 fix — accept `# `, `## `, and `### ` as section delimiters. Authors
+    // routinely override the default skeleton via the Adjust box (e.g. SWOT
+    // sections emitted as `# STRENGTHS`); restricting to `## ` only made the
+    // model's level-1 headings leak into the body as literal `#` text and
+    // forced everything into the preamble HEADLINE bucket.
+    const parts = text.split(/^#{1,3}\s+/m);
     const sections: { title: string; body: string }[] = [];
     const preamble = parts.shift();
     if (preamble && preamble.trim()) {
@@ -4236,9 +4705,16 @@ function renderInsightsSections(content: string): React.ReactNode {
         // appear as a bare floating paragraph above the section cards.
         const isClarifying = preText.endsWith("?") && !preText.includes("\n");
         if (!isClarifying) {
-            // Treat substantial preamble as a HEADLINE card so it gets the
-            // same visual treatment as a proper ## section.
-            sections.push({ title: "HEADLINE", body: preText });
+            // R1 fix — only inherit the HEADLINE chrome when the response
+            // looks like a default-skeleton headline (multi-sentence or
+            // paragraph-shaped). When an Adjust prompt swaps the skeleton
+            // (e.g. SWOT, single-card narrative), preamble is typically a
+            // short orphan or empty — labelling it HEADLINE forces a chrome
+            // the author didn't ask for. Use a neutral "INSIGHTS" title so
+            // the renderer still cards it without falsely advertising a
+            // HEADLINE section the model didn't emit.
+            const looksLikeHeadline = /\b(situation|implication|on-track|at-risk|off-track|^total\b|^revenue\b)/i.test(preText);
+            sections.push({ title: looksLikeHeadline ? "HEADLINE" : "INSIGHTS", body: preText });
         }
     }
     for (const chunk of parts) {
@@ -4254,10 +4730,12 @@ function renderInsightsSections(content: string): React.ReactNode {
                 <section
                     key={`sec-${i}`}
                     className="gn-insights-section"
+                    data-section={(s.title || "").toUpperCase()}
                     style={{ animationDelay: `${i * 140}ms` }}
                 >
                     {s.title && <h3 className="gn-insights-section-title">{s.title}</h3>}
-                    <div className="gn-insights-section-body">{renderSectionBody(s.body, s.title)}</div>
+                    <div className="gn-insights-section-body">{renderSectionBody(s.body, s.title, options)}</div>
+                    {renderInsightsProvenance(options)}
                 </section>
             ))}
         </div>
@@ -4265,13 +4743,150 @@ function renderInsightsSections(content: string): React.ReactNode {
 }
 
 /**
+ * IDEA-039 step 1.1 — KPI tile grid. Detects the `## KPI SNAPSHOT` pipe
+ * table and renders each row as a discrete tile (P1 design pattern from
+ * the high-fidelity mockups), instead of the generic HTML table.
+ *
+ * Parses columns by header name (KPI / Current / Prior / Δ / Status) so
+ * column order is forgiving. Falls back to the generic table render via
+ * caller if parsing fails (no rows or no recognisable header).
+ */
+function renderKpiTiles(body: string, sectionTitle?: string, options?: InsightsRenderOptions): React.ReactNode | null {
+    const lines = body.split("\n").map(l => l.trim()).filter(Boolean);
+    if (lines.length < 3) return null;
+    const isPipeRow = (s: string) => /^\|.*\|$/.test(s);
+    if (!isPipeRow(lines[0]) || !/^\|[\s:|-]+\|$/.test(lines[1])) return null;
+
+    const header = lines[0].slice(1, -1).split("|").map(c => c.trim().toLowerCase());
+    const rows = lines.slice(2).filter(isPipeRow).map(l =>
+        l.slice(1, -1).split("|").map(c => c.trim())
+    );
+    if (rows.length === 0) return null;
+
+    const idx = (...names: string[]) => {
+        for (const n of names) {
+            const i = header.findIndex(h => h === n || h.startsWith(n));
+            if (i >= 0) return i;
+        }
+        return -1;
+    };
+    const iKpi    = idx("kpi", "metric", "name");
+    const iCur    = idx("current", "value", "actual");
+    const iPrior  = idx("prior", "previous");
+    const iDelta  = idx("δ", "δ %", "delta", "change");
+    const iStatus = idx("status");
+
+    if (iKpi < 0 || iCur < 0) return null;
+
+    const tiles = rows.map((r, ri) => {
+        const kpi = r[iKpi] ?? "";
+        const cur = r[iCur] ?? "";
+        const prior = iPrior >= 0 ? (r[iPrior] ?? "") : "";
+        const delta = iDelta >= 0 ? (r[iDelta] ?? "") : "";
+        const status = iStatus >= 0 ? (r[iStatus] ?? "") : "";
+        const deltaText = delta.replace(/\*\*/g, "").trim();
+        const tone = getMetricTone({
+            metricName: kpi,
+            deltaText,
+            valueText: cur,
+            statusText: status,
+            structuredJson: options?.metricDirectionsJson,
+            legacyText: options?.legacyMetricDirectionRules
+        });
+        const dir = tone.direction;
+        const statusTone = tone.statusTone;
+        const semanticTone = tone.semanticTone;
+        const hasSemanticStatus = Boolean(status.trim()) && statusTone !== "neutral";
+        const deltaA11y = getDeltaPillA11y(dir, semanticTone);
+        const deltaDisplay = stripLeadingDirectionGlyphs(delta);
+        const isUnknownPrior = /^N\/A|no prior data|—|^-$/i.test(prior.replace(/\*\*/g, "").trim());
+        return (
+            <div
+                key={`kpi-${ri}`}
+                className={`gn-kpi-tile gn-kpi-tile--${semanticTone}`}
+                data-trend-direction={dir}
+                data-status-tone={statusTone}
+                role="group"
+                title="Open KPI drill-down"
+                aria-label={`Open details for ${kpi || "this KPI"}`}
+            >
+                <div className="gn-kpi-tile-head">
+                    <span className="gn-kpi-tile-label">{inlineFormat(kpi, sectionTitle)}</span>
+                    {status ? <span className="gn-kpi-tile-status">{renderStatusChip(status)}</span> : null}
+                </div>
+                <div className="gn-kpi-tile-value">{inlineFormat(cur, sectionTitle)}</div>
+                {(deltaText || prior) && (
+                    <div className="gn-kpi-tile-foot">
+                        {deltaText ? (
+                            <span
+                                className={`gn-kpi-tile-delta gn-kpi-tile-delta--${semanticTone}${hasSemanticStatus ? " gn-kpi-tile-delta--plain" : ""}`}
+                                title={deltaA11y.title}
+                                aria-label={deltaA11y.ariaLabel}
+                                data-source={tone.matchedRule ? "visual" : "ai"}
+                            >
+                                {inlineFormat(deltaDisplay || delta, sectionTitle)}
+                            </span>
+                        ) : null}
+                        {!isUnknownPrior && prior ? <span className="gn-kpi-tile-prior">vs {inlineFormat(prior, sectionTitle)}</span> : null}
+                        {isUnknownPrior ? <span className="gn-kpi-tile-prior gn-kpi-tile-prior--na">no prior period</span> : null}
+                    </div>
+                )}
+            </div>
+        );
+    });
+
+    return <div className="gn-kpi-tile-grid">{tiles}</div>;
+}
+
+/**
  * Section body renderer. Detects pipe tables (2+ consecutive rows starting
  * and ending with `|`, with a `|---|---|` separator on line 2) and renders
  * them as proper tables. Everything else falls back to renderNarrative.
  */
-function renderSectionBody(body: string, sectionTitle?: string): React.ReactNode {
+/**
+ * IDEA-039 Path B — strip trailing prose from sections that should end with
+ * a list or table. Defensive layer on top of prompt enforcement: catches the
+ * model's natural "Bottom Line Up Front…" / "In summary…" / "Overall, …"
+ * wrap-up paragraphs that slip past the STOP clause.
+ *
+ * Two strategies:
+ *  1. Section-aware termination — for sections whose final block must be a
+ *     list (RISKS, OPPORTUNITIES, RECOMMENDED ACTIONS, TRENDS, TOP DRIVERS)
+ *     or a table (CATEGORY MIX, REGIONAL BREAKDOWN, SCORECARD, KPI SNAPSHOT),
+ *     truncate everything AFTER the last structural element of that type.
+ *  2. Keyword-based stripping — anywhere in any section, drop content from
+ *     a known wrap-up phrase to end of body. Handles cases where the model
+ *     adds a wrap-up paragraph BEFORE the structured content (rare) or
+ *     in narrative-heavy sections like HEADLINE.
+ *
+ * Only runs when `sectionTitle` indicates a known structured section.
+ * Returns the cleaned body. Idempotent — running twice yields the same result.
+ */
+// Note: STRUCTURED_LIST_SECTIONS, STRUCTURED_TABLE_SECTIONS,
+// TRAILING_WRAP_UP_PATTERNS, stripTrailingProseKeywordsOnly,
+// stripTrailingProse, and cleanInsightsContent now live in
+// `./rendering/contentSanitizer` (H1 split, Codex Review).
+
+function renderSectionBody(body: string, sectionTitle?: string, options?: InsightsRenderOptions): React.ReactNode {
     if (!body) return null;
-    const lines = body.split("\n");
+    // IDEA-039 step 1.1 — KPI SNAPSHOT gets the new tile grid layout per the
+    // high-fidelity design references. Falls back to the generic pipe-table
+    // render below if parsing fails (e.g., model emitted prose instead of
+    // a table).
+    if (sectionTitle && /^KPI SNAPSHOT$/i.test(sectionTitle.trim())) {
+        const tiles = renderKpiTiles(body, sectionTitle, options);
+        if (tiles) return tiles;
+    }
+
+    // IDEA-039 Path B — renderer-side trailing-prose stripper.
+    // The model frequently appends a "Bottom Line Up Front…" / "Overall, …" /
+    // "The highest sales segment is …" wrap-up paragraph after structured
+    // content even when the prompt explicitly says STOP. Prompt enforcement
+    // gets ~85% compliance — the renderer makes it 100% by truncating
+    // trailing prose for sections that are supposed to end with a list or
+    // table. Keyword-based stripping catches known wrap-up phrases too.
+    const cleanedBody = stripTrailingProse(body, sectionTitle);
+    const lines = cleanedBody.split("\n");
     const blocks: React.ReactNode[] = [];
     let buffer: string[] = [];
     let i = 0;
@@ -4308,23 +4923,54 @@ function renderSectionBody(body: string, sectionTitle?: string): React.ReactNode
             // instead of raw emoji / keyword cells. Fall back to plain inline
             // format for every other column.
             const statusColIdx = header.findIndex(h => /^status$/i.test(h.trim()));
+            const metricColIdx = header.findIndex(h => /^(metric|kpi|name|measure)$/i.test(h.trim()));
+            const deltaColIdx = header.findIndex(h => /^(delta|change|Δ|δ|variance|gap)/i.test(h.trim()));
+            const wrapClass = `gn-insights-table-wrap${header.length >= 5 ? " gn-insights-table-wrap--wide" : ""}`;
             blocks.push(
-                <table key={`t-${blocks.length}`} className="gn-insights-table">
-                    <thead>
-                        <tr>{header.map((h, hi) => <th key={hi}>{inlineFormat(h, sectionTitle)}</th>)}</tr>
-                    </thead>
-                    <tbody>
-                        {rows.map((r, ri) => (
-                            <tr key={ri}>
-                                {r.map((c, ci) => (
-                                    <td key={ci}>
-                                        {ci === statusColIdx ? renderStatusChip(c) : inlineFormat(c, sectionTitle)}
-                                    </td>
-                                ))}
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
+                <div
+                    key={`t-${blocks.length}`}
+                    className={wrapClass}
+                    role="region"
+                    aria-label={`${sectionTitle || "Insights"} table`}
+                >
+                    <table className="gn-insights-table">
+                        <thead>
+                            <tr>{header.map((h, hi) => <th key={hi}>{inlineFormat(h, sectionTitle)}</th>)}</tr>
+                        </thead>
+                        <tbody>
+                            {rows.map((r, ri) => {
+                                const metricName = metricColIdx >= 0 ? (r[metricColIdx] ?? "") : "";
+                                const rowStatusTone = statusColIdx >= 0 ? getStatusTone(r[statusColIdx] ?? "") : "neutral";
+                                const suppressRowPills = statusColIdx >= 0 && rowStatusTone !== "neutral";
+                                return (
+                                    <tr key={ri}>
+                                        {r.map((c, ci) => (
+                                            <td key={ci}>
+                                                {ci === statusColIdx
+                                                    ? renderStatusChip(c)
+                                                    // IDEA-039 anomaly #9 (renderer half) — when a non-status
+                                                    // cell carries 🟢/🟡/🔴 / ▲ / ▼ emitted by the model under
+                                                    // `metricDirectionRules`, wrap it in a coloured pill so the
+                                                    // CATEGORY MIX / SCORECARD / etc. tables read as Google's
+                                                    // design reference (P1.1) shows them. If the row already has
+                                                    // a semantic Status chip, strip duplicate glyphs and keep the
+                                                    // measurement plain so the row has one dominant status signal.
+                                                    : renderCellWithPill(c, sectionTitle, {
+                                                        suppressPillTint: suppressRowPills,
+                                                        metricName,
+                                                        valueText: ci === deltaColIdx ? undefined : c,
+                                                        deltaText: ci === deltaColIdx ? c : undefined,
+                                                        metricDirectionsJson: options?.metricDirectionsJson,
+                                                        legacyMetricDirectionRules: options?.legacyMetricDirectionRules
+                                                    })}
+                                            </td>
+                                        ))}
+                                    </tr>
+                                );
+                            })}
+                        </tbody>
+                    </table>
+                </div>
             );
             continue;
         }
@@ -4337,35 +4983,90 @@ function renderSectionBody(body: string, sectionTitle?: string): React.ReactNode
 }
 
 /**
- * Maps a free-text Status cell ("on track", "🟢 Good", "AT RISK", "critical")
- * to a coloured chip. Unrecognised text falls back to a neutral chip so the
- * column still looks consistent.
+ * IDEA-039 anomaly #9 (renderer half) — paints non-status pipe-table cells
+ * when they carry a status glyph (🟢/🟡/🔴) the model emitted per the
+ * author's `metricDirectionRules`. Cells without a glyph fall through to
+ * the standard inline-format rendering, so this is purely additive.
+ *
+ * Detection rules:
+ *  - 🟢 / ✅ → good (green)
+ *  - 🟡 / ⚠ → warn (amber)
+ *  - 🔴 / ❌ → bad (red)
+ *  - Otherwise → no pill (plain inline format)
+ *
+ * The emoji itself is stripped from the visible text — the pill colour
+ * carries that signal already.
  */
+function renderCellWithPill(raw: string, sectionTitle?: string, options?: {
+    suppressPillTint?: boolean;
+    metricName?: string;
+    valueText?: string;
+    deltaText?: string;
+    metricDirectionsJson?: string;
+    legacyMetricDirectionRules?: string;
+}): React.ReactNode {
+    const clean = raw.trim();
+    if (!clean) return null;
+
+    let tone: Tone | null = null;
+    if (/🟢|✅|✔/.test(clean)) tone = "good";
+    else if (/🟡|⚠/.test(clean)) tone = "warn";
+    else if (/🔴|❌|✖/.test(clean)) tone = "bad";
+
+    const display = stripLeadingDirectionGlyphs(stripStatusGlyphs(clean)) || clean;
+
+    if (!tone && options?.metricName) {
+        const metricTone = getMetricTone({
+            metricName: options.metricName,
+            deltaText: options.deltaText || clean,
+            valueText: options.valueText || clean,
+            structuredJson: options.metricDirectionsJson,
+            legacyText: options.legacyMetricDirectionRules
+        });
+        if (metricTone.matchedRule && metricTone.semanticTone !== "neutral" && !options.suppressPillTint) {
+            return (
+                <span
+                    className={`gn-cell-pill gn-cell-pill--${metricTone.semanticTone}`}
+                    data-source="visual"
+                    data-trend-direction={metricTone.direction}
+                >
+                    {inlineFormat(display, sectionTitle)}
+                </span>
+            );
+        }
+    }
+
+    if (!tone) return inlineFormat(clean, sectionTitle);
+
+    if (options?.suppressPillTint) return inlineFormat(display, sectionTitle);
+    return <span className={`gn-cell-pill gn-cell-pill--${tone}`} data-source="ai">{inlineFormat(display, sectionTitle)}</span>;
+}
+
 function renderStatusChip(raw: string): React.ReactNode {
     const clean = raw.replace(/[*`]/g, "").trim();
     if (!clean) return null;
-    const lower = clean.toLowerCase();
-
-    let tone: "good" | "warn" | "bad" | "neutral" = "neutral";
-    if (
-        /🟢|✅|✔|green/.test(clean) ||
-        /\b(on[-\s]?track|good|healthy|positive|strong|improving|up)\b/.test(lower)
-    ) {
-        tone = "good";
-    } else if (
-        /🟡|⚠|amber|yellow/.test(clean) ||
-        /\b(at[-\s]?risk|watch|caution|flat|stable|neutral)\b/.test(lower)
-    ) {
-        tone = "warn";
-    } else if (
-        /🔴|❌|✖|red/.test(clean) ||
-        /\b(off[-\s]?track|bad|critical|declining|weak|down|alert|breach)\b/.test(lower)
-    ) {
-        tone = "bad";
-    }
+    const tone = getStatusTone(raw);
+    const a11y = getStatusA11y(tone);
 
     // Strip the colour emoji from the display text — the chip colour carries
     // that signal already, and leaving it in makes the chip look noisy.
-    const display = clean.replace(/[🟢🟡🔴✅❌✔✖⚠]/g, "").trim() || clean;
-    return <span className={`gn-status-chip gn-status-chip--${tone}`}>{display}</span>;
+    const display = stripStatusGlyphs(clean) || clean;
+    return (
+        <span
+            className={`gn-status-chip gn-status-chip--${tone}`}
+            title={a11y.title}
+            aria-label={a11y.ariaLabel}
+            data-source="ai"
+        >
+            {display}
+        </span>
+    );
 }
+
+export const __insightsRenderForTest = {
+    inlineFormat,
+    renderInsightsSections,
+    renderKpiTiles,
+    renderSectionBody,
+    renderStatusChip
+};

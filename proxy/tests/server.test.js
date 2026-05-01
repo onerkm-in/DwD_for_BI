@@ -46,7 +46,7 @@ jest.mock('fs', () => {
 jest.mock('@azure/identity', () => { throw new Error('not installed'); }, { virtual: true });
 
 const request = require('supertest');
-const { app, conversationMap, normalizeGenieResponse, loadEnvProfiles } = require('../server');
+const { app, conversationMap, normalizeGenieResponse, loadEnvProfiles, isTransientNetError } = require('../server');
 const fs = require('fs');
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
@@ -58,6 +58,26 @@ function withConfig(overrides, fn) {
     afterEach(() => fs.readFileSync.mockReturnValue(JSON.stringify(MOCK_CONFIG_BASE)));
     fn();
 }
+
+// H2 — suppress expected console.error/warn noise from negative-path tests
+// (auth failures, malformed responses, etc.) so real failures stand out in CI
+// logs. Restored after the suite. Tests that need to assert on a specific
+// log line can locally `jest.spyOn(console, 'error')` again — these spies
+// don't block re-mocking.
+let _consoleErrorSpy;
+let _consoleWarnSpy;
+let _consoleLogSpy;
+beforeAll(() => {
+    _consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    _consoleWarnSpy  = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    // [audit] log() lines are not test-relevant — silence them too.
+    _consoleLogSpy   = jest.spyOn(console, 'log').mockImplementation(() => {});
+});
+afterAll(() => {
+    _consoleErrorSpy?.mockRestore();
+    _consoleWarnSpy?.mockRestore();
+    _consoleLogSpy?.mockRestore();
+});
 
 beforeEach(() => {
     conversationMap.clear();
@@ -92,6 +112,79 @@ describe('GET /health', () => {
         const res = await request(app).get('/health');
         expect(res.body.profiles).not.toContain('_doc_displayName');
         expect(res.body.profiles).toEqual(expect.arrayContaining(['default', 'analytics']));
+    });
+});
+
+// ── /admin/health-summary (M1) ─────────────────────────────────────────────────
+describe('GET /admin/health-summary', () => {
+    it('returns 200 with the expected counter shape', async () => {
+        const res = await request(app).get('/admin/health-summary');
+        expect(res.status).toBe(200);
+        expect(res.body.ok).toBe(true);
+        expect(res.body).toHaveProperty('startedAt');
+        expect(res.body).toHaveProperty('uptimeSec');
+        expect(res.body).toHaveProperty('totalAudited');
+        expect(res.body).toHaveProperty('byStatusClass');
+        expect(res.body).toHaveProperty('byAction');
+        expect(res.body).toHaveProperty('byProfile');
+        expect(Array.isArray(res.body.recentErrors)).toBe(true);
+        expect(res.body).toHaveProperty('memoryMb');
+        expect(res.body).toHaveProperty('nodeVersion');
+    });
+
+    it('rejects calls without the shared key when one is configured', async () => {
+        fs.readFileSync.mockReturnValueOnce(JSON.stringify({
+            ...MOCK_CONFIG_BASE,
+            sharedKey: 'super-secret-key',
+        }));
+        const res = await request(app).get('/admin/health-summary');
+        expect(res.status).toBe(401);
+    });
+
+    it('accepts calls with a matching shared key', async () => {
+        fs.readFileSync.mockReturnValueOnce(JSON.stringify({
+            ...MOCK_CONFIG_BASE,
+            sharedKey: 'super-secret-key',
+        }));
+        const res = await request(app)
+            .get('/admin/health-summary')
+            .set('x-genie-key', 'super-secret-key');
+        expect(res.status).toBe(200);
+        expect(res.body.ok).toBe(true);
+    });
+});
+
+// ── Transient network error detection (long-poll keep-alive ECONNRESET fix) ──
+describe('isTransientNetError', () => {
+    it('flags ECONNRESET by error code', () => {
+        const e = new Error('read ECONNRESET');
+        e.code = 'ECONNRESET';
+        expect(isTransientNetError(e)).toBe(true);
+    });
+
+    it('flags ECONNRESET by message when code is missing', () => {
+        expect(isTransientNetError(new Error('read ECONNRESET'))).toBe(true);
+    });
+
+    it('flags socket hang up', () => {
+        expect(isTransientNetError(new Error('socket hang up'))).toBe(true);
+    });
+
+    it('flags ETIMEDOUT, EPIPE, EAI_AGAIN, ECONNREFUSED by code', () => {
+        for (const code of ['ETIMEDOUT', 'EPIPE', 'EAI_AGAIN', 'ECONNREFUSED']) {
+            const e = new Error('boom'); e.code = code;
+            expect(isTransientNetError(e)).toBe(true);
+        }
+    });
+
+    it('does NOT flag application errors (e.g. 401, 403, 500)', () => {
+        expect(isTransientNetError(new Error('Databricks 401: unauthorized'))).toBe(false);
+        expect(isTransientNetError(new Error('Databricks 500: internal'))).toBe(false);
+    });
+
+    it('handles null / undefined safely', () => {
+        expect(isTransientNetError(null)).toBe(false);
+        expect(isTransientNetError(undefined)).toBe(false);
     });
 });
 

@@ -49,6 +49,59 @@ function safeJson(value: unknown): string {
     try { return JSON.stringify(value ?? {}); } catch { return ""; }
 }
 
+/**
+ * IDEA-039 Phase 1 — settings fingerprint composer used by `customPromptText`.
+ *
+ * Composes a stable, ordered string from every Insights-affecting setting
+ * that previously left the cache stale on change. Concatenated into
+ * `customPromptText` by the caller so any drift on these inputs busts the
+ * cache. Field order is documented and asserted by the parity test —
+ * reorder requires invalidating `CACHE_PREFIX`.
+ *
+ * Captured fields (each one was missing from the cache key before):
+ *   - `domainGuidance` (system prompt body)
+ *   - `genieFields`   (column allowlist)
+ *   - `sendContextToGenie` (toggle that gates filter context injection)
+ *   - `host`          (Databricks workspace base URL)
+ *   - `apiBaseUrl`    (proxy URL when in proxy/gateway mode)
+ *   - `insightsAuthoringMode` / `insightsDomain` / `insightsCustomSections`
+ *     (already in the previous fingerprint — kept for backwards compat)
+ */
+export interface InsightsSettingsFingerprintInput {
+    insightsAuthoringMode?: string;
+    insightsDomain?: string;
+    insightsCustomSections?: string;
+    insightsDomainGuidance?: string;
+    /** IDEA-039 Codex Review #2 C1 — metricDirectionRules changes the
+     *  hybrid stage prompt (the inverted-good metric coloring contract)
+     *  but was previously missing from the fingerprint, so authors could
+     *  edit the rules and still get stale cached output. Now part of the
+     *  cache key. Parity test asserts cache-bust on any rule edit. */
+    metricDirectionRules?: string;
+    insightsMetricDirections?: string;
+    domainGuidance?: string;
+    genieFields?: string;
+    sendContextToGenie?: boolean;
+    host?: string;
+    apiBaseUrl?: string;
+}
+
+export function composeInsightsSettingsFingerprint(input: InsightsSettingsFingerprintInput): string {
+    return [
+        `mode:${(input.insightsAuthoringMode || "preset").trim()}`,
+        `domain:${(input.insightsDomain || "").trim()}`,
+        `sections:${(input.insightsCustomSections || "").trim()}`,
+        `idg:${(input.insightsDomainGuidance || "").trim()}`,
+        `mdr:${(input.metricDirectionRules || "").trim()}`,
+        `imd:${(input.insightsMetricDirections || "").trim()}`,
+        `dg:${(input.domainGuidance || "").trim()}`,
+        `gf:${(input.genieFields || "").trim()}`,
+        `sendCtx:${input.sendContextToGenie ? 1 : 0}`,
+        `host:${(input.host || "").trim()}`,
+        `api:${(input.apiBaseUrl || "").trim()}`
+    ].join("|");
+}
+
 export function buildInsightsCacheKey(args: InsightsCacheKeyArgs): string {
     const filterStr = Object.entries(args.selectedFilters || {})
         .filter(([, v]) => v)

@@ -101,18 +101,23 @@ export interface ExampleParameter {
 // Helpers
 // ────────────────────────────────────────────────────────────────────────
 
+let fallbackHexCounter = 0;
+
 /** Generate a 32-char lowercase hex ID — what the upstream Genie space expects for instruction IDs.
- *  Browser crypto-based; falls back to Math.random for older sandboxes. */
+ *  Browser crypto-based; falls back to a time/counter ID for older sandboxes. */
 export function generateGenieHexId(): string {
-    try {
+    const provider = globalThis.crypto || (globalThis as { msCrypto?: Crypto }).msCrypto;
+    if (provider?.getRandomValues) {
         const arr = new Uint8Array(16);
-        (globalThis.crypto || (globalThis as { msCrypto?: Crypto }).msCrypto)?.getRandomValues(arr);
+        provider.getRandomValues(arr);
         return Array.from(arr).map(b => b.toString(16).padStart(2, "0")).join("");
-    } catch {
-        let s = "";
-        for (let i = 0; i < 32; i++) s += Math.floor(Math.random() * 16).toString(16);
-        return s;
     }
+
+    fallbackHexCounter = (fallbackHexCounter + 1) & 0xffff_ffff;
+    const now = Date.now().toString(16).padStart(12, "0").slice(-12);
+    const perf = Math.floor((globalThis.performance?.now() ?? 0) * 1000).toString(16).padStart(8, "0").slice(-8);
+    const counter = fallbackHexCounter.toString(16).padStart(12, "0").slice(-12);
+    return `${now}${perf}${counter}`.slice(0, 32).padEnd(32, "0");
 }
 
 /** Confirm a string is a valid 32-char lowercase hex. */

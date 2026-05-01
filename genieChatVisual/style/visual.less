@@ -93,6 +93,40 @@
     user-select: text;
     /* GPU-composite the whole shell for smooth animations */
     transform: translateZ(0);
+
+    /* IDEA-039 theme-enforcement strict mode (light) — same safety nets
+     * as the dark variant. Default theme is light, but explicitly setting
+     * the cascade here guarantees high-contrast readability for any
+     * element whose author forgot to specify a colour. */
+    p, h1, h2, h3, h4, h5, h6, span, label, li, dd, dt, blockquote, summary, figcaption {
+        color: inherit;
+    }
+    a {
+        color: var(--gn-accent);
+        &:hover { color: var(--gn-accent); filter: brightness(0.85); }
+    }
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+    textarea,
+    select {
+        color: var(--gn-text);
+        background-color: var(--gn-surface-raised);
+        border-color: var(--gn-border);
+
+        &::placeholder { color: var(--gn-text-muted); opacity: 1; }
+    }
+    code, pre {
+        color: var(--gn-text);
+        background-color: var(--gn-surface-raised);
+    }
+    button:not([class*="gn-"]) {
+        color: var(--gn-text);
+        background-color: var(--gn-surface);
+        border-color: var(--gn-border);
+    }
+    hr { border-color: var(--gn-border-subtle); }
+    fieldset { border-color: var(--gn-border); }
+    legend { color: var(--gn-text); }
+    dialog { background-color: var(--gn-surface); color: var(--gn-text); border-color: var(--gn-border); }
 }
 
 /* ── Dark theme tokens ── */
@@ -119,10 +153,87 @@
 @gn-dark-error-border:   rgba(248, 81, 73, 0.26);
 
 .gn-shell--dark {
+    /* IDEA-039 dark-mode parity hotfix — override the canonical theme
+     * CSS variables here so every LESS reference like `@gn-surface`,
+     * `@gn-bg`, `@gn-text`, etc. (which compile to `var(--gn-surface, …)`)
+     * automatically resolves to dark values inside the shell. Earlier
+     * dark-mode coverage relied on per-component class selectors that
+     * inevitably missed Setup-form sub-components (Connection wizard
+     * cards, Section G sub-headers, FieldRow callouts, info banners).
+     * This single cascade catches every current AND future component
+     * that uses the standard theme variables. Existing hardcoded
+     * `@gn-dark-*` overrides remain additive — no regression risk. */
+    --gn-bg:                @gn-dark-bg;
+    --gn-surface:           @gn-dark-surface;
+    --gn-surface-raised:    @gn-dark-surface-raised;
+    --gn-text:              @gn-dark-text;
+    --gn-text-muted:        @gn-dark-text-muted;
+    --gn-border:            @gn-dark-border;
+    --gn-border-subtle:     @gn-dark-border-subtle;
+    --gn-accent:            @gn-dark-accent;
+    --gn-accent-soft:       @gn-dark-accent-subtle;
+
     --gn-success-subtle: rgba(63, 185, 80, 0.13);
     --gn-error-subtle:   rgba(248, 81, 73, 0.11);
     background: @gn-dark-bg;
     color: @gn-dark-text;
+
+    /* IDEA-039 theme-enforcement strict mode — high-contrast safety nets.
+     * Goal: NO element should be unreadable inside `.gn-shell--dark`,
+     * regardless of how the component author hardcoded their styles.
+     * Strategy:
+     *   1. Force `color` to inherit on every typography element so the
+     *      shell-level dark text colour propagates through every nested
+     *      container. Components that override locally still win.
+     *   2. Default form elements (input/textarea/select) to dark surface
+     *      + dark text so any field added without explicit theming
+     *      automatically reads correctly.
+     *   3. Hyperlinks default to the accent colour for contrast against
+     *      dark surfaces.
+     *   4. Generic buttons that lack a class-specific style fall back
+     *      to dark surface + dark text instead of the user-agent default
+     *      light grey button look.
+     *   5. `<code>` and `<pre>` blocks default to a slightly raised dark
+     *      surface so syntax-highlighted SQL stays readable.
+     */
+    & {
+        color: var(--gn-text);
+    }
+    p, h1, h2, h3, h4, h5, h6, span, label, li, dd, dt, blockquote, summary, figcaption {
+        color: inherit;
+    }
+    a {
+        color: var(--gn-accent);
+        &:hover { color: var(--gn-accent); filter: brightness(1.15); }
+    }
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+    textarea,
+    select {
+        color: var(--gn-text);
+        background-color: var(--gn-surface-raised);
+        border-color: var(--gn-border);
+
+        &::placeholder { color: var(--gn-text-muted); opacity: 1; }
+    }
+    code, pre {
+        color: var(--gn-text);
+        background-color: var(--gn-surface-raised);
+    }
+    /* Generic button fallback — only applies when NO `gn-` class is on
+     * the element, so existing styled buttons (.gn-btn, .gn-pill,
+     * .gn-modal-close, etc.) keep their bespoke styling. */
+    button:not([class*="gn-"]) {
+        color: var(--gn-text);
+        background-color: var(--gn-surface);
+        border-color: var(--gn-border);
+    }
+    /* hr separators stay visible against dark surfaces. */
+    hr { border-color: var(--gn-border-subtle); }
+    /* fieldset / legend default to readable colours. */
+    fieldset { border-color: var(--gn-border); }
+    legend { color: var(--gn-text); }
+    /* dialog backdrops + modal surfaces inherit dark variables. */
+    dialog { background-color: var(--gn-surface); color: var(--gn-text); border-color: var(--gn-border); }
 
     .gn-header {
         background: @gn-dark-surface;
@@ -665,6 +776,37 @@
         border-color: @gn-dark-border-subtle;
         background: @gn-dark-bg;
         color: @gn-dark-text;
+    }
+    .gn-modal .gn-dev-panel-actions {
+        background: @gn-dark-surface;
+    }
+    .gn-session-entry {
+        border-color: @gn-dark-border-subtle;
+        border-left-color: @gn-dark-accent;
+        background: @gn-dark-bg;
+        color: @gn-dark-text;
+    }
+    .gn-session-entry--warn {
+        border-left-color: @gn-dark-warning;
+    }
+    .gn-session-entry--error {
+        border-left-color: @gn-dark-error;
+    }
+    .gn-session-entry-time,
+    .gn-session-empty {
+        color: @gn-dark-text-muted;
+    }
+    .gn-session-entry-level {
+        color: @gn-dark-accent;
+    }
+    .gn-session-entry--warn .gn-session-entry-level {
+        color: @gn-dark-warning;
+    }
+    .gn-session-entry--error .gn-session-entry-level {
+        color: @gn-dark-error;
+    }
+    .gn-session-empty {
+        border-color: @gn-dark-border-subtle;
     }
     .gn-empty-state {
         border-color: @gn-dark-border;
@@ -2069,6 +2211,108 @@
     user-select: text;
 }
 
+/* ── IDEA-039 — Per-stage Insights trace pane ── */
+
+.gn-stage-traces {
+    margin: 0 16px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.gn-stage-trace {
+    border: 1px solid @gn-border-subtle;
+    border-radius: @gn-radius-sm;
+    background: @gn-surface;
+
+    > summary {
+        list-style: none;
+        cursor: pointer;
+        padding: 8px 12px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 12px;
+        user-select: none;
+
+        &::-webkit-details-marker { display: none; }
+
+        .gn-stage-trace-idx {
+            font-weight: 600;
+            font-family: @gn-mono;
+            color: @gn-text-muted;
+            min-width: 56px;
+        }
+
+        .gn-stage-trace-title {
+            flex: 1;
+            font-weight: 500;
+            color: @gn-text;
+        }
+
+        .gn-stage-trace-dur {
+            font-family: @gn-mono;
+            color: @gn-text-muted;
+            min-width: 44px;
+            text-align: right;
+        }
+
+        .gn-stage-trace-status {
+            font-family: @gn-mono;
+            font-size: 11px;
+            text-transform: uppercase;
+            padding: 2px 6px;
+            border-radius: 3px;
+            min-width: 48px;
+            text-align: center;
+
+            &.gn-stage-trace-status--ok    { background: rgba(40, 200, 90, 0.16);  color: #1a8c3f; }
+            &.gn-stage-trace-status--empty { background: rgba(220, 170, 30, 0.16); color: #a06d00; }
+            &.gn-stage-trace-status--error { background: rgba(220, 50, 50, 0.16);  color: #b22020; }
+        }
+    }
+}
+
+.gn-stage-trace-body {
+    padding: 0 12px 10px;
+    border-top: 1px solid @gn-border-subtle;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.gn-stage-trace-meta {
+    font-size: 11px;
+    color: @gn-text-muted;
+    padding-top: 8px;
+}
+
+.gn-stage-trace-block {
+    border: 1px dashed @gn-border-subtle;
+    border-radius: @gn-radius-sm;
+
+    > summary {
+        cursor: pointer;
+        padding: 6px 10px;
+        font-size: 11px;
+        font-family: @gn-mono;
+        color: @gn-text-muted;
+        user-select: none;
+        list-style: none;
+
+        &::-webkit-details-marker { display: none; }
+    }
+}
+
+.gn-stage-trace-pre {
+    margin: 0;
+    border: none;
+    border-top: 1px solid @gn-border-subtle;
+    border-radius: 0;
+    max-height: 280px;
+    font-size: 11px;
+}
+
 /* ── Table ── */
 
 .gn-table-wrap {
@@ -2151,28 +2395,47 @@
     gap: 4px;
     padding: 2px 8px;
     border-radius: 12px;
-    font-weight: 600;
+    /* IDEA-039 contrast hotfix — bumped from 600 → 700 because the green-
+     * on-green and red-on-red text was hard to read against the tinted
+     * pill background. Bold + the new neutral background fixes legibility. */
+    font-weight: 700;
     font-size: 0.92em;
     line-height: 1.4;
     vertical-align: baseline;
     white-space: nowrap;
+    /* Translucent white-on-dark / dark-on-light background — neutral in both
+     * modes so the direction signal comes from the arrow icon + text colour,
+     * not from the pill fill. Pill fill provides shape, not direction. */
+    background: rgba(255, 255, 255, 0.10);
+    color: @gn-text;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+/* Light-mode override — the rgba(255,255,255,…) defaults look invisible
+ * on white surfaces, so flip to a soft black tint. */
+.gn-shell--light .gn-trend-pill {
+    background: rgba(0, 0, 0, 0.05);
+    border-color: rgba(0, 0, 0, 0.06);
 }
 
 .gn-trend-icon {
     flex-shrink: 0;
 }
 
+/* Direction signal lives on the arrow icon + the pill text colour. Background
+ * stays neutral so values stay visible even when the pill sits on a tinted
+ * card surface. */
 .gn-trend-up {
-    color: @gn-success;
-    background: @gn-success-subtle;
+    color: #36d97f;  /* brighter green that reads on dark + light surfaces */
     .gn-trend-icon path { fill: currentColor; }
 }
+.gn-shell--light .gn-trend-up { color: #1a8c3f; }
 
 .gn-trend-down {
-    color: @gn-error;
-    background: @gn-error-subtle;
+    color: #ff6b6b;  /* brighter red that reads on dark + light surfaces */
     .gn-trend-icon path { fill: currentColor; }
 }
+.gn-shell--light .gn-trend-down { color: #b22020; }
 
 /* ── Bar chart ── */
 
@@ -2735,6 +2998,88 @@
     white-space: pre-wrap;
 }
 
+.gn-modal .gn-dev-panel-actions {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    padding: 0 0 8px;
+    margin: 0;
+    background: @gn-surface;
+}
+
+.gn-session-log {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 4px;
+    font-family: @gn-mono;
+    font-size: 11.5px;
+    line-height: 1.45;
+}
+
+.gn-session-entry {
+    display: grid;
+    grid-template-columns: 94px 52px minmax(0, 1fr);
+    gap: 8px;
+    align-items: start;
+    padding: 8px 10px;
+    border: 1px solid @gn-border-subtle;
+    border-left: 3px solid @gn-accent;
+    border-radius: @gn-radius-sm;
+    background: @gn-bg;
+    color: @gn-text;
+}
+
+.gn-session-entry--warn {
+    border-left-color: @gn-warning;
+}
+
+.gn-session-entry--error {
+    border-left-color: @gn-error;
+}
+
+.gn-session-entry-time {
+    color: @gn-text-muted;
+    white-space: nowrap;
+}
+
+.gn-session-entry-level {
+    color: @gn-accent;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+}
+
+.gn-session-entry--warn .gn-session-entry-level {
+    color: @gn-warning;
+}
+
+.gn-session-entry--error .gn-session-entry-level {
+    color: @gn-error;
+}
+
+.gn-session-entry-message {
+    min-width: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.gn-session-empty {
+    margin-top: 8px;
+    padding: 24px 12px;
+    border: 1px dashed @gn-border-subtle;
+    border-radius: @gn-radius-sm;
+    color: @gn-text-muted;
+    text-align: center;
+    font-size: 12px;
+}
+
+@media (max-width: 520px) {
+    .gn-session-entry {
+        grid-template-columns: 1fr;
+        gap: 2px;
+    }
+}
+
 .gn-copy-log {
     float: right;
     font-size: 11px;
@@ -2891,6 +3236,17 @@
     display: flex;
     align-items: center;
     justify-content: center;
+
+    /* IDEA-039 step 1.3 — drawer mode docks the modal to the right edge
+     * instead of centering. Backdrop stays full-width semi-transparent. */
+    &.gn-modal-overlay--drawer {
+        align-items: stretch;
+        justify-content: flex-end;
+    }
+
+    &.gn-modal-overlay--setup {
+        justify-content: center;
+    }
 }
 
 .gn-modal {
@@ -2905,55 +3261,251 @@
     box-shadow: @gn-shadow-lg;
     overflow: hidden;
     animation: gn-modal-in @gn-t-slow @gn-ease;
+
+    /* IDEA-039 step 1.3 — right-docked drawer variant. Slides in from
+     * the right; full visual height; fixed width on wide visuals,
+     * fluid on narrow ones. P2 design reference from the high-fidelity
+     * mockups (Visual Configuration Sidebar). */
+    &.gn-modal--drawer {
+        width: clamp(480px, 72vw, 980px);
+        max-width: 100%;
+        height: 100%;
+        max-height: 100%;
+        border-radius: 0;
+        border-right: none;
+        border-top: none;
+        border-bottom: none;
+        animation: gn-drawer-in @gn-t-slow @gn-ease;
+    }
+}
+
+@keyframes gn-drawer-in {
+    from {
+        transform: translateX(100%);
+        opacity: 0.6;
+    }
+    to {
+        transform: translateX(0);
+        opacity: 1;
+    }
+}
+
+/* IDEA-039 step 1.3 — Configure View CTA pill. Slightly more prominent
+ * than the surrounding compact pills since it's the entry point into the
+ * P2 sidebar. Accent border, subtle on hover. */
+.gn-pill.gn-pill--configure {
+    border: 1px solid @gn-accent;
+    color: @gn-accent;
+    font-weight: 600;
+    padding: 0 10px;
+
+    &:hover {
+        background: rgba(0, 0, 0, 0.04);
+    }
+}
+
+/* IDEA-039 Step 2.1 — P1.4 empty-state redesign. Copy from ChatGPT
+ * empty-state-copy.md variant #1. Centered card, abstract icon, title +
+ * subtitle + 2 outline buttons. Replaces the old ⚠ placeholder. */
+.gn-insights-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 360px;
+    padding: 32px 16px;
+}
+
+.gn-insights-empty-card {
+    background: @gn-surface-raised;
+    border: 1px solid @gn-border-subtle;
+    border-radius: @gn-radius;
+    padding: 32px 28px;
+    max-width: 480px;
+    width: 100%;
+    text-align: center;
+    box-shadow: @gn-shadow-sm;
+
+    .gn-insights-empty-icon {
+        color: @gn-text-muted;
+        margin-bottom: 18px;
+        opacity: 0.7;
+
+        svg { display: inline-block; }
+    }
+
+    .gn-insights-empty-title {
+        font-size: 16px;
+        font-weight: 600;
+        color: @gn-text;
+        margin: 0 0 8px;
+    }
+
+    .gn-insights-empty-subtitle {
+        font-size: 13px;
+        line-height: 1.5;
+        color: @gn-text-muted;
+        margin: 0 0 20px;
+    }
+
+    .gn-insights-empty-actions {
+        display: flex;
+        gap: 10px;
+        justify-content: center;
+    }
+}
+
+/* IDEA-039 Step 2.2 — P1.5 error-state redesign. Two flavours:
+ *   .gn-insights-error--full: full-failure card (replaces output entirely).
+ *   .gn-insights-error--inline: partial-failure banner above preserved output. */
+.gn-insights-error {
+    margin: 0 16px 12px;
+
+    &.gn-insights-error--full {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 360px;
+        padding: 32px 16px;
+        margin: 0;
+    }
+
+    .gn-insights-error-card {
+        background: rgba(220, 50, 50, 0.06);
+        border: 1px solid rgba(220, 50, 50, 0.32);
+        border-radius: @gn-radius;
+        padding: 20px 24px;
+        max-width: 560px;
+        width: 100%;
+        display: grid;
+        grid-template-columns: auto 1fr;
+        grid-template-rows: auto auto;
+        gap: 10px 14px;
+        align-items: start;
+    }
+
+    /* Full-flavour overrides — center-stack content and let icon span both rows. */
+    &.gn-insights-error--full .gn-insights-error-card {
+        grid-template-columns: 1fr;
+        text-align: center;
+        justify-items: center;
+    }
+
+    .gn-insights-error-icon {
+        color: #b22020;
+        grid-row: 1 / span 2;
+
+        svg { display: inline-block; }
+    }
+    &.gn-insights-error--full .gn-insights-error-icon {
+        grid-row: auto;
+        margin-bottom: 4px;
+    }
+
+    .gn-insights-error-text {
+        grid-column: 2;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+    }
+
+    .gn-insights-error-title {
+        font-size: 15px;
+        font-weight: 600;
+        color: #b22020;
+        margin: 0;
+        line-height: 1.3;
+    }
+
+    .gn-insights-error-body {
+        font-size: 13px;
+        line-height: 1.5;
+        color: @gn-text;
+        margin: 0;
+    }
+
+    .gn-insights-error-actions {
+        display: flex;
+        gap: 10px;
+        margin-top: 4px;
+
+        // In inline mode the actions sit on the right column under the body.
+        // In full mode they're centered.
+    }
+    &.gn-insights-error--full .gn-insights-error-actions {
+        justify-content: center;
+        margin-top: 8px;
+    }
+    &.gn-insights-error--inline .gn-insights-error-actions {
+        grid-column: 2;
+    }
+}
+
+/* IDEA-039 Step 2.x — `.gn-btn--danger-outline` modifier: red-bordered
+ * outline button used by the P1.5 error-card Retry action. The existing
+ * `.gn-btn--danger` is FILLED red (used elsewhere); we need an OUTLINE red
+ * here so the Retry button reads as recoverable rather than destructive.
+ * Other empty/error card buttons reuse the canonical `.gn-btn--outline`
+ * (blue accent border) defined later in this file. */
+.gn-btn--danger-outline {
+    background: transparent;
+    border-color: #b22020;
+    color: #b22020;
+    font-weight: 600;
+
+    &:hover:not(:disabled) {
+        background: rgba(220, 50, 50, 0.08);
+        border-color: #b22020;
+        color: #b22020;
+    }
+}
+
+/* IDEA-039 anomaly #9 (renderer half) — inline pill rendering for pipe-table
+ * cells that carry a status glyph (🟢/🟡/🔴) emitted by Genie under the
+ * author's `metricDirectionRules`. Mirrors the design reference (P1.1) where
+ * CATEGORY MIX margin cells look like coloured chips, not plain text. */
+.gn-cell-pill {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-weight: 600;
+    font-size: 12px;
+    line-height: 1.4;
+
+    &.gn-cell-pill--good {
+        background: rgba(40, 200, 90, 0.18);
+        color: #1a8c3f;
+    }
+    &.gn-cell-pill--warn {
+        background: rgba(220, 170, 30, 0.20);
+        color: #a06d00;
+    }
+    &.gn-cell-pill--bad {
+        background: rgba(220, 50, 50, 0.18);
+        color: #b22020;
+    }
 }
 
 // 49.13 — Setup modal uses near-fullscreen by default since the form is dense
 // and the visual itself can be wide. The author-only zoom toggle below scales
 // the body further when extra density is wanted.
 .gn-modal--setup {
-    width: 96%;
-    max-width: 1280px;
-    height: 92%;
-    max-height: 92%;
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    max-height: 100%;
+    border-left: none;
 }
 
-// 49.13 — author-only zoom for the Setup body. Cycles 100% → 90% → 80%
-// via the .gn-modal--setup-zoom-{100|90|80} class on .gn-modal-body.
-.gn-modal--setup .gn-modal-body.gn-modal-body--zoom-90 {
-    font-size: 0.9em;
-    .gn-setup-advanced-section { zoom: 0.9; }
+.gn-modal--setup .gn-modal-body {
+    padding: 12px 20px 20px;
+    overflow-x: hidden;
 }
-.gn-modal--setup .gn-modal-body.gn-modal-body--zoom-80 {
-    font-size: 0.8em;
-    .gn-setup-advanced-section { zoom: 0.8; }
-}
-.gn-modal-zoom-toggle {
-    margin-right: 6px;
-    min-height: 24px;
-    padding: 0 8px;
-    border: 1px solid @gn-border;
-    border-radius: @gn-radius-pill;
-    background: transparent;
-    color: @gn-text-muted;
-    font-family: @gn-font;
-    font-size: 11px;
-    font-weight: 600;
-    cursor: pointer;
-    transition: all @gn-t-base @gn-ease;
 
-    &:hover:not(:disabled) {
-        border-color: @gn-accent;
-        color: @gn-accent;
-    }
-}
-.gn-shell--dark .gn-modal-zoom-toggle {
-    border-color: rgba(255, 255, 255, 0.22);
-    color: rgba(255, 255, 255, 0.78);
-
-    &:hover:not(:disabled) {
-        border-color: var(--gn-accent, #4691e0);
-        color: #fff;
-    }
+.gn-modal--setup .gn-setup-panel {
+    width: 100%;
+    max-width: 1240px;
+    margin: 0 auto;
+    min-width: 0;
 }
 
 @keyframes gn-modal-in {
@@ -3040,8 +3592,15 @@
 
 .gn-modal-body {
     flex: 1;
-    overflow: auto;
+    overflow-y: auto;
+    overflow-x: hidden;
     padding: 8px 16px 16px;
+}
+
+.gn-modal-body > .gn-dev-pre {
+    height: calc(100% - 8px);
+    min-height: 320px;
+    max-height: none;
 }
 
 // 49.13 — themed scrollbar for the modal body. Light mode keeps the default;
@@ -3507,6 +4066,29 @@
         font-family: @gn-font;
         font-size: 13px;
     }
+}
+
+.gn-setup-preset-library {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px;
+    align-items: center;
+    margin-bottom: 8px;
+
+    select {
+        width: 100%;
+        min-height: 32px;
+        padding: 0 8px;
+        font-family: @gn-font;
+        font-size: 13px;
+    }
+}
+
+.gn-setup-preset-library-desc {
+    grid-column: 1 / -1;
+    font-size: 11.5px;
+    color: @gn-text-muted;
+    line-height: 1.35;
 }
 
 .gn-setup-section-list {
@@ -4350,14 +4932,59 @@
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        width: 26px;
-        height: 26px;
+        width: 22px;
+        height: 22px;
         border-radius: 50%;
         background: @gn-accent;
         color: white;
-        font-size: 13px;
+        font-size: 12px;
         font-weight: 700;
     }
+
+    /* IDEA-039 TXT-A5 — compact ≤7-word summary inline next to the title.
+     * Sits in the same h5 row as the page-number badge + title, separated
+     * by an em-dash. Lower weight + muted colour so the title stays primary. */
+    .gn-setup-guided-page-summary {
+        font-size: 12px;
+        font-weight: 500;
+        color: @gn-text-muted;
+        margin-left: auto;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        flex-shrink: 1;
+        min-width: 0;
+
+        &::before {
+            content: "— ";
+            opacity: 0.6;
+        }
+    }
+
+    /* IDEA-039 UX clarity pass — escape-hatch link to switch to Advanced
+     * Editor. Demoted from a prominent footer button to a small text link
+     * in the header right edge, so it's available for power users without
+     * competing with Back / Skip / Next. */
+    .gn-setup-guided-switch-link {
+        margin-left: 12px;
+        flex-shrink: 0;
+        background: transparent;
+        border: none;
+        color: @gn-accent;
+        font-size: 11px;
+        font-weight: 500;
+        cursor: pointer;
+        padding: 2px 6px;
+        border-radius: 4px;
+        white-space: nowrap;
+
+        &:hover { background: rgba(0, 0, 0, 0.04); }
+        &:focus-visible { outline: 2px solid @gn-accent; outline-offset: 1px; }
+    }
+}
+
+.gn-shell--dark .gn-setup-guided-switch-link:hover {
+    background: rgba(255, 255, 255, 0.06);
 }
 
 .gn-setup-guided-question {
@@ -4634,6 +5261,139 @@
     display: inline-flex;
     gap: 6px;
     flex-wrap: wrap;
+}
+
+/* IDEA-039 Setup-form dark-mode parity pass.
+ * The setup form components (search bar, summary toolbar, radio cards,
+ * guided pages, advanced sections) inherited light backgrounds because
+ * the canonical dark theme overrides individual classes rather than
+ * cascading via CSS variables. Adding explicit dark overrides here so
+ * the entire Setup tab reads as a single dark surface inside the drawer. */
+.gn-shell--dark {
+    .gn-setup-step-search {
+        background: @gn-dark-surface;
+        border-color: @gn-dark-border;
+        color: @gn-dark-text;
+
+        > input {
+            color: @gn-dark-text;
+            &::placeholder { color: @gn-dark-text-muted; }
+        }
+        .gn-setup-step-search-hits { color: @gn-dark-text-muted; }
+        .gn-setup-step-search-clear {
+            color: @gn-dark-text-muted;
+            &:hover { color: @gn-dark-text; }
+        }
+    }
+
+    .gn-setup-step-search-empty {
+        border-color: @gn-dark-border;
+        color: @gn-dark-text-muted;
+        strong { color: @gn-dark-text; }
+    }
+
+    .gn-setup-step-summary {
+        background: @gn-dark-surface;
+        border-color: @gn-dark-border;
+        color: @gn-dark-text-muted;
+        strong { color: @gn-dark-text; }
+    }
+
+    .gn-setup-guided-radio {
+        background: @gn-dark-surface;
+        border-color: @gn-dark-border;
+
+        .gn-setup-guided-radio-title { color: @gn-dark-text; }
+        .gn-setup-guided-radio-desc  { color: @gn-dark-text-muted; }
+
+        &:hover { background: @gn-dark-surface-raised; }
+        &--active {
+            background: rgba(88, 166, 255, 0.10);
+            border-color: @gn-dark-accent;
+        }
+    }
+
+    .gn-setup-guided-page,
+    .gn-setup-guided-header,
+    .gn-setup-guided-body,
+    .gn-setup-guided-footer {
+        color: @gn-dark-text;
+    }
+
+    .gn-setup-guided-question { color: @gn-dark-text-muted; }
+
+    /* Generic catch-all for any remaining setup form chrome that uses
+     * `@gn-surface` / `@gn-surface-raised` — covers preset pickers,
+     * field rows, and any future addition without per-class plumbing. */
+    .gn-setup-advanced-section,
+    .gn-setup-advanced-body,
+    .gn-setup-section-card,
+    .gn-setup-card,
+    .gn-setup-preset-library {
+        background: @gn-dark-surface;
+        border-color: @gn-dark-border;
+        color: @gn-dark-text;
+    }
+
+    /* Universal form-input dark override scoped to the drawer body. Catches
+     * EVERY textarea / select / text-input inside the drawer regardless of
+     * which container it sits in — Genie Space Fields, Domain Guidance,
+     * AI Insights Domain Guidance, Metric Direction Rules, etc. The earlier
+     * per-container override missed FieldRow-rendered inputs that didn't
+     * sit under one of the listed ancestors. */
+    .gn-modal-body {
+        textarea,
+        select,
+        input[type="text"],
+        input[type="number"],
+        input[type="url"],
+        input[type="password"],
+        input[type="search"],
+        input:not([type]) {
+            background: @gn-dark-surface-raised;
+            border-color: @gn-dark-border;
+            color: @gn-dark-text;
+            &::placeholder { color: @gn-dark-text-muted; opacity: 1; }
+            &:focus {
+                outline: none;
+                border-color: @gn-dark-accent;
+                box-shadow: 0 0 0 2px rgba(75, 156, 245, 0.18);
+            }
+        }
+
+        /* Slim translucent scrollbar inside textareas to match the drawer's
+         * main scrollbar theme. Without this, browser-default scrollbars
+         * appear inside textareas and clash with the dark surface. */
+        textarea {
+            scrollbar-width: thin;
+            scrollbar-color: rgba(127, 137, 150, 0.30) transparent;
+
+            &::-webkit-scrollbar { width: 8px; height: 8px; }
+            &::-webkit-scrollbar-track { background: transparent; }
+            &::-webkit-scrollbar-thumb {
+                background: rgba(127, 137, 150, 0.30);
+                border-radius: 999px;
+                &:hover { background: rgba(127, 137, 150, 0.55); }
+            }
+            &::-webkit-scrollbar-button { display: none; height: 0; width: 0; }
+        }
+    }
+}
+
+/* Light-mode parity for textarea scrollbars — same slim treatment, dark
+ * thumb on light track, applied OUTSIDE the dark shell selector. */
+.gn-modal-body textarea {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(0, 0, 0, 0.20) transparent;
+
+    &::-webkit-scrollbar { width: 8px; height: 8px; }
+    &::-webkit-scrollbar-track { background: transparent; }
+    &::-webkit-scrollbar-thumb {
+        background: rgba(0, 0, 0, 0.20);
+        border-radius: 999px;
+        &:hover { background: rgba(0, 0, 0, 0.40); }
+    }
+    &::-webkit-scrollbar-button { display: none; height: 0; width: 0; }
 }
 
 .gn-setup-step-paste-result {
@@ -5031,16 +5791,19 @@
 }
 
 .gn-setup-step-number {
-    flex: 0 0 28px;
-    width: 28px;
-    height: 28px;
+    /* IDEA-039 sub-item 3 — tightened from 28px → 22px to recover vertical
+     * space and bring the wizard step badges in line with the smaller
+     * `.gn-setup-step-num` badges used by the inline grid steps. */
+    flex: 0 0 22px;
+    width: 22px;
+    height: 22px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     border-radius: 50%;
     background: var(--gn-accent, #2563eb);
     color: #fff;
-    font-size: 13px;
+    font-size: 12px;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
 }
@@ -5186,6 +5949,67 @@
     flex: 1;
     overflow-y: auto;
     padding: 16px;
+
+    /* IDEA-039 scrollbar polish — slim, transparent track + faint thumb so
+     * the wide bright-white default scrollbar in PBI Desktop's Chromium
+     * sandbox doesn't break the dark canvas aesthetic and waste ~16px of
+     * horizontal real estate. Firefox uses scrollbar-width + scrollbar-color
+     * shorthand; Chromium uses ::-webkit-scrollbar. */
+    scrollbar-width: thin;
+    scrollbar-color: rgba(127, 137, 150, 0.30) transparent;
+
+    &::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
+    }
+    &::-webkit-scrollbar-track {
+        background: transparent;
+    }
+    &::-webkit-scrollbar-thumb {
+        background: rgba(127, 137, 150, 0.30);
+        border-radius: 999px;
+
+        &:hover {
+            background: rgba(127, 137, 150, 0.55);
+        }
+    }
+    /* Hide the up/down arrow buttons that cause the chunky look in
+     * Chromium scrollbars. The thumb-only variant is much cleaner. */
+    &::-webkit-scrollbar-button {
+        display: none;
+        height: 0;
+        width: 0;
+    }
+}
+
+/* Apply the same slim treatment to other scrollable surfaces inside the
+ * visual (drawer body, trace pane, narrative cards). Targeting the common
+ * .gn-* containers keeps the look consistent without bleeding into PBI's
+ * native scrollbars. */
+.gn-modal-body,
+.gn-stage-traces,
+.gn-stage-trace-pre,
+.gn-code,
+.gn-setup-advanced-body {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(127, 137, 150, 0.30) transparent;
+
+    &::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
+    }
+    &::-webkit-scrollbar-track { background: transparent; }
+    &::-webkit-scrollbar-thumb {
+        background: rgba(127, 137, 150, 0.30);
+        border-radius: 999px;
+
+        &:hover { background: rgba(127, 137, 150, 0.55); }
+    }
+    &::-webkit-scrollbar-button {
+        display: none;
+        height: 0;
+        width: 0;
+    }
 }
 
 .gn-insights-placeholder {
@@ -5239,9 +6063,19 @@
 
 /* ── Insights sections (paginated cards with staggered reveal) ── */
 .gn-insights-sections {
-    display: flex;
-    flex-direction: column;
+    /* IDEA-039 step 1.4 — 2-column body layout per Gemini design references
+     * (P1.1 / P5.1 / P5.2). Sections flow left-to-right, top-to-bottom on
+     * wide visuals; collapse to single column on narrow widths.
+     * HEADLINE always spans both columns (lead card, full visual width). */
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
+
+    /* Single-column fallback when the visual is narrower than ~720px so
+     * tables and KPI tiles still render readably in compact mode. */
+    @media (max-width: 720px) {
+        grid-template-columns: 1fr;
+    }
 }
 
 .gn-insights-section {
@@ -5283,6 +6117,194 @@
     .gn-narrative-p:last-child {
         margin-bottom: 0;
     }
+}
+
+/* IDEA-039 step 1.4 — HEADLINE section gets a larger, lead-paragraph
+ * treatment so the bold value visually anchors the canvas (per Gemini
+ * design references P1.1 / P5.1 / P5.2). Spans BOTH columns of the body
+ * grid because it's the lead card and the value should dominate. */
+.gn-insights-section[data-section="HEADLINE"] {
+    grid-column: 1 / -1;
+
+    .gn-insights-section-body {
+        font-size: 15px;
+        line-height: 1.5;
+
+        /* IDEA-039 hotfix — explicit white in dark mode + dark in light
+         * mode. Earlier this used `color: @gn-text` (LESS var) which
+         * resolved to the light-mode default at compile time, leaving
+         * the bold values invisible against the dark surface. Using
+         * `color: inherit` would cascade from the parent body color but
+         * Power BI custom-visual sandbox sometimes drops the cascade on
+         * `<strong>` reset. Direct `currentColor` reference is safer. */
+        strong {
+            font-size: 17px;
+            font-weight: 700;
+            color: currentColor;
+        }
+    }
+}
+
+/* CATEGORY MIX, REGIONAL BREAKDOWN, SCORECARD often have wide pipe tables
+ * with 4-5 columns. Letting them span both columns avoids horizontal
+ * overflow on narrower 2-column widths. */
+.gn-insights-section[data-section="CATEGORY MIX"],
+.gn-insights-section[data-section="REGIONAL BREAKDOWN"],
+.gn-insights-section[data-section="SCORECARD"] {
+    grid-column: 1 / -1;
+
+    @media (min-width: 1100px) {
+        grid-column: auto; /* Restore 2-column behaviour on truly wide visuals. */
+    }
+}
+
+/* ── IDEA-039 step 1.1 — KPI tile grid (P1 design ref) ─────────── */
+.gn-kpi-tile-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 10px;
+    margin: 4px 0 2px;
+}
+
+.gn-kpi-tile {
+    position: relative;
+    background: @gn-surface-raised;
+    border: 1px solid @gn-border-subtle;
+    border-radius: @gn-radius-sm;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    transition: transform @gn-t-fast @gn-ease, box-shadow @gn-t-fast @gn-ease, border-color @gn-t-fast @gn-ease;
+    box-shadow: @gn-shadow-xs;
+
+    &:hover {
+        transform: translateY(-1px);
+        box-shadow: @gn-shadow-sm;
+        border-color: rgba(0, 0, 0, 0.10);
+    }
+
+    /* Direction-aware accent strip on the leading edge — green for ▲,
+     * red for ▼, neutral for ↔ / N/A. Rendered as a 3px left border to
+     * mirror the P1 mockup's tile chrome. */
+    &::before {
+        content: "";
+        position: absolute;
+        top: 8px;
+        bottom: 8px;
+        left: 0;
+        width: 3px;
+        border-radius: 3px;
+        background: @gn-text-muted;
+        opacity: 0.6;
+    }
+    &.gn-kpi-tile--good::before,
+    &.gn-kpi-tile--up::before       { background: #1a8c3f; opacity: 1; }
+    &.gn-kpi-tile--warn::before     { background: #9a6700; opacity: 1; }
+    &.gn-kpi-tile--bad::before,
+    &.gn-kpi-tile--down::before     { background: #b22020; opacity: 1; }
+    &.gn-kpi-tile--neutral::before  { background: @gn-text-muted; opacity: 0.6; }
+}
+
+.gn-kpi-tile-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 16px;
+}
+
+.gn-kpi-tile-label {
+    font-size: 11px;
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: @gn-text-muted;
+    line-height: 1.2;
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.gn-kpi-tile-status {
+    flex-shrink: 0;
+}
+
+.gn-kpi-tile-value {
+    font-size: 22px;
+    font-weight: 600;
+    color: @gn-text;
+    line-height: 1.15;
+    letter-spacing: -0.01em;
+}
+
+.gn-kpi-tile-foot {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 12px;
+    color: @gn-text-muted;
+}
+
+.gn-kpi-tile-delta {
+    /* IDEA-039 contrast hotfix — same treatment as .gn-trend-pill:
+     * neutral translucent background + bold + brighter direction colour
+     * so values stay legible against tinted card surfaces. */
+    font-weight: 700;
+    padding: 2px 6px;
+    border-radius: 999px;
+    font-size: 11px;
+    background: rgba(255, 255, 255, 0.10);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+
+    &.gn-kpi-tile-delta--good,
+    &.gn-kpi-tile-delta--up      { color: #36d97f; }
+    &.gn-kpi-tile-delta--warn    { color: #e3b341; }
+    &.gn-kpi-tile-delta--bad,
+    &.gn-kpi-tile-delta--down    { color: #ff6b6b; }
+    &.gn-kpi-tile-delta--neutral { color: @gn-text-muted; }
+    &.gn-kpi-tile-delta--plain {
+        padding: 0;
+        background: transparent;
+        border-color: transparent;
+    }
+}
+
+/* Light-mode override for KPI tile delta pills. */
+.gn-shell--light .gn-kpi-tile-delta {
+    background: rgba(0, 0, 0, 0.05);
+    border-color: rgba(0, 0, 0, 0.06);
+
+    &.gn-kpi-tile-delta--good,
+    &.gn-kpi-tile-delta--up    { color: #1a8c3f; }
+    &.gn-kpi-tile-delta--warn  { color: #9a6700; }
+    &.gn-kpi-tile-delta--bad,
+    &.gn-kpi-tile-delta--down  { color: #b22020; }
+}
+
+.gn-kpi-tile-prior {
+    color: @gn-text-muted;
+    font-size: 11px;
+
+    &.gn-kpi-tile-prior--na {
+        font-style: italic;
+        opacity: 0.75;
+    }
+}
+
+.gn-insights-provenance {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    margin-top: 8px;
+    padding-top: 7px;
+    border-top: 1px solid @gn-border-subtle;
+    color: @gn-text-muted;
+    font-size: 11px;
+    font-style: italic;
+    line-height: 1.3;
 }
 
 /* ── Progressive load: skeleton cards for stages still in flight ── */
@@ -5347,10 +6369,21 @@
     color: @gn-text-muted;
 }
 
+.gn-insights-table-wrap {
+    width: 100%;
+    margin: 4px 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+}
+
+.gn-insights-table-wrap--wide .gn-insights-table {
+    min-width: 720px;
+}
+
 .gn-insights-table {
     width: 100%;
     border-collapse: collapse;
-    margin: 4px 0;
+    margin: 0;
     font-size: 12.5px;
     th, td {
         padding: 6px 10px;
@@ -5424,6 +6457,27 @@
     color: #b01515;
     border-color: #f2a8a8;
 }
+
+/* IDEA-039 dark-mode variants for status chips. Light pastel backgrounds
+ * burn the eye against the dark canvas; switch to translucent versions
+ * with brighter foreground text for accessible high contrast. */
+.gn-shell--dark {
+    .gn-status-chip--good {
+        background: rgba(63, 185, 80, 0.18);
+        color: #56d364;
+        border-color: rgba(63, 185, 80, 0.40);
+    }
+    .gn-status-chip--warn {
+        background: rgba(220, 170, 30, 0.20);
+        color: #e3b341;
+        border-color: rgba(220, 170, 30, 0.40);
+    }
+    .gn-status-chip--bad {
+        background: rgba(248, 81, 73, 0.18);
+        color: #ff7b72;
+        border-color: rgba(248, 81, 73, 0.40);
+    }
+}
 .gn-status-chip--neutral {
     background: @gn-accent-subtle;
     color: @gn-text-muted;
@@ -5446,7 +6500,9 @@
     gap: 8px;
     padding: 8px 12px;
     border-bottom: 1px solid @gn-border;
-    background: #f6f8fa;
+    /* Theme-aware: uses raised surface so it's visible against the canvas
+     * regardless of light/dark. Was hardcoded `#f6f8fa` light grey. */
+    background: @gn-surface-raised;
 }
 // IDEA-031 — slim variant. Single ~32px row; Adjust chips collapse behind
 // an "Adjust ▾" toggle by default (state persisted in localStorage). When
@@ -6326,3 +7382,104 @@
     100% { background-position: -200% 0; }
 }
 
+// ── AI Insights Narrative Blocks ──────────────────────────────────────────────
+
+.gn-narrative-list--grid {
+    margin: 8px 0;
+    padding-left: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    gap: 0 32px;
+}
+
+.gn-shell--devmode [data-source] {
+    position: relative;
+}
+
+.gn-shell--devmode [data-source]:hover::after {
+    content: "Formatted from " attr(data-source);
+    position: absolute;
+    left: 0;
+    bottom: calc(100% + 4px);
+    z-index: 20;
+    max-width: 180px;
+    padding: 4px 6px;
+    border-radius: 4px;
+    background: @gn-surface;
+    color: @gn-text;
+    border: 1px solid @gn-border;
+    box-shadow: @gn-shadow-sm;
+    font-size: 10.5px;
+    font-weight: 500;
+    letter-spacing: 0;
+    text-transform: none;
+    white-space: nowrap;
+    pointer-events: none;
+}
+.gn-narrative-list--grid li {
+    margin-left: 20px;
+    margin-bottom: 8px;
+    line-height: 1.5;
+}
+.gn-narrative-p {
+    margin: 8px 0;
+    line-height: 1.5;
+}
+.gn-narrative-h2 {
+    font-size: 15px;
+    font-weight: 600;
+    margin: 16px 0 8px 0;
+}
+.gn-narrative-h3 {
+    font-size: 14px;
+    font-weight: 600;
+    margin: 12px 0 6px 0;
+    color: @gn-text-muted;
+}
+.gn-narrative-table-wrap {
+    margin: 12px 0;
+    overflow-x: auto;
+}
+.gn-narrative-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+}
+.gn-narrative-th {
+    text-align: left;
+    padding: 6px 8px;
+    border-bottom: 1px solid @gn-border;
+    color: @gn-text-muted;
+    font-weight: 600;
+}
+.gn-narrative-td {
+    padding: 6px 8px;
+    border-bottom: 1px dashed @gn-border-subtle;
+}
+.gn-narrative-td-sub {
+    padding: 4px 8px 8px 16px;
+    font-size: 12px;
+    color: @gn-text-muted;
+    border-bottom: 1px dashed @gn-border-subtle;
+    font-style: italic;
+}
+
+.gn-setup-field-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 8px;
+}
+
+.gn-toggle-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: @gn-text;
+    font-size: 13px;
+    line-height: 1.35;
+
+    input {
+        flex: 0 0 auto;
+    }
+}

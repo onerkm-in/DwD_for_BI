@@ -14,6 +14,7 @@
  */
 
 import { SetupDraft } from "./setupDraft";
+import { parseMetricDirectionsJson } from "./rendering/metricDirections";
 
 export type ValidationSeverity = "ok" | "warn" | "err" | "info";
 
@@ -54,14 +55,66 @@ function validateSection0(d: SetupDraft): FieldValidation[] {
     return out;
 }
 
+// IDEA-039 Codex Review #2 C2 — length caps for the prompt-affecting author
+// fields. Without these, an author can paste an 80 KB transcript into Domain
+// Guidance and silently blow the model's context window. Errors at >2× cap;
+// warnings at the soft cap so authors can still ship if they accept the risk.
+const LEN_CAP_DOMAIN_GUIDANCE = 8000;
+const LEN_CAP_INSIGHTS_DOMAIN_GUIDANCE = 8000;
+const LEN_CAP_METRIC_DIRECTION_RULES = 4000;
+const LEN_CAP_METRIC_DIRECTIONS_JSON = 8000;
+const LEN_CAP_CUSTOM_SECTIONS = 12000;
+
+function pushLengthCap(out: FieldValidation[], name: keyof SetupDraft, label: string, value: string, cap: number): void {
+    const len = value.length;
+    if (len <= cap) return;
+    if (len > cap * 2) {
+        out.push({
+            name,
+            severity: "err",
+            message: `${label} is ${len.toLocaleString()} characters — over twice the ${cap.toLocaleString()} cap. Trim before applying; the request will exceed the model context window.`,
+        });
+    } else {
+        out.push({
+            name,
+            severity: "warn",
+            message: `${label} is ${len.toLocaleString()} characters — past the recommended ${cap.toLocaleString()} cap. Latency rises and earlier rules may be ignored.`,
+        });
+    }
+}
+
 function validateSectionA(d: SetupDraft): FieldValidation[] {
     const out: FieldValidation[] = [];
-    if ((d.domainGuidance || "").length > 8000) {
-        out.push({
-            name: "domainGuidance",
-            severity: "warn",
-            message: `Domain guidance is ${d.domainGuidance.length.toLocaleString()} characters — past the recommended 8 000 cap. Latency rises and earlier rules may be ignored.`,
-        });
+    pushLengthCap(out, "domainGuidance", "Domain guidance", d.domainGuidance || "", LEN_CAP_DOMAIN_GUIDANCE);
+    pushLengthCap(out, "insightsDomainGuidance", "Insights domain guidance", d.insightsDomainGuidance || "", LEN_CAP_INSIGHTS_DOMAIN_GUIDANCE);
+    pushLengthCap(out, "metricDirectionRules", "Metric direction rules", d.metricDirectionRules || "", LEN_CAP_METRIC_DIRECTION_RULES);
+    pushLengthCap(out, "insightsMetricDirections", "Metric direction map", d.insightsMetricDirections || "", LEN_CAP_METRIC_DIRECTIONS_JSON);
+    pushLengthCap(out, "insightsCustomSections", "Insights custom sections", d.insightsCustomSections || "", LEN_CAP_CUSTOM_SECTIONS);
+    const metricMap = (d.insightsMetricDirections || "").trim();
+    if (metricMap) {
+        try {
+            const parsed = JSON.parse(metricMap);
+            const validRules = parseMetricDirectionsJson(metricMap);
+            if (!Array.isArray(parsed)) {
+                out.push({
+                    name: "insightsMetricDirections",
+                    severity: "err",
+                    message: "Metric direction map must be a JSON array.",
+                });
+            } else if (parsed.length > 0 && validRules.length === 0) {
+                out.push({
+                    name: "insightsMetricDirections",
+                    severity: "err",
+                    message: "Metric direction map has no valid rules. Each rule needs at least a name and higherIsBetter.",
+                });
+            }
+        } catch {
+            out.push({
+                name: "insightsMetricDirections",
+                severity: "err",
+                message: "Metric direction map is not valid JSON.",
+            });
+        }
     }
     if (d.insightsCacheTtlMinutes < 0) {
         out.push({

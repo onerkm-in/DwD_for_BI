@@ -8,6 +8,8 @@
  */
 
 import { describe, it, expect } from "vitest";
+import fs from "node:fs";
+import path from "node:path";
 import {
     VisualFormattingSettingsModel,
     toGenieVisualSettings,
@@ -82,5 +84,35 @@ describe("toGenieVisualSettings — header projection", () => {
         const out = toGenieVisualSettings(model);
         expect(out.uiScale).toBe<UiScale>("normal");
         expect(out.compactMode).toBe<CompactMode>("auto");
+    });
+});
+
+describe("toGenieVisualSettings — AI Insights visual quality settings", () => {
+    it("projects structured metric direction and provenance defaults", () => {
+        const model = new VisualFormattingSettingsModel();
+        const out = toGenieVisualSettings(model);
+        expect(out.insightsMetricDirections).toBe("");
+        expect(out.insightsShowProvenanceFooter).toBe(true);
+    });
+
+    it("respects user-set structured metric direction map and provenance toggle", () => {
+        const model = new VisualFormattingSettingsModel();
+        model.genieSettings.aiInsights.insightsMetricDirections.value = '[{"name":"Return Rate","higherIsBetter":false}]';
+        model.genieSettings.aiInsights.insightsShowProvenanceFooter.value = false;
+        const out = toGenieVisualSettings(model);
+        expect(out.insightsMetricDirections).toContain("Return Rate");
+        expect(out.insightsShowProvenanceFooter).toBe(false);
+    });
+});
+
+describe("capabilities.json — settings persistence parity", () => {
+    it("declares every persisted GenieVisualSettings key under genieSettings.properties", () => {
+        const capsPath = path.join(__dirname, "..", "capabilities.json");
+        const caps = JSON.parse(fs.readFileSync(capsPath, "utf8"));
+        const capabilityProps = new Set(Object.keys(caps.objects.genieSettings.properties));
+        const persisted = toGenieVisualSettings(new VisualFormattingSettingsModel());
+
+        const missing = Object.keys(persisted).filter(key => !capabilityProps.has(key));
+        expect(missing, `Missing capabilities.json properties: ${missing.join(", ")}`).toEqual([]);
     });
 });

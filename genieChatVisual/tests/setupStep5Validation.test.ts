@@ -38,6 +38,12 @@ describe("validateSection — per-section findings (A)", () => {
         expect(result.overall).toBe("warn");
     });
 
+    it("Section A — invalid metric direction map errors", () => {
+        const draft: SetupDraft = { ...baseDraft(), insightsMetricDirections: "{not json" };
+        const result = validateSection("A", draft);
+        expect(result.fields.some(f => f.name === "insightsMetricDirections" && f.severity === "err")).toBe(true);
+    });
+
     it("Section A — defaults are silent (no findings)", () => {
         const result = validateSection("A", baseDraft());
         expect(result.fields).toEqual([]);

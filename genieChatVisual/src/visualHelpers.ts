@@ -14,6 +14,7 @@ import {
 import { GenieVisualSettings } from "./settings";
 import { getKBSystemPrompt, getKBChatHint, parseOrgRules } from "./knowledgeBase";
 import { describeGenieStatus } from "./progressVocab";
+import { redactAuthorPrompt } from "./promptRedaction";
 
 import DataView = powerbi.DataView;
 import PrimitiveValue = powerbi.PrimitiveValue;
@@ -830,8 +831,35 @@ export function buildHybridInsightsStagePrompts(
     domain: string,
     customSections: HybridCustomSection[],
     _roleMode: UserMode,
-    kbFlags?: { enabled: boolean; charts: boolean; stats: boolean; reporting: boolean }
+    kbFlags?: { enabled: boolean; charts: boolean; stats: boolean; reporting: boolean },
+    /** IDEA-039 anomalies #6 + #9 — author-defined metric direction rules.
+     *  Free-text describing inverted-good metrics and color thresholds.
+     *  Injected verbatim into every stage so the model emits 🟢/🟡/🔴 status
+     *  emoji in pipe-table cells per the author's domain conventions. */
+    metricRules?: string,
+    /** IDEA-039 author-precedence — combined effective domain guidance to
+     *  inject INSIDE every stage prompt, AFTER the default format / time /
+     *  direction contracts. Positioned later so the LLM weights it higher
+     *  than the defaults. An explicit "rules below override rules above"
+     *  note tells the model to apply the author's rules when conflicts
+     *  arise (e.g., author wants `##.##%` instead of K/M abbreviation, or
+     *  Roman M/MM/B instead of K/M/B). When this is non-empty, the caller
+     *  should pass `omitDomainGuidance: true` to `buildGenieRequest` so
+     *  the same text doesn't appear twice in the assembled payload. */
+    authorGuidance?: string
 ): InsightsStagePrompts {
+    // IDEA-039 Codex Review #2 C3 — last-line redaction of author-supplied
+    // free-text. Authors paste documentation and chat transcripts into these
+    // fields; we don't want raw PATs / bearer tokens / emails ending up in
+    // Databricks request logs forever. Redaction runs at prompt assembly so
+    // it covers every code path that hits this function.
+    metricRules = redactAuthorPrompt(metricRules);
+    authorGuidance = redactAuthorPrompt(authorGuidance);
+    customSections = customSections.map(s => ({
+        name: redactAuthorPrompt(s.name),
+        instruction: redactAuthorPrompt(s.instruction)
+    }));
+
     const dims = Object.keys(context.dimensions).length > 0 ? Object.keys(context.dimensions).join(", ") : "available dimensions";
     const meas = Object.keys(context.measures).length > 0 ? Object.keys(context.measures).join(", ") : "available measures";
 
@@ -844,12 +872,72 @@ export function buildHybridInsightsStagePrompts(
     const kbBlock = kb.enabled ? getKBSystemPrompt(kb.charts, kb.stats, kb.reporting) : "";
     const noAsk = "Rules: Never ask a clarifying question. Never offer alternatives. Use all available data and state any assumptions inline.";
 
+    // IDEA-039 anomaly #7 — universal format contract injected into every
+    // stage so currency / decimals / abbreviation behaviour is consistent
+    // across stages (no more `£` showing up alongside `$`, no `2,300,000`
+    // mixed with `2.30M`). Author can override via domainGuidance.
+    const formatContract = "Number format contract: prefer USD ($) unless the dataset is unambiguously in another currency; format large values as K/M/B (e.g. $2.30M); always 2 decimals for currency and percent; never mix currency symbols within a single response.";
+
+    // IDEA-039 anomaly #1 — time-scope contract repeated in every stage so
+    // Stage 1 (KPI / Current-vs-Prior) and Stage N (RISKS / ACTIONS) read
+    // numbers from the SAME period. Each stage starts its own conversation
+    // (no shared history) so the rule must be repeated; without it Stage 1
+    // scopes to "current year vs prior year" while Stage N silently uses
+    // 4-year cumulative, producing $733K vs $2.30M contradictions.
+    //
+    // 2026-04-30 hardening — "smarter" version: PIN granularity to the
+    // largest unit available in the data. With multi-year data, year-over-
+    // year is the default; never drop to month-over-month or week-over-week
+    // unless the data has only one year. This stops Stage 2 (TRENDS) from
+    // comparing 2017-11 vs 2017-12 while Stage 1 (HEADLINE) compares 2017
+    // vs 2016. Also re-stated as "use the same period as Stage 1 / HEADLINE"
+    // so the model anchors to the canonical KPI scope.
+    const timeScope = "Time-scope contract (load-bearing — apply uniformly across every section):\n" +
+        "1. Period granularity: prefer YEAR if the data spans 2+ years, QUARTER if it spans 2+ quarters within a single year, MONTH only if the data is sub-quarter. Never mix granularities across sections.\n" +
+        "2. Current period = the most recent complete unit at the chosen granularity. Prior period = the immediately preceding unit at the SAME granularity (e.g., 2017 vs 2016, never 2017-12 vs 2017-11).\n" +
+        "3. Every section MUST use the same `current period` and `prior period` as Stage 1 / HEADLINE. If you compare YoY in HEADLINE, TRENDS / RISKS / ACTIONS MUST also compare YoY — never switch to month-over-month or week-over-week.\n" +
+        "4. If only one period is present, state `current period: <label>` once and report values without prior-period comparison.\n" +
+        "5. Honour any active report filters in the Power BI Context block above.";
+
+    // IDEA-039 anomalies #6 + #9 — metric direction rules. Author-defined
+    // because client conventions vary (Return Rate inverted in retail, NPS
+    // not in healthcare, etc.). When provided, this clause is injected into
+    // every stage so pipe-table cells get the right 🟢/🟡/🔴 emoji and ▲/▼
+    // arrows reflect domain semantics (e.g. ▼ = good for return rate).
+    //
+    // The "MANDATORY emoji-per-cell" rule was added 2026-04-30 after live-test
+    // showed the model emitting plain numbers in margin/return-rate columns
+    // even when rules were declared. The renderer can only paint chips when
+    // the emoji is in the source — explicit instruction restores parity.
+    const metricDirection = (metricRules ?? "").trim()
+        ? `Metric direction rules (apply when emitting status emoji 🟢/🟡/🔴 and direction arrows ▲/▼ in this report):\n${metricRules!.trim()}\nFor any metric not listed, default to: ▲ = good, higher is better.\nMANDATORY rendering rule: in any pipe table that includes a metric covered by these rules, you MUST prepend the appropriate 🟢 / 🟡 / 🔴 emoji to that metric's cell value (e.g. \`🔴 2.49%\` for a margin below the red threshold). Cells without an emoji are treated by the visual as missing-status and rendered as plain text — do not omit the emoji.`
+        : "Default metric direction: ▲ = improvement / 🟢 / good, ▼ = deterioration / 🔴 / bad. (No author-specified inverted-good metrics.)";
+
+    // IDEA-039 author-precedence — when the author has supplied free-text
+    // guidance (insightsDomainGuidance / domainGuidance / insightsPrompt),
+    // inject it AFTER the default contracts above with an explicit "below
+    // overrides above" note. LLMs weight later/closer-to-task instructions
+    // more heavily; combined with the explicit note, this ensures the
+    // author's number format, abbreviation convention (M/MM/B vs K/M/B),
+    // currency rules, and decimal precision win over our hardcoded defaults.
+    //
+    // Genie space instructions are injected by Genie server-side ABOVE this
+    // entire prompt at API time, so they trump everything by default.
+    const authorPrecedence = (authorGuidance ?? "").trim()
+        ? `\nPRECEDENCE — the author's guidance below takes priority over the default format / time-scope / metric-direction contracts above. If they conflict, follow the author's rules verbatim. This includes number format (e.g. \`##.##%\` vs abbreviated), abbreviation convention (e.g. Roman M/MM/B for thousand/million/billion vs tech K/M/B), currency symbol, decimal precision, and any other formatting choice.\n\n[Author guidance]\n${authorGuidance!.trim()}`
+        : "";
+
     // Stage 1 — universal: HEADLINE + KPI SNAPSHOT, domain-coloured, auto-bound.
     const sHeadlineKpi = [
         ...(kbBlock ? [kbBlock, ""] : []),
         `You are an analytics assistant for a ${domainLabel} report.`,
         `The current scope binds these measures: ${meas}.`,
         `And these dimensions: ${dims}.`,
+        "",
+        formatContract,
+        timeScope,
+        metricDirection,
+        authorPrecedence,
         "",
         "Produce EXACTLY two markdown sections in this order and nothing else.",
         "",
@@ -859,24 +947,45 @@ export function buildHybridInsightsStagePrompts(
         "",
         "## KPI SNAPSHOT",
         `A markdown pipe table with columns: KPI | Current | Prior | Δ % / Δ pp | Status. Cover each bound metric: ${meas}. Status column: 🟢 on-track / 🟡 watch / 🔴 at-risk using thresholds appropriate for ${domainLabel}. Use ▲/▼ in the Δ column.`,
+        // IDEA-039 anomaly #4 — Prior column was rendering as `—` when Genie
+        // couldn't compute a prior-period value (e.g. supervisor space, single-
+        // year datasets). Force an explicit fallback so the table reads cleanly.
+        "If a Prior value cannot be computed for a metric, write `N/A (no prior data)` in BOTH the Prior and Δ cells; never leave them blank, dashed, or empty.",
         "",
         "Start directly with ## HEADLINE — no preamble, no questions, no extra sections."
     ].join("\n");
 
     // Stage 2 — universal: TRENDS, domain-coloured.
+    // Hardened 2026-04-30 — explicit anchor to Stage 1 (HEADLINE)'s period
+    // granularity. Without this, TRENDS drifts to month-over-month while
+    // HEADLINE used year-over-year, producing internally inconsistent
+    // numbers ($733K YoY headline vs $34K Nov→Dec trend).
     const sTrends = [
         `You are an analytics assistant for a ${domainLabel} report.`,
+        "",
+        "RESPONSE STRUCTURE CHECK: your response MUST begin with `## TRENDS` on a line by itself. Trend bullets MUST use the same period granularity as Stage 1 / HEADLINE (typically year-over-year when the data spans 2+ years). NEVER drop to month-over-month or week-over-week mid-pipeline.",
+        "",
+        formatContract,
+        timeScope,
+        metricDirection,
+        authorPrecedence,
         "",
         "Produce EXACTLY one markdown section and nothing else.",
         "",
         "## TRENDS",
-        `3 to 5 short bullets describing directional movement in the key metrics (${meas}) for ${domainLabel}. Each bullet: one metric, direction (▲/▼), magnitude, and the most likely cause in one clause.`,
+        `3 to 5 short bullets describing directional movement in the key metrics (${meas}) for ${domainLabel}. Each bullet: one metric, direction (▲/▼), magnitude (using the SAME period scope as HEADLINE — if HEADLINE compared 2017 vs 2016, TRENDS bullets MUST also compare 2017 vs 2016, never sub-yearly), and the most likely cause in one clause.`,
         "",
         noAsk,
-        "Do not restate the headline or KPIs. Start directly with `## TRENDS`."
+        "Do not restate the headline or KPIs. Start directly with `## TRENDS`. After the bullets, STOP — no closing paragraph, no period recap."
     ].join("\n");
 
     // Custom author-defined stages (0..N). Each gets the domain framing.
+    // IDEA-039 hardening 2026-04-30 — added RESPONSE STRUCTURE CHECK at the
+    // top + self-verify checklist at the bottom. Each stage runs its own
+    // Genie conversation with no cross-stage memory, so we restate the
+    // heading-first rule three times for redundancy. Also pass timeScope +
+    // metricDirection here (custom stages were missing them, which let
+    // TRENDS / REGIONAL BREAKDOWN drift from HEADLINE's period scope).
     const customStages = customSections.map(s => {
         const upperName = s.name.trim().toUpperCase();
         return [
@@ -884,19 +993,42 @@ export function buildHybridInsightsStagePrompts(
             `The current scope binds these measures: ${meas}.`,
             `And these dimensions: ${dims}.`,
             "",
+            `RESPONSE STRUCTURE CHECK (load-bearing — read before producing output): your response MUST begin with the literal characters \`## ${upperName}\` on a line by itself, followed by a newline. If you start writing prose without that heading first, the visual will render this section as broken text. The heading is non-negotiable.`,
+            "",
+            formatContract,
+            timeScope,
+            metricDirection,
+            "",
             "Produce EXACTLY one markdown section and nothing else.",
             "",
             `## ${upperName}`,
             s.instruction,
             "",
             noAsk,
-            `Do not include other sections. Start directly with \`## ${upperName}\`.`
+            `MANDATORY: emit \`## ${upperName}\` on its own line at the START of the response. Do not omit. Do not rephrase. Do not merge into the first sentence. Do not include other sections. Do not append a closing scope summary or "Current period: …" recap after the section content — STOP when the section is complete.`,
+            "",
+            "Self-verify before responding (mental check, do not output the check):",
+            `  - First line of response is exactly \`## ${upperName}\`?`,
+            "  - Format matches the section instruction (pipe table requested → pipe table emitted; bullet list requested → bullets — never prose when a table or list was asked for)?",
+            "  - Time scope matches Stage 1 (HEADLINE) granularity (e.g., year-over-year, not month-over-month)?",
+            "  - Cells covered by metric direction rules carry the appropriate 🟢 / 🟡 / 🔴 emoji prefix?",
+            "  - No trailing prose, scope summary, or \"Current period: …\" recap after the section content?"
         ].join("\n");
     });
 
     // Stage N-1 — universal: RISKS, domain-coloured.
+    // Hardened 2026-04-30 — explicit STOP after the 3 bullets to prevent
+    // the trailing "Current period: all filtered regions..." scope-recap
+    // prose that the model emits when it tries to be helpful.
     const sRisks = [
         `You are an analytics assistant for a ${domainLabel} report.`,
+        "",
+        "RESPONSE STRUCTURE CHECK: your response MUST begin with `## RISKS` on a line by itself, then EXACTLY 3 risk bullets, then STOP. No closing paragraph, no scope summary, no \"Current period: …\" recap.",
+        "",
+        formatContract,
+        timeScope,
+        metricDirection,
+        authorPrecedence,
         "",
         "Produce EXACTLY one markdown section and nothing else.",
         "",
@@ -904,12 +1036,17 @@ export function buildHybridInsightsStagePrompts(
         `Top 3 risks or warning signs in the current ${domainLabel} data — declining metrics, concentration risk, anomalies in (${meas}). One bullet each, ≤20 words, lead with the risk in **bold**.`,
         "",
         noAsk,
-        "Do not restate trends or drivers. Start directly with `## RISKS`."
+        "Do not restate trends or drivers. Start directly with `## RISKS`. After the 3rd bullet, STOP — do not write a closing paragraph, scope summary, or \"Current period: …\" recap."
     ].join("\n");
 
     // Stage N — universal: RECOMMENDED ACTIONS, domain-coloured.
     const sActions = [
         `You are an analytics assistant for a ${domainLabel} report.`,
+        "",
+        formatContract,
+        timeScope,
+        metricDirection,
+        authorPrecedence,
         "",
         "Produce EXACTLY one markdown section and nothing else.",
         "",
@@ -1180,7 +1317,11 @@ export function getAvailableMessageViews(message: GenieMessage, canShowSql: bool
     if (message.sqlQuery && canShowSql) {
         views.push("sql");
     }
-    if (message.trace?.length && canShowTrace) {
+    // IDEA-039 Phase 1 fix — also expose Trace when per-stage `stageTraces`
+    // are present (Insights pipeline). Without this gate widening the Trace
+    // toggle never appeared because `message.trace` is empty for staged runs.
+    const stageTraceCount = (message as unknown as { stageTraces?: unknown[] }).stageTraces?.length ?? 0;
+    if ((message.trace?.length || stageTraceCount > 0) && canShowTrace) {
         views.push("trace");
     }
     return views.length ? Array.from(new Set(views)) : ["narrative"];

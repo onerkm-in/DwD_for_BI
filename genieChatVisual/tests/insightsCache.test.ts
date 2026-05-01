@@ -4,9 +4,11 @@ import {
     readInsightsCache,
     writeInsightsCache,
     clearInsightsCache,
+    composeInsightsSettingsFingerprint,
     _internals,
     type CachedInsightsEntry,
-    type InsightsCacheKeyArgs
+    type InsightsCacheKeyArgs,
+    type InsightsSettingsFingerprintInput
 } from '../src/insightsCache';
 
 const baseKeyArgs: InsightsCacheKeyArgs = {
@@ -174,5 +176,91 @@ describe('clearInsightsCache', () => {
         clearInsightsCache(k1);
         expect(readInsightsCache(k1)).toBeNull();
         expect(readInsightsCache(k2)).not.toBeNull();
+    });
+});
+
+// IDEA-039 Phase 1 — settings fingerprint parity. Each captured field must
+// independently bust the resulting cache key. Reorder of the fields requires
+// bumping CACHE_PREFIX, so a stable string equality is also asserted.
+describe('composeInsightsSettingsFingerprint (IDEA-039 parity)', () => {
+    const baseInput: InsightsSettingsFingerprintInput = {
+        insightsAuthoringMode: 'preset',
+        insightsDomain: 'Sales',
+        insightsCustomSections: '[]',
+        insightsDomainGuidance: '',
+        metricDirectionRules: '',
+        insightsMetricDirections: '',
+        domainGuidance: 'You are the sales assistant.',
+        genieFields: 'sales, profit',
+        sendContextToGenie: true,
+        host: 'https://example.cloud.databricks.com',
+        apiBaseUrl: 'http://127.0.0.1:8787'
+    };
+
+    function keyFor(input: InsightsSettingsFingerprintInput): string {
+        return buildInsightsCacheKey({
+            ...baseKeyArgs,
+            customPromptText: composeInsightsSettingsFingerprint(input)
+        });
+    }
+
+    it('produces a stable fingerprint for identical inputs', () => {
+        const a = composeInsightsSettingsFingerprint(baseInput);
+        const b = composeInsightsSettingsFingerprint({ ...baseInput });
+        expect(a).toBe(b);
+    });
+
+    it('emits fields in the documented order', () => {
+        // Lock the field order; any reorder must come with a CACHE_PREFIX bump.
+        const fp = composeInsightsSettingsFingerprint(baseInput);
+        expect(fp).toBe([
+            'mode:preset',
+            'domain:Sales',
+            'sections:[]',
+            'idg:',
+            'mdr:',
+            'imd:',
+            'dg:You are the sales assistant.',
+            'gf:sales, profit',
+            'sendCtx:1',
+            'host:https://example.cloud.databricks.com',
+            'api:http://127.0.0.1:8787'
+        ].join('|'));
+    });
+
+    const fields: { name: string; mutate: (i: InsightsSettingsFingerprintInput) => InsightsSettingsFingerprintInput }[] = [
+        { name: 'insightsAuthoringMode', mutate: i => ({ ...i, insightsAuthoringMode: 'manual' }) },
+        { name: 'insightsDomain',        mutate: i => ({ ...i, insightsDomain: 'Customer' }) },
+        { name: 'insightsCustomSections', mutate: i => ({ ...i, insightsCustomSections: '[{"name":"X","instruction":"y"}]' }) },
+        { name: 'insightsDomainGuidance', mutate: i => ({ ...i, insightsDomainGuidance: 'Insights-only override text.' }) },
+        { name: 'metricDirectionRules',  mutate: i => ({ ...i, metricDirectionRules: 'returns: lower is better' }) },
+        { name: 'insightsMetricDirections',  mutate: i => ({ ...i, insightsMetricDirections: '[{"name":"Returns","higherIsBetter":false}]' }) },
+        { name: 'domainGuidance',        mutate: i => ({ ...i, domainGuidance: 'New guidance text.' }) },
+        { name: 'genieFields',           mutate: i => ({ ...i, genieFields: 'order_id, customer_id' }) },
+        { name: 'sendContextToGenie',    mutate: i => ({ ...i, sendContextToGenie: false }) },
+        { name: 'host',                  mutate: i => ({ ...i, host: 'https://other.cloud.databricks.com' }) },
+        { name: 'apiBaseUrl',            mutate: i => ({ ...i, apiBaseUrl: 'http://127.0.0.1:9999' }) }
+    ];
+
+    for (const f of fields) {
+        it(`changing \`${f.name}\` busts the cache key`, () => {
+            const before = keyFor(baseInput);
+            const after  = keyFor(f.mutate(baseInput));
+            expect(after).not.toBe(before);
+        });
+    }
+
+    it('treats sendContextToGenie boolean precisely (true ≠ false)', () => {
+        const t = composeInsightsSettingsFingerprint({ ...baseInput, sendContextToGenie: true });
+        const f = composeInsightsSettingsFingerprint({ ...baseInput, sendContextToGenie: false });
+        expect(t).not.toBe(f);
+        expect(t).toContain('sendCtx:1');
+        expect(f).toContain('sendCtx:0');
+    });
+
+    it('coerces missing string fields to empty (no undefined leaks)', () => {
+        const fp = composeInsightsSettingsFingerprint({});
+        // Every segment present; missing values become empty after the colon.
+        expect(fp).toBe('mode:preset|domain:|sections:|idg:|mdr:|imd:|dg:|gf:|sendCtx:0|host:|api:');
     });
 });

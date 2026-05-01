@@ -91,6 +91,29 @@ export interface GenieVisualSettings {
      *  All three settings (insightsPrompt, insightsDomain, insightsCustomSections)
      *  persist independently — switching modes never loses prior work. */
     insightsAuthoringMode: "manual" | "preset" | "ai-assisted";
+    /** IDEA-039 anomaly #3 — Insights-only domain guidance. When non-empty,
+     *  this is used instead of `domainGuidance` for the Insights pipeline.
+     *  Empty falls back to `domainGuidance` (full backwards-compat). Lets a
+     *  supervisor page set Chat-flow guidance ("fan out across helpers") in
+     *  `domainGuidance` while pinning Insights-flow guidance ("single-space
+     *  cross-domain summary, no helper citations") here — fixing the
+     *  hallucinated "Sales helper / Customer helper" citations in TRENDS.
+     *  IDEA-038 phase-1 wedge: same shape will be applied to other shared
+     *  settings (genieFields / kbFlags / sendContextToGenie) over time. */
+    insightsDomainGuidance: string;
+    /** IDEA-039 anomalies #6 + #9 — author-configurable metric direction
+     *  rules. Free-text so authors can describe "inverted-good" metrics and
+     *  threshold colors per their dataset (varies wildly by domain). The
+     *  visual injects this verbatim into every Insights stage prompt so the
+     *  model emits 🟢/🟡/🔴 status icons in pipe-table cells correctly.
+     *  Empty = no metric-direction guidance, defaults to ▲ = good. */
+    metricDirectionRules: string;
+    /** Structured metric-direction map used by the renderer. JSON array of
+     *  {name, higherIsBetter, aliases?, redPct?, amberPct?}. This is additive
+     *  to legacy free-text rules so existing PBIPs continue to work. */
+    insightsMetricDirections: string;
+    /** Show muted provenance footers on generated Insights sections. */
+    insightsShowProvenanceFooter: boolean;
     refreshInsights: boolean;
     /** IDEA-009: AI Insights cache TTL in minutes. 0 = disabled. */
     insightsCacheTtlMinutes: number;
@@ -452,6 +475,49 @@ class InsightsGroup extends FormattingSettingsGroup {
         value: "[]"
     });
 
+    // IDEA-039 anomaly #3 — Insights-only domainGuidance override. When
+    // non-empty this is used in place of the shared `domainGuidance` for
+    // Insights stage prompts. Lets supervisor-mode pages keep Chat-flow
+    // guidance ("fan out across helpers") in `domainGuidance` while pinning
+    // Insights guidance ("single-space cross-domain summary, no helper
+    // citations") here. Empty falls back to `domainGuidance` (full
+    // backwards-compat for existing PBIPs).
+    insightsDomainGuidance = new formattingSettings.TextArea({
+        name: "insightsDomainGuidance",
+        displayName: "AI Insights domain guidance  (optional override)",
+        description: "Insights-only guidance that overrides the shared 'Business guidance' for AI Insights stage prompts. Useful when Chat-flow and Insights-flow need different framings — e.g. a supervisor space whose Chat fans out across helpers but whose Insights should stay single-space. Leave blank to inherit from the shared 'Business guidance'.",
+        placeholder: "Leave blank to inherit from Business guidance",
+        value: ""
+    });
+
+    // IDEA-039 anomalies #6 + #9 — metric direction rules. Author-defined
+    // because each client/dataset has different inverted-good metrics and
+    // threshold conventions. Free-text intentionally — examples in the
+    // description. Injected verbatim into every Insights stage so the model
+    // emits 🟢/🟡/🔴 emoji in pipe-table cells correctly.
+    metricDirectionRules = new formattingSettings.TextArea({
+        name: "metricDirectionRules",
+        displayName: "Metric direction rules  (optional)",
+        description: "Free-text rules describing inverted-good metrics and color thresholds. Used by AI Insights to color pipe-table cells with 🟢 / 🟡 / 🔴 status emoji per your domain. Examples: 'Return Rate: lower is better — 🟢 ≤2% 🟡 2-5% 🔴 >5%. Avg Days To Ship: lower is better. Margin %: 🟢 ≥15% 🟡 8-15% 🔴 <8%. NPS: 🟢 ≥50.' Default behaviour: higher is better.",
+        placeholder: "e.g. Return Rate: lower is better. Margin %: 🟢 ≥15% 🟡 8-15% 🔴 <8%.",
+        value: ""
+    });
+
+    insightsMetricDirections = new formattingSettings.TextArea({
+        name: "insightsMetricDirections",
+        displayName: "Metric direction map  (JSON)",
+        description: "Structured renderer map for metric color semantics. JSON array of {name, higherIsBetter, aliases?, redPct?, amberPct?}. This lets the visual color KPI tiles and table cells deterministically even when the AI omits status emoji.",
+        placeholder: "[{\"name\":\"Return Rate\",\"higherIsBetter\":false,\"aliases\":[\"Returns %\"],\"amberPct\":4,\"redPct\":8}]",
+        value: ""
+    });
+
+    insightsShowProvenanceFooter = new formattingSettings.ToggleSwitch({
+        name: "insightsShowProvenanceFooter",
+        displayName: "Show AI provenance footer",
+        description: "Adds a compact AI-generated source/timestamp footer to each Insights card. Useful for review and local production QA.",
+        value: true
+    });
+
     // 49.19 / IDEA-037 phase 3 — Authoring mode radio. Drives which authoring
     // path the AI Insights pipeline takes: manual / preset / ai-assisted.
     insightsAuthoringMode = new formattingSettings.ItemDropdown({
@@ -510,7 +576,7 @@ class InsightsGroup extends FormattingSettingsGroup {
         value: { value: "both", displayName: "Both — AI Insights + Chat (default)" }
     });
 
-    slices = [this.insightsAuthoringMode, this.insightsDomain, this.insightsCustomSections, this.insightsPrompt, this.refreshInsights, this.insightsCacheTtlMinutes, this.enabledFeatures];
+    slices = [this.insightsAuthoringMode, this.insightsDomain, this.insightsCustomSections, this.insightsPrompt, this.insightsDomainGuidance, this.metricDirectionRules, this.insightsMetricDirections, this.insightsShowProvenanceFooter, this.refreshInsights, this.insightsCacheTtlMinutes, this.enabledFeatures];
 }
 
 // ─── Group 5 · Appearance & Theme ────────────────────────────────────────────
@@ -1080,6 +1146,10 @@ export function toGenieVisualSettings(model: VisualFormattingSettingsModel): Gen
         insightsDomain:        g.aiInsights.insightsDomain.value,
         insightsCustomSections: g.aiInsights.insightsCustomSections.value,
         insightsAuthoringMode: (g.aiInsights.insightsAuthoringMode.value?.value ?? "preset") as "manual" | "preset" | "ai-assisted",
+        insightsDomainGuidance: g.aiInsights.insightsDomainGuidance.value,
+        metricDirectionRules:  g.aiInsights.metricDirectionRules.value,
+        insightsMetricDirections: g.aiInsights.insightsMetricDirections.value,
+        insightsShowProvenanceFooter: g.aiInsights.insightsShowProvenanceFooter.value,
         refreshInsights:       g.aiInsights.refreshInsights.value,
         insightsCacheTtlMinutes: Math.max(0, parseInt(String(g.aiInsights.insightsCacheTtlMinutes.value?.value ?? "30"), 10) || 30),
         enabledFeatures:       (g.aiInsights.enabledFeatures.value?.value ?? "both") as EnabledFeatures,
