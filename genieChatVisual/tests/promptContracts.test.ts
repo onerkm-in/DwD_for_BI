@@ -60,7 +60,9 @@ describe('HEADLINE shape contract (L1)', () => {
     it('forbids SITUATION/IMPLICATION framing in the HEADLINE+KPI stage', () => {
         const out = buildHybridInsightsStagePrompts(CTX, 'Sales', [], 'analyst');
         const stage1 = out.stages[0];
-        expect(stage1).toMatch(/FORBIDDEN HEADLINE patterns/);
+        // 50.D — wording changed from "FORBIDDEN HEADLINE patterns (do NOT use)" to
+        // "DO NOT START WITH ..." and moved to the first line under ## HEADLINE.
+        expect(stage1).toMatch(/DO NOT START WITH/);
         expect(stage1).toMatch(/SITUATION:/);
         expect(stage1).toMatch(/IMPLICATION:/);
         expect(stage1).toMatch(/BLUF:/);
@@ -90,5 +92,54 @@ describe('RECOMMENDED ACTIONS heading + period scoping (L6 + L7)', () => {
         expect(stageActions).toMatch(/Period scoping/);
         expect(stageActions).toMatch(/2015/);
         expect(stageActions).toMatch(/Do NOT reach back/);
+    });
+});
+
+describe('50.D — L1 reinforcement: forbidden-patterns ban placed BEFORE the headline instruction', () => {
+    it('"DO NOT START WITH" line appears before the "One sentence" instruction', () => {
+        const out = buildHybridInsightsStagePrompts(CTX, 'Sales', [], 'analyst');
+        const stage1 = out.stages[0];
+        const banIdx = stage1.indexOf('DO NOT START WITH');
+        const instructIdx = stage1.indexOf('One sentence (max 25 words)');
+        expect(banIdx).toBeGreaterThan(-1);
+        expect(instructIdx).toBeGreaterThan(-1);
+        expect(banIdx).toBeLessThan(instructIdx);
+    });
+});
+
+describe('50.D — L8 double-suffix guard in format contract', () => {
+    it('every stage carries the double-suffix prohibition', () => {
+        const out = buildHybridInsightsStagePrompts(CTX, 'Sales', [
+            { name: 'CATEGORY MIX', instruction: 'Group by category.' }
+        ], 'analyst');
+        for (const stage of out.stages) {
+            expect(stage).toMatch(/never combine a fully-formatted dollar number with a magnitude suffix/i);
+            expect(stage).toMatch(/733,215\.26M/);
+        }
+    });
+
+    it('format contract spells out the two valid forms ($XXX,XXX.XX and $X.XXM)', () => {
+        const out = buildHybridInsightsStagePrompts(CTX, 'Sales', [], 'analyst');
+        const stage1 = out.stages[0];
+        expect(stage1).toMatch(/\$XXX,XXX\.XX/);
+        expect(stage1).toMatch(/\$X\.XXM/);
+    });
+});
+
+describe('50.D — L9 RISKS template-vs-data consistency', () => {
+    it('RISKS stage carries the template-vs-data rule', () => {
+        const out = buildHybridInsightsStagePrompts(CTX, 'Sales', [], 'analyst');
+        // RISKS is the second-to-last stage when no custom sections.
+        const stageRisks = out.stages[out.stages.length - 2];
+        expect(stageRisks).toMatch(/Template-vs-data consistency/);
+        expect(stageRisks).toMatch(/whose values are ▲ up/);
+        expect(stageRisks).toMatch(/REPLACE it with a risk that does/);
+    });
+
+    it('mentions specific replacement risk types when a template does not fit', () => {
+        const out = buildHybridInsightsStagePrompts(CTX, 'Sales', [], 'analyst');
+        const stageRisks = out.stages[out.stages.length - 2];
+        expect(stageRisks).toMatch(/Margin Compression/);
+        expect(stageRisks).toMatch(/Prior-Period Underperformance/);
     });
 });

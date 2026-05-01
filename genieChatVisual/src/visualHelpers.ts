@@ -876,7 +876,7 @@ export function buildHybridInsightsStagePrompts(
     // stage so currency / decimals / abbreviation behaviour is consistent
     // across stages (no more `£` showing up alongside `$`, no `2,300,000`
     // mixed with `2.30M`). Author can override via domainGuidance.
-    const formatContract = "Number format contract: prefer USD ($) unless the dataset is unambiguously in another currency; format large values as K/M/B (e.g. $2.30M); always 2 decimals for currency and percent; never mix currency symbols within a single response. Percentage-point deltas MUST use the `pp` suffix (e.g. `+0.13pp`, `-0.85pp`, `flat`) — NEVER emit a bare number like `0.13` for a pp delta. Zero / no-change deltas should be written as `flat` or `0pp`, not `0` or `0%`.";
+    const formatContract = "Number format contract: prefer USD ($) unless the dataset is unambiguously in another currency; format large values as K/M/B (e.g. $2.30M); always 2 decimals for currency and percent; never mix currency symbols within a single response. Percentage-point deltas MUST use the `pp` suffix (e.g. `+0.13pp`, `-0.85pp`, `flat`) — NEVER emit a bare number like `0.13` for a pp delta. Zero / no-change deltas should be written as `flat` or `0pp`, not `0` or `0%`. CRITICAL — never combine a fully-formatted dollar number with a magnitude suffix: write `$733,215.26` OR `$733.22K`, never `$733,215.26M` (that reads as `733 million million`). If the value is six digits or more, either keep it fully formatted ($XXX,XXX.XX) or abbreviate it ($X.XXM / $XXX.XXK), but never both.";
 
     // L5 — naming-fidelity contract. Live-test surfaced a case where the model
     // emitted `Supplies` as a "negative-margin sub-category" while the
@@ -952,13 +952,16 @@ export function buildHybridInsightsStagePrompts(
         "Produce EXACTLY two markdown sections in this order and nothing else.",
         "",
         "## HEADLINE",
-        `One sentence (max 25 words) stating the single most important number from the current period for ${domainLabel}, its change vs the prior period, and whether overall performance is on-track, at-risk, or off-track. Use bold for the headline number. Use ▲/▼ to indicate direction.`,
-        // L1 — explicit ban on SITUATION/IMPLICATION/BLUF framing. Live-test
-        // showed the model defaulting to "SITUATION: ... IMPLICATION: ..."
-        // multi-sentence prose instead of the contracted single sentence.
-        "FORBIDDEN HEADLINE patterns (do NOT use): `SITUATION:` / `IMPLICATION:` / `BLUF:` / `Bottom Line:` / `Overview:` framing; multi-sentence summaries; bullet lists; tables. The HEADLINE is a SINGLE declarative sentence ending with on-track / at-risk / off-track.",
+        // L1 (post-50.B reinforcement) — the forbidden-patterns ban now sits
+        // on the FIRST line under the heading, before the positive instruction.
+        // Live-test 50.C+B showed the model still defaulting to SITUATION:/
+        // IMPLICATION: framing because the ban came after the instruction;
+        // moving it to the top puts the constraint where the model sees it
+        // first when scanning what to emit.
+        "DO NOT START WITH `SITUATION:` / `IMPLICATION:` / `BLUF:` / `Bottom Line:` / `Overview:` — these framings are FORBIDDEN. The HEADLINE is a SINGLE declarative sentence (no labels, no multi-clause prose, no bullets, no tables).",
         "Example HEADLINE (good): \"**$2.30M** total sales for the bound scope, ▲ +20.4% vs prior — on-track.\"",
         "Example HEADLINE (bad — do not emit): \"SITUATION: Total sales is $2.30M ... IMPLICATION: Performance is strong.\"",
+        `One sentence (max 25 words) stating the single most important number from the current period for ${domainLabel}, its change vs the prior period, and whether overall performance is on-track, at-risk, or off-track. Use bold for the headline number. Use ▲/▼ to indicate direction.`,
         "Rules: Never ask a clarifying question. Never offer alternatives. If data is ambiguous, pick the most prominent metric and state your assumption inline.",
         "",
         "## KPI SNAPSHOT",
@@ -1053,6 +1056,11 @@ export function buildHybridInsightsStagePrompts(
         "",
         "## RISKS",
         `Top 3 risks or warning signs in the current ${domainLabel} data — declining metrics, concentration risk, anomalies in (${meas}). One bullet each, ≤20 words, lead with the risk in **bold**.`,
+        // L9 — template-vs-data consistency. Live-test showed the model emit
+        // a "Declining Sales or Profit YoY" bullet whose own evidence read
+        // "Sales ▲ up …, Profit ▲ up …" (i.e. growth, not decline). The
+        // template was filled regardless of what the data said. Refuse this.
+        "Template-vs-data consistency rule (load-bearing): the bullet's HEADER must match the direction of the evidence cited beneath it. Do NOT emit a `Declining ...` bullet whose values are ▲ up. Do NOT emit a `Concentration Risk` bullet without a real concentration percentage. If a templated risk doesn't match the data, REPLACE it with a risk that does (e.g. `Margin Compression`, `Prior-Period Underperformance`, `Inventory Drag`) — or omit and emit only 1-2 bullets if there are genuinely fewer than 3 risks. NEVER force-fit a template that contradicts the numbers.",
         "",
         noAsk,
         "Do not restate trends or drivers. Start directly with `## RISKS`. After the 3rd bullet, STOP — do not write a closing paragraph, scope summary, or \"Current period: …\" recap."
