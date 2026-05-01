@@ -878,6 +878,15 @@ export function buildHybridInsightsStagePrompts(
     // mixed with `2.30M`). Author can override via domainGuidance.
     const formatContract = "Number format contract: prefer USD ($) unless the dataset is unambiguously in another currency; format large values as K/M/B (e.g. $2.30M); always 2 decimals for currency and percent; never mix currency symbols within a single response.";
 
+    // L5 — naming-fidelity contract. Live-test surfaced a case where the model
+    // emitted `Supplies` as a "negative-margin sub-category" while the
+    // CATEGORY MIX table showed `Office Supplies` (the parent CATEGORY) as
+    // 17.04% green. Read as a hallucination by the human reviewer. This rule
+    // refuses paraphrasing / shortening of sub-category and category names so
+    // the same semantic mismatch can't happen again — the model has to use
+    // names as they appear in the data, or skip the bullet.
+    const namingFidelity = "Naming-fidelity contract: when you reference a category, sub-category, region, or segment by name, use the exact string as it appears in the bound data. Never paraphrase, shorten, or substitute (e.g. do not write `Supplies` to mean `Office Supplies`, and do not write a CATEGORY name in a sub-category position). If the exact name is unclear, skip the bullet rather than guessing.";
+
     // IDEA-039 anomaly #1 — time-scope contract repeated in every stage so
     // Stage 1 (KPI / Current-vs-Prior) and Stage N (RISKS / ACTIONS) read
     // numbers from the SAME period. Each stage starts its own conversation
@@ -935,6 +944,7 @@ export function buildHybridInsightsStagePrompts(
         `And these dimensions: ${dims}.`,
         "",
         formatContract,
+        namingFidelity,
         timeScope,
         metricDirection,
         authorPrecedence,
@@ -966,6 +976,7 @@ export function buildHybridInsightsStagePrompts(
         "RESPONSE STRUCTURE CHECK: your response MUST begin with `## TRENDS` on a line by itself. Trend bullets MUST use the same period granularity as Stage 1 / HEADLINE (typically year-over-year when the data spans 2+ years). NEVER drop to month-over-month or week-over-week mid-pipeline.",
         "",
         formatContract,
+        namingFidelity,
         timeScope,
         metricDirection,
         authorPrecedence,
@@ -996,6 +1007,7 @@ export function buildHybridInsightsStagePrompts(
             `RESPONSE STRUCTURE CHECK (load-bearing — read before producing output): your response MUST begin with the literal characters \`## ${upperName}\` on a line by itself, followed by a newline. If you start writing prose without that heading first, the visual will render this section as broken text. The heading is non-negotiable.`,
             "",
             formatContract,
+            namingFidelity,
             timeScope,
             metricDirection,
             "",
@@ -1026,6 +1038,7 @@ export function buildHybridInsightsStagePrompts(
         "RESPONSE STRUCTURE CHECK: your response MUST begin with `## RISKS` on a line by itself, then EXACTLY 3 risk bullets, then STOP. No closing paragraph, no scope summary, no \"Current period: …\" recap.",
         "",
         formatContract,
+        namingFidelity,
         timeScope,
         metricDirection,
         authorPrecedence,
@@ -1044,6 +1057,7 @@ export function buildHybridInsightsStagePrompts(
         `You are an analytics assistant for a ${domainLabel} report.`,
         "",
         formatContract,
+        namingFidelity,
         timeScope,
         metricDirection,
         authorPrecedence,
