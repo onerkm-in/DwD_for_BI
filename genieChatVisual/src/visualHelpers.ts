@@ -1008,6 +1008,14 @@ export function buildHybridInsightsStagePrompts(
     // heading-first rule three times for redundancy. Also pass timeScope +
     // metricDirection here (custom stages were missing them, which let
     // TRENDS / REGIONAL BREAKDOWN drift from HEADLINE's period scope).
+    // Session 53 hardening — iterative validation showed Genie occasionally
+    // PRE-empted the section heading with a clarifying question ("Would you
+    // prefer to see the top 3 results separately for sub-categories and
+    // regions instead of combined?") despite the noAsk rule sitting late in
+    // the prompt. LLMs weight constraints they encounter EARLIER more
+    // heavily, so we now stack BOTH critical bans (heading-first + no-ask)
+    // in the FIRST block — before any analytical instructions can prompt
+    // ambiguity-resolution behaviour.
     const customStages = customSections.map(s => {
         const upperName = s.name.trim().toUpperCase();
         return [
@@ -1015,7 +1023,10 @@ export function buildHybridInsightsStagePrompts(
             `The current scope binds these measures: ${meas}.`,
             `And these dimensions: ${dims}.`,
             "",
-            `RESPONSE STRUCTURE CHECK (load-bearing — read before producing output): your response MUST begin with the literal characters \`## ${upperName}\` on a line by itself, followed by a newline. If you start writing prose without that heading first, the visual will render this section as broken text. The heading is non-negotiable.`,
+            // === LOAD-BEARING CONSTRAINTS (top-of-prompt for strongest weight) ===
+            `RESPONSE STRUCTURE CHECK (load-bearing): your response MUST begin with the literal characters \`## ${upperName}\` on a line by itself, followed by a newline. The heading is non-negotiable. If you start writing prose, a clarifying question, OR any other text before this heading, the visual will render this section as broken text.`,
+            "",
+            "AMBIGUITY-RESOLUTION CONTRACT (load-bearing): you are running INSIDE a non-interactive analytics pipeline — the user is NOT going to read your question and reply. NEVER ask `Would you prefer...?` / `Would you like to see...?` / `Should I instead...?` / `Do you want me to...?` — these phrasings are FORBIDDEN. If the request is ambiguous, MAKE A REASONABLE ASSUMPTION and state it inline INSIDE the section as a one-line note (e.g. `Assumption: combined view across sub-categories AND regions; switch to per-dimension if needed.`). Never offer alternatives outside the section.",
             "",
             formatContract,
             namingFidelity,
@@ -1031,7 +1042,7 @@ export function buildHybridInsightsStagePrompts(
             `MANDATORY: emit \`## ${upperName}\` on its own line at the START of the response. Do not omit. Do not rephrase. Do not merge into the first sentence. Do not include other sections. Do not append a closing scope summary or "Current period: …" recap after the section content — STOP when the section is complete.`,
             "",
             "Self-verify before responding (mental check, do not output the check):",
-            `  - First line of response is exactly \`## ${upperName}\`?`,
+            `  - First line of response is exactly \`## ${upperName}\` (NOT a clarifying question)?`,
             "  - Format matches the section instruction (pipe table requested → pipe table emitted; bullet list requested → bullets — never prose when a table or list was asked for)?",
             "  - Time scope matches Stage 1 (HEADLINE) granularity (e.g., year-over-year, not month-over-month)?",
             "  - Cells covered by metric direction rules carry the appropriate 🟢 / 🟡 / 🔴 emoji prefix?",
