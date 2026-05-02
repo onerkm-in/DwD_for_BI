@@ -1824,6 +1824,28 @@ export function SetupStep5(props: SetupStep5Props) {
             </fieldset>
             )}
 
+            {/* Section affinity legend — Session 53 quick win for IDEA-038.
+                The full Setup-cockpit refactor splits sections into separate
+                AI Insights / Chat sub-tabs; until then this legend marks each
+                section's primary affinity so users can scan and jump. */}
+            <div style={{
+                margin: "10px 0 14px",
+                padding: "8px 12px",
+                fontSize: 12,
+                background: "var(--gn-surface-2, rgba(255,255,255,0.03))",
+                border: "1px solid var(--gn-border-subtle, rgba(255,255,255,0.08))",
+                borderRadius: 6,
+                lineHeight: 1.5,
+            }}>
+                <strong>Section affinity:</strong>{" "}
+                <span style={{ marginRight: 14 }}>🟪 AI Insights — drives the AI Insights tab cards</span>
+                <span style={{ marginRight: 14 }}>🟦 Chat — drives the Chat tab Q&amp;A behaviour</span>
+                <span>⬜ Shared — used by both tabs</span>
+                <div style={{ opacity: 0.75, marginTop: 4 }}>
+                    For IDEA-038 (full Setup split into AI Insights / Chat sub-tabs) see <code>docs/SETTINGS_COCKPIT_REFACTOR_SCREENING.md</code>.
+                </div>
+            </div>
+
             {/* Section A — AI behaviour. Migrated to <FieldRow> in 48.2: rich
                 popovers, live preview chips, status badge, intro callout, and
                 a section toolbar reserved for Validate / Reset / Copy / Paste.
@@ -1850,7 +1872,7 @@ export function SetupStep5(props: SetupStep5Props) {
                 return (
                     <details className="gn-setup-advanced-section" open={isOpen("A")} onToggle={onSectionToggle("A")}>
                         <summary title="Groups the main AI settings: domain guidance, fields, context sharing, authoring mode, custom sections, refresh behavior, and cache timing. Use when shaping generated insight content.">
-                            A · AI behaviour
+                            A · AI Insights — authoring 🟪
                             <SectionStatus state={sectionA_state} />
                             <span className="gn-setup-advanced-summary-hint">Set guidance and insight behavior</span>
                         </summary>
@@ -2246,7 +2268,7 @@ export function SetupStep5(props: SetupStep5Props) {
                 return (
                     <details className="gn-setup-advanced-section" open={isOpen("B")} onToggle={onSectionToggle("B")}>
                         <summary title="Injects shared analytics rules such as chart conventions, statistical guardrails, and reporting formats into prompts. Use when every run should follow the same analysis standards.">
-                            B · Knowledge base
+                            B · Knowledge base — shared ⬜
                             <SectionStatus state={sectionB_state} />
                             <span className="gn-setup-advanced-summary-hint">Add reusable analytics guidance</span>
                         </summary>
@@ -2371,7 +2393,7 @@ export function SetupStep5(props: SetupStep5Props) {
                 return (
                     <details className="gn-setup-advanced-section" open={isOpen("C")} onToggle={onSectionToggle("C")}>
                         <summary title="Records auth mode and access declarations for prompt context. Use when documenting report access assumptions. Informational only — Unity Catalog enforces.">
-                            C · Security &amp; access
+                            C · Security &amp; access — shared ⬜
                             <SectionStatus state={sectionC_state} />
                             <span className="gn-setup-advanced-summary-hint">Declare access assumptions</span>
                         </summary>
@@ -2493,7 +2515,7 @@ export function SetupStep5(props: SetupStep5Props) {
                 return (
                     <details className="gn-setup-advanced-section" open={isOpen("D")} onToggle={onSectionToggle("D")}>
                         <summary title="Adds up to 8 helper spaces with separate labels, profiles, space IDs, hosts, and tokens. Use when insight generation needs multiple specialized Genie spaces.">
-                            D · Multi-space
+                            D · Chat — Multi-Genie spaces 🟦
                             <SectionStatus state={sectionD_state} />
                             <span className="gn-setup-advanced-summary-hint">Configure helper Genie spaces</span>
                         </summary>
@@ -2677,7 +2699,7 @@ export function SetupStep5(props: SetupStep5Props) {
                 return (
                     <details className="gn-setup-advanced-section" open={isOpen("E")} onToggle={onSectionToggle("E")}>
                         <summary title="Defines the supervisor endpoint, agent, synthesis profile, fusion behavior, and synthesis prompt. Use when multiple helper outputs need one combined answer.">
-                            E · Supervisor
+                            E · Chat — Supervisor agent 🟦
                             <SectionStatus state={sectionE_state} />
                             <span className="gn-setup-advanced-summary-hint">Coordinate helper synthesis</span>
                         </summary>
@@ -2834,7 +2856,7 @@ export function SetupStep5(props: SetupStep5Props) {
                 return (
                     <details className="gn-setup-advanced-section" open={isOpen("F")} onToggle={onSectionToggle("F")}>
                         <summary title="Controls SQL display, trace output, dev mode, report actions, and setup access. Use during testing, troubleshooting, or controlled author-facing deployments.">
-                            F · Developer surface
+                            F · Developer surface — shared ⬜
                             <SectionStatus state={sectionF_state} />
                             <span className="gn-setup-advanced-summary-hint">Expose power-user controls</span>
                         </summary>
@@ -2967,7 +2989,7 @@ export function SetupStep5(props: SetupStep5Props) {
                 return (
                     <details className="gn-setup-advanced-section" open={isOpen("G")} onToggle={onSectionToggle("G")}>
                         <summary title="Pulls instructions, sample questions, and trusted SQL from the upstream Genie space for local editing and pushback. Use as the strongest hallucination-reducer.">
-                            G · Genie space sync
+                            G · Chat — Genie space sync 🟦
                             <SectionStatus state={sectionG_state} />
                             <span className="gn-setup-advanced-summary-hint">Sync trusted space context</span>
                         </summary>
