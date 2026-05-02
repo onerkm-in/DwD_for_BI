@@ -168,5 +168,76 @@ export const CUSTOM_SECTION_PRESETS: CustomSectionPreset[] = [
             { name: "MARGIN EROSION", instruction: "Write concise bullets explaining where margin erosion is concentrated. Mention whether the issue is category mix, regional mix, segment behavior, or discounting. Include a clear signal for Central, East, South, or West when present." },
             { name: "CONTROL ACTIONS", instruction: "Provide four numbered risk-control actions. Each action should name a report owner or business owner, the targeted risk, the affected category or region, and the monitoring metric to track in the next reporting cycle." }
         ]
+    },
+    {
+        id: "swot-analysis",
+        label: "SWOT analysis",
+        description: "Strengths, weaknesses, opportunities, threats — quantified.",
+        domain: "Strategic Analysis",
+        sections: [
+            { name: "STRENGTHS", instruction: "Top 3 sub-categories or regions with profit margin > 15% AND positive YoY sales growth in the current period. Show sales, profit, margin %. Rank by profit contribution. One-line per strength." },
+            { name: "WEAKNESSES", instruction: "Sub-categories with profit margin < 5% in the current period, ordered worst-first. Include negative-margin items. Show sales, profit, margin %. Add a one-line root-cause hypothesis per item (high discount, low volume, etc.)." },
+            { name: "OPPORTUNITIES", instruction: "Sub-categories with sales growth > 20% YoY but margin still under 10%. These are growing but not yet profitable — quantify the gap and estimate margin uplift potential if margin reached the parent category average." },
+            { name: "THREATS", instruction: "Sub-categories with BOTH declining sales AND declining margin in the current period versus prior (double-decline). Show YoY change in sales (%) and margin change (pp). Flag any with absolute YoY profit drop greater than $5,000." }
+        ]
+    },
+    {
+        id: "bcg-matrix",
+        label: "BCG growth-share matrix",
+        description: "Stars, Cash Cows, Question Marks, Dogs — using median splits.",
+        domain: "Strategic Analysis",
+        sections: [
+            { name: "STARS", instruction: "Sub-categories with above-median current-period YoY sales growth AND above-median share of total current-period revenue. Show sub-category, sales, share %, growth %, profit margin %." },
+            { name: "CASH-COWS", instruction: "Sub-categories with below-median current-period YoY sales growth AND above-median share of total current-period revenue. Show sub-category, sales, share %, growth %, profit margin %. These should be milked for cash." },
+            { name: "QUESTION-MARKS", instruction: "Sub-categories with above-median current-period YoY sales growth AND below-median share of total current-period revenue. Investment candidates — show sales, share %, growth %, and current profit margin to assess if worth funding." },
+            { name: "DOGS", instruction: "Sub-categories with below-median current-period YoY sales growth AND below-median share of total current-period revenue. Show sales, share %, growth %, profit margin %. Candidates for divestment unless margin is exceptional (>15%)." }
+        ]
+    },
+    {
+        id: "rfm-segmentation",
+        label: "RFM customer segmentation",
+        description: "Recency / Frequency / Monetary clustering for retention strategy.",
+        domain: "Customer Success",
+        sections: [
+            { name: "CHAMPIONS", instruction: "Customers in the top quintile of Recency (most recent order), Frequency (most orders), and Monetary (highest revenue) for the current period. Show count, total revenue, avg profit margin %, top sub-categories purchased. Recommend retention investment level." },
+            { name: "AT-RISK", instruction: "Customers with bottom-quintile Recency BUT top-2-quintile Frequency and Monetary in the prior period. These were valuable but have gone quiet. Show count, prior-period revenue, days since last order, recommended save motion (re-engagement campaign, executive call, etc.)." },
+            { name: "HIBERNATING", instruction: "Customers in the bottom 2 quintiles for ALL three of Recency, Frequency, Monetary. Show count, total revenue, average tenure. Decide between win-back campaign vs prune-from-list based on tenure and revenue tier." },
+            { name: "PROMISING", instruction: "Customers in the top quintile of Recency but bottom 2 quintiles of Frequency and Monetary — new or recently activated, low-volume so far. Show count, current-period revenue, and recommended onboarding/expansion play." }
+        ]
+    },
+    {
+        id: "pareto-8020",
+        label: "Pareto 80/20 analysis",
+        description: "Concentration analysis — find the few that drive the many.",
+        domain: "Strategic Analysis",
+        sections: [
+            { name: "CUSTOMER PARETO", instruction: "Order customers by current-period revenue descending. Compute cumulative % of revenue and cumulative % of customer count. Identify the bend point — what % of customers drives 80% of revenue. Top 10 contributors with their share." },
+            { name: "PRODUCT PARETO", instruction: "Order sub-categories by current-period revenue descending. Compute cumulative % of revenue and cumulative % of sub-category count. Identify the bend point — what % of sub-categories drives 80% of revenue." },
+            { name: "REVENUE AT RISK", instruction: "Identify the smallest set of customers whose churn would cause >20% revenue drop. Order customers by current-period revenue descending, take the top N until cumulative revenue exceeds 20%. Show this N, the customer list, their cumulative share, and a one-line retention priority for each." }
+        ]
+    },
+    {
+        id: "variance-bridge",
+        label: "Variance / waterfall analysis",
+        description: "Decompose YoY profit and revenue change into volume, mix, margin drivers.",
+        domain: "Financial Analysis",
+        sections: [
+            { name: "PROFIT BRIDGE", instruction: "Construct a profit bridge from prior period to current period. Components: (1) Volume effect = (current quantity − prior quantity) × prior unit margin; (2) Price/mix effect = current quantity × (current unit margin − prior unit margin); (3) New sub-categories profit; (4) Discontinued sub-categories profit. Each in $ and as a % of prior-period profit. Sum to current-period profit." },
+            { name: "REGIONAL CONTRIBUTION", instruction: "Per region, the YoY profit change in $. Order by absolute contribution. Show region, prior profit, current profit, change $, change %, and what % of total YoY profit change each region contributed." },
+            { name: "REVENUE VARIANCE", instruction: "Decompose current vs prior revenue change into: Volume effect (Δ quantity × prior avg unit price), Price effect (current quantity × Δ avg unit price), Mix effect (cross term). Show at Category level, then drill into the largest-contributing category at Sub-category level. Two-level waterfall, each step labeled and quantified." },
+            { name: "ATTRIBUTION ACTIONS", instruction: "Three numbered actions targeting the largest unfavorable variance contributors identified above. Each action: which driver it addresses (volume / price / mix / discount), the affected category or region, the expected $ impact, and the responsible owner role." }
+        ]
+    },
+    {
+        id: "anomaly-detection",
+        label: "Anomaly / outlier detection",
+        description: "Statistical outliers in monthly metrics, customer profiles, and discounts.",
+        domain: "Quality / Risk",
+        sections: [
+            { name: "MONTHLY ANOMALIES", instruction: "For each calendar month (Jan-Dec), compute mean and std of monthly sales across the full historical period. Then z-score the most recent year's same-month value against that distribution. Flag months with absolute z > 2. Show month, baseline mean, current actual, deviation $, z-score." },
+            { name: "MARGIN ANOMALIES", instruction: "Same as above but on profit margin %. Identify any current-year month whose margin deviates by more than 2 standard deviations from the historical baseline for the same calendar month. Direction (over/under expected) and total profit impact." },
+            { name: "DISCOUNT ANOMALIES", instruction: "Identify (Customer, Sub-category) pairs where the current-period discount rate is more than 1.5 standard deviations above the same customer's typical discount rate across all sub-categories. Possible signs of negotiated terms or pricing errors. Show customer, sub-category, customer-typical discount, this-pair discount, z-score, total revenue impact." },
+            { name: "CONTROL RECOMMENDATIONS", instruction: "Three numbered control actions targeting the most significant anomalies above. Each action should name a report owner, the affected metric/customer/region, the corrective action, and the monitoring cadence (weekly / monthly / quarterly)." }
+        ]
     }
 ];
