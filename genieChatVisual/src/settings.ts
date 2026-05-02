@@ -1,4 +1,4 @@
-import { formattingSettings } from "powerbi-visuals-utils-formattingmodel";
+import { formattingSettings, FormattingSettingsService } from "powerbi-visuals-utils-formattingmodel";
 
 import FormattingSettingsModel = formattingSettings.Model;
 import FormattingSettingsCompositeCard = formattingSettings.CompositeCard;
@@ -1234,4 +1234,21 @@ export function toGenieVisualSettings(model: VisualFormattingSettingsModel): Gen
         genieExampleSqlsJson:      g.genieSpaceSync.genieExampleSqlsJson.value,
         lastSpaceSyncAt:           Math.max(0, parseInt(String(g.genieSpaceSync.lastSpaceSyncAt.value ?? 0), 10) || 0)
     };
+}
+
+export type OperationalSettingsModel = GenieVisualSettings;
+
+export interface VisualSettings extends GenieVisualSettings {}
+
+export class VisualSettings {
+    public formatPane: OperationalSettingsModel;
+    public operational: OperationalSettingsModel;
+
+    constructor(dataView?: any) {
+        const formattingService = new FormattingSettingsService();
+        const model = dataView ? formattingService.populateFormattingSettingsModel(VisualFormattingSettingsModel, dataView) : new VisualFormattingSettingsModel();
+        this.operational = toGenieVisualSettings(model);
+        this.formatPane = this.operational;
+        Object.assign(this, this.operational);
+    }
 }

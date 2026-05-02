@@ -346,7 +346,7 @@ export class Visual implements IVisual {
         if (dataView) {
             this.formattingSettingsModel = this.formattingSettingsService.populateFormattingSettingsModel(
                 VisualFormattingSettingsModel,
-                options.dataViews
+                dataView
             );
         }
 
@@ -3765,7 +3765,7 @@ function MessageCard(props: {
     canShowSql: boolean;
     canShowTrace: boolean;
     message: ChatMessageViewModel;
-    settings: GenieVisualSettings;
+    settings: OperationalSettingsModel;
     onFeedback: (message: ChatMessageViewModel, rating: "up" | "down", comment?: string) => void;
     setMessages: React.Dispatch<React.SetStateAction<ChatMessageViewModel[]>>;
     submit: (input: string, intent: AssistantIntent) => void;
@@ -3925,7 +3925,7 @@ function renderMessageBody(
     message: ChatMessageViewModel,
     view: OutputMode,
     availableViews: OutputMode[],
-    settings: GenieVisualSettings,
+    settings: OperationalSettingsModel,
     onViewChange: (view: OutputMode) => void,
     nowTick: number
 ) {

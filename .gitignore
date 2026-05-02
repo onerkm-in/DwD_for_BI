@@ -35,6 +35,7 @@ session-progress.log
 files.zip
 docs/archive/
 docs/reviews/
+docs/FEEDBACK_BY_COPILOT.md
 
 # Test / coverage
 coverage/
