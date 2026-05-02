@@ -17,7 +17,12 @@ Env vars required at deploy time (set via `agents.deploy(environment_vars=...)`)
 import os
 
 from databricks_langchain import ChatDatabricks
-from databricks_langchain.genie import GenieAgent
+# GenieAgent is exported from the top-level `databricks_langchain` package
+# in versions >= 0.7. Older versions used `databricks_langchain.genie`.
+try:
+    from databricks_langchain import GenieAgent
+except ImportError:
+    from databricks_langchain.genie import GenieAgent
 from langgraph.prebuilt import create_react_agent
 
 # ── 1. Wrap each Genie space as a tool ──────────────────────────────────
