@@ -4413,6 +4413,80 @@
     }
 }
 
+/* Session 53 — section affinity styling (interim IDEA-038 helper).
+ * Each section gets a coloured left border based on which tab it primarily
+ * affects: purple = AI Insights, blue = Chat, grey = Shared. The affinity
+ * filter bar above hides non-matching sections via [data-affinity-filter]
+ * on the form wrapper. */
+.gn-setup-advanced-section.gn-affinity-insights {
+    border-left: 4px solid #b07cff;
+}
+.gn-setup-advanced-section.gn-affinity-chat {
+    border-left: 4px solid #6cb4ff;
+}
+.gn-setup-advanced-section.gn-affinity-shared {
+    border-left: 4px solid rgba(150, 150, 150, 0.4);
+}
+
+.gn-setup-advanced-wrap[data-affinity-filter="ai-insights"] .gn-affinity-chat,
+.gn-setup-advanced-wrap[data-affinity-filter="ai-insights"] .gn-affinity-shared {
+    display: none;
+}
+.gn-setup-advanced-wrap[data-affinity-filter="chat"] .gn-affinity-insights,
+.gn-setup-advanced-wrap[data-affinity-filter="chat"] .gn-affinity-shared {
+    display: none;
+}
+.gn-setup-advanced-wrap[data-affinity-filter="shared"] .gn-affinity-insights,
+.gn-setup-advanced-wrap[data-affinity-filter="shared"] .gn-affinity-chat {
+    display: none;
+}
+
+.gn-setup-affinity-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin: 10px 0 14px;
+    padding: 8px 12px;
+    background: rgba(255, 255, 255, 0.025);
+    border: 1px solid @gn-border-subtle;
+    border-radius: 6px;
+    font-size: 12px;
+}
+.gn-setup-affinity-label {
+    font-weight: 600;
+    opacity: 0.85;
+}
+.gn-setup-affinity-pill {
+    padding: 4px 10px;
+    border-radius: 14px;
+    border: 1px solid @gn-border-subtle;
+    background: transparent;
+    color: inherit;
+    font-size: 12px;
+    cursor: pointer;
+    transition: background 120ms ease, border-color 120ms ease;
+    &:hover { background: rgba(255, 255, 255, 0.05); }
+}
+.gn-setup-affinity-pill--active {
+    background: rgba(255, 255, 255, 0.1);
+    border-color: rgba(255, 255, 255, 0.3);
+    font-weight: 600;
+}
+.gn-setup-affinity-pill--ai-insights.gn-setup-affinity-pill--active {
+    background: rgba(176, 124, 255, 0.18);
+    border-color: rgba(176, 124, 255, 0.5);
+}
+.gn-setup-affinity-pill--chat.gn-setup-affinity-pill--active {
+    background: rgba(108, 180, 255, 0.18);
+    border-color: rgba(108, 180, 255, 0.5);
+}
+.gn-setup-affinity-hint {
+    margin-left: auto;
+    opacity: 0.7;
+    font-size: 11px;
+}
+
 .gn-setup-advanced-section {
     border: 1px solid @gn-border-subtle;
     border-radius: @gn-radius;

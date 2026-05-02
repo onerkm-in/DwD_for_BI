@@ -1209,6 +1209,10 @@ export function SetupStep5(props: SetupStep5Props) {
     // ── 48.6 step-level state + 48.7 validation/presets ─────────────────
     const [searchQuery, setSearchQuery] = React.useState("");
     const [validationOn, setValidationOn] = React.useState(false);
+    // Session 53 — section-affinity filter (interim IDEA-038 helper).
+    // CSS hides non-matching sections via [data-affinity-filter] on the
+    // form wrapper. "all" = show every section.
+    const [affinityFilter, setAffinityFilter] = React.useState<"all" | "ai-insights" | "chat" | "shared">("all");
     const allValidations = React.useMemo(() => validateAll(draft), [draft]);
     const validationBySection = React.useMemo(() => {
         const map: Record<string, SectionValidation> = {};
@@ -1643,7 +1647,11 @@ export function SetupStep5(props: SetupStep5Props) {
                 via the guided-shell wrapper when mode === 'guided'. This
                 keeps the implementation simple: same JSX, same state, same
                 handlers — just a wrapper that controls visibility. */}
-            <div style={{ display: mode === "advanced" ? "block" : "none" }}>
+            <div
+                className="gn-setup-advanced-wrap"
+                data-affinity-filter={affinityFilter}
+                style={{ display: mode === "advanced" ? "block" : "none" }}
+            >
 
             {/* Step-level search bar. Auto-opens any section containing a
                 matching field; collapses the rest. Type to filter; clear to
@@ -1824,26 +1832,28 @@ export function SetupStep5(props: SetupStep5Props) {
             </fieldset>
             )}
 
-            {/* Section affinity legend — Session 53 quick win for IDEA-038.
-                The full Setup-cockpit refactor splits sections into separate
-                AI Insights / Chat sub-tabs; until then this legend marks each
-                section's primary affinity so users can scan and jump. */}
-            <div style={{
-                margin: "10px 0 14px",
-                padding: "8px 12px",
-                fontSize: 12,
-                background: "var(--gn-surface-2, rgba(255,255,255,0.03))",
-                border: "1px solid var(--gn-border-subtle, rgba(255,255,255,0.08))",
-                borderRadius: 6,
-                lineHeight: 1.5,
-            }}>
-                <strong>Section affinity:</strong>{" "}
-                <span style={{ marginRight: 14 }}>🟪 AI Insights — drives the AI Insights tab cards</span>
-                <span style={{ marginRight: 14 }}>🟦 Chat — drives the Chat tab Q&amp;A behaviour</span>
-                <span>⬜ Shared — used by both tabs</span>
-                <div style={{ opacity: 0.75, marginTop: 4 }}>
-                    For IDEA-038 (full Setup split into AI Insights / Chat sub-tabs) see <code>docs/SETTINGS_COCKPIT_REFACTOR_SCREENING.md</code>.
-                </div>
+            {/* Section affinity filter — Session 53 quick win for IDEA-038.
+                Filters the Advanced editor down to one affinity group at a
+                time. CSS-driven (data-affinity-filter on .gn-setup-advanced-wrap
+                + per-section .gn-affinity-* classes) so no JSX reorder needed. */}
+            <div className="gn-setup-affinity-bar">
+                <span className="gn-setup-affinity-label">Show only:</span>
+                {(["all", "ai-insights", "chat", "shared"] as const).map(opt => (
+                    <button
+                        key={opt}
+                        type="button"
+                        className={`gn-setup-affinity-pill gn-setup-affinity-pill--${opt}${affinityFilter === opt ? " gn-setup-affinity-pill--active" : ""}`}
+                        onClick={() => setAffinityFilter(opt)}
+                    >
+                        {opt === "all" && "All sections"}
+                        {opt === "ai-insights" && "🟪 AI Insights"}
+                        {opt === "chat" && "🟦 Chat"}
+                        {opt === "shared" && "⬜ Shared"}
+                    </button>
+                ))}
+                <span className="gn-setup-affinity-hint">
+                    Each section is colour-coded on its left edge: <span style={{color:"#b07cff"}}>purple = AI Insights</span> · <span style={{color:"#6cb4ff"}}>blue = Chat</span> · grey = Shared.
+                </span>
             </div>
 
             {/* Section A — AI behaviour. Migrated to <FieldRow> in 48.2: rich
@@ -1870,7 +1880,7 @@ export function SetupStep5(props: SetupStep5Props) {
                 const fRefresh = findMeta("refreshInsights");
                 const authoringMode = (draft.insightsAuthoringMode || "preset") as "manual" | "preset" | "ai-assisted";
                 return (
-                    <details className="gn-setup-advanced-section" open={isOpen("A")} onToggle={onSectionToggle("A")}>
+                    <details className="gn-setup-advanced-section gn-affinity-insights" data-affinity="ai-insights" open={isOpen("A")} onToggle={onSectionToggle("A")}>
                         <summary title="Groups the main AI settings: domain guidance, fields, context sharing, authoring mode, custom sections, refresh behavior, and cache timing. Use when shaping generated insight content.">
                             A · AI Insights — authoring 🟪
                             <SectionStatus state={sectionA_state} />
@@ -2266,7 +2276,7 @@ export function SetupStep5(props: SetupStep5Props) {
                     ? `${activeRules} of 3 rule sets active`
                     : "Disabled — domain guidance only";
                 return (
-                    <details className="gn-setup-advanced-section" open={isOpen("B")} onToggle={onSectionToggle("B")}>
+                    <details className="gn-setup-advanced-section gn-affinity-shared" data-affinity="shared" open={isOpen("B")} onToggle={onSectionToggle("B")}>
                         <summary title="Injects shared analytics rules such as chart conventions, statistical guardrails, and reporting formats into prompts. Use when every run should follow the same analysis standards.">
                             B · Knowledge base — shared ⬜
                             <SectionStatus state={sectionB_state} />
@@ -2391,7 +2401,7 @@ export function SetupStep5(props: SetupStep5Props) {
                     return "🛡 Scope-only";
                 })();
                 return (
-                    <details className="gn-setup-advanced-section" open={isOpen("C")} onToggle={onSectionToggle("C")}>
+                    <details className="gn-setup-advanced-section gn-affinity-shared" data-affinity="shared" open={isOpen("C")} onToggle={onSectionToggle("C")}>
                         <summary title="Records auth mode and access declarations for prompt context. Use when documenting report access assumptions. Informational only — Unity Catalog enforces.">
                             C · Security &amp; access — shared ⬜
                             <SectionStatus state={sectionC_state} />
@@ -2513,7 +2523,7 @@ export function SetupStep5(props: SetupStep5Props) {
                 })();
 
                 return (
-                    <details className="gn-setup-advanced-section" open={isOpen("D")} onToggle={onSectionToggle("D")}>
+                    <details className="gn-setup-advanced-section gn-affinity-chat" data-affinity="chat" open={isOpen("D")} onToggle={onSectionToggle("D")}>
                         <summary title="Adds up to 8 helper spaces with separate labels, profiles, space IDs, hosts, and tokens. Use when insight generation needs multiple specialized Genie spaces.">
                             D · Chat — Multi-Genie spaces 🟦
                             <SectionStatus state={sectionD_state} />
@@ -2697,7 +2707,7 @@ export function SetupStep5(props: SetupStep5Props) {
                     ? "Remote agent endpoint"
                     : "Local fusion (proxy-side)";
                 return (
-                    <details className="gn-setup-advanced-section" open={isOpen("E")} onToggle={onSectionToggle("E")}>
+                    <details className="gn-setup-advanced-section gn-affinity-chat" data-affinity="chat" open={isOpen("E")} onToggle={onSectionToggle("E")}>
                         <summary title="Defines the supervisor endpoint, agent, synthesis profile, fusion behavior, and synthesis prompt. Use when multiple helper outputs need one combined answer.">
                             E · Chat — Supervisor agent 🟦
                             <SectionStatus state={sectionE_state} />
@@ -2854,7 +2864,7 @@ export function SetupStep5(props: SetupStep5Props) {
                     setBool("showGuidedFilters", value);
                 };
                 return (
-                    <details className="gn-setup-advanced-section" open={isOpen("F")} onToggle={onSectionToggle("F")}>
+                    <details className="gn-setup-advanced-section gn-affinity-shared" data-affinity="shared" open={isOpen("F")} onToggle={onSectionToggle("F")}>
                         <summary title="Controls SQL display, trace output, dev mode, report actions, and setup access. Use during testing, troubleshooting, or controlled author-facing deployments.">
                             F · Developer surface — shared ⬜
                             <SectionStatus state={sectionF_state} />
@@ -2987,7 +2997,7 @@ export function SetupStep5(props: SetupStep5Props) {
             {(q ? matchingSections.has("G") : true) && (() => {
                 const sectionG_state = sectionState("G");
                 return (
-                    <details className="gn-setup-advanced-section" open={isOpen("G")} onToggle={onSectionToggle("G")}>
+                    <details className="gn-setup-advanced-section gn-affinity-chat" data-affinity="chat" open={isOpen("G")} onToggle={onSectionToggle("G")}>
                         <summary title="Pulls instructions, sample questions, and trusted SQL from the upstream Genie space for local editing and pushback. Use as the strongest hallucination-reducer.">
                             G · Chat — Genie space sync 🟦
                             <SectionStatus state={sectionG_state} />
