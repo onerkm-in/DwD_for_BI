@@ -89,6 +89,9 @@ genieChatVisual/dist/
 plan.txt
 scripts/smoke-progressive-results.csv
 supervisor/supervisor_api_smoke.json
+.smoke_complex.py
+.iter_section_test*.log
+.deploy_tmp/
 
 # Temp image generation workspace (local-only)
 _TempTestingImages/Generated_ChatGPT/
