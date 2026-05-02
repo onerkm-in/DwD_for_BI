@@ -702,17 +702,64 @@ export function DomainPicker(props: { value: string; onChange: (v: string) => vo
     );
 }
 
+/**
+ * Session 53.AB — reusable clipboard helper for "Copy JSON" buttons.
+ * Tries navigator.clipboard.writeText first; falls back to a hidden
+ * textarea + document.execCommand("copy") for older PBI Desktop sandboxes
+ * that don't expose the Clipboard API.
+ */
+export function copyJsonToClipboard(pretty: string, onFeedback: (msg: string) => void) {
+    const fallback = () => {
+        try {
+            const ta = document.createElement("textarea");
+            ta.value = pretty;
+            ta.style.position = "fixed";
+            ta.style.opacity = "0";
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand("copy");
+            document.body.removeChild(ta);
+            onFeedback("Copied to clipboard");
+        } catch (e) {
+            onFeedback(`Copy failed (${(e as Error).message}). DevTools console has the JSON on window.__dwdInsightsSectionsJson.`);
+            try { (window as unknown as { __dwdInsightsSectionsJson?: string }).__dwdInsightsSectionsJson = pretty; } catch { /* sandboxed */ }
+        }
+    };
+    try {
+        const nav = navigator as unknown as { clipboard?: { writeText: (s: string) => Promise<void> } };
+        if (nav.clipboard?.writeText) {
+            nav.clipboard.writeText(pretty).then(
+                () => onFeedback("Copied to clipboard"),
+                () => fallback()
+            );
+        } else {
+            fallback();
+        }
+    } catch {
+        fallback();
+    }
+}
+
 export function CustomSectionPresetPicker(props: {
     currentDomain: string;
     onApplyDomain: (v: string) => void;
     onApplySections: (json: string) => void;
 }) {
     const [selectedId, setSelectedId] = React.useState("");
+    const [feedback, setFeedback] = React.useState<string | null>(null);
     const selected = CUSTOM_SECTION_PRESETS.find(p => p.id === selectedId);
     const apply = (preset: CustomSectionPreset | undefined) => {
         if (!preset) return;
         if (!props.currentDomain.trim()) props.onApplyDomain(preset.domain);
         props.onApplySections(JSON.stringify(preset.sections, null, 2));
+    };
+    const copyPreset = () => {
+        if (!selected) return;
+        const pretty = JSON.stringify(selected.sections, null, 2);
+        copyJsonToClipboard(pretty, msg => {
+            setFeedback(msg);
+            window.setTimeout(() => setFeedback(null), 2500);
+        });
     };
     return (
         <div className="gn-setup-preset-library">
@@ -736,7 +783,17 @@ export function CustomSectionPresetPicker(props: {
             >
                 Apply sections
             </button>
-            {selected && <span className="gn-setup-preset-library-desc">{selected.description}</span>}
+            <button
+                type="button"
+                className="gn-btn gn-btn--compact"
+                disabled={!selected}
+                onClick={copyPreset}
+                title={selected ? "Copy this preset's JSON to clipboard so you can tweak before applying" : "Pick a preset first"}
+            >
+                📋 Copy JSON
+            </button>
+            {selected && !feedback && <span className="gn-setup-preset-library-desc">{selected.description}</span>}
+            {feedback && <span className="gn-setup-preset-library-desc" style={{ color: "var(--gn-text)", fontWeight: 500 }}>{feedback}</span>}
         </div>
     );
 }
@@ -1053,6 +1110,7 @@ export function AiAssistedSuggestionPanel(props: {
     const [state, setState] = React.useState<"idle" | "loading" | "ready" | "error">("idle");
     const [suggestion, setSuggestion] = React.useState<InsightsConfigSuggestion | null>(null);
     const [errorMsg, setErrorMsg] = React.useState("");
+    const [copyFeedback, setCopyFeedback] = React.useState<string | null>(null);
     const autoFiredRef = React.useRef(false);
 
     const isEmpty = !props.currentDomain.trim()
@@ -1184,7 +1242,24 @@ export function AiAssistedSuggestionPanel(props: {
                         <button type="button" className="gn-pill gn-pill--primary" onClick={applyAll}>
                             Apply all (Domain + {suggestion.suggestedSections.length} section{suggestion.suggestedSections.length === 1 ? "" : "s"})
                         </button>
+                        <button
+                            type="button"
+                            className="gn-pill"
+                            onClick={() => {
+                                const pretty = JSON.stringify(suggestion.suggestedSections, null, 2);
+                                copyJsonToClipboard(pretty, msg => {
+                                    setCopyFeedback(msg);
+                                    window.setTimeout(() => setCopyFeedback(null), 2500);
+                                });
+                            }}
+                            title="Copy the suggested sections JSON to clipboard so you can tweak before pasting"
+                        >
+                            📋 Copy JSON
+                        </button>
                         <button type="button" className="gn-pill" onClick={dismiss}>Dismiss</button>
+                        {copyFeedback && (
+                            <span style={{ marginLeft: 8, fontSize: 12, color: "var(--gn-text-muted, #999)" }}>{copyFeedback}</span>
+                        )}
                     </div>
                 </div>
             )}
