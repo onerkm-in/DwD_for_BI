@@ -18,9 +18,9 @@ failure and prints which step failed.
 1. **Visual install** — `npm ci` in `genieChatVisual/` (skipped if `node_modules` already present).
 2. **Visual ESLint** — `--max-warnings=0` on `src/**/*.{ts,tsx}`.
 3. **Visual TypeScript** — `tsc --noEmit`.
-4. **Visual vitest** — full suite (currently 668/668).
+4. **Visual vitest** — full suite (currently 741/741).
 5. **Proxy install** — `npm ci` in `proxy/` (skipped if `node_modules` already present).
-6. **Proxy jest** — full suite (currently 103/103).
+6. **Proxy jest** — full suite (currently 112/112).
 7. **Credentials scan** — `scripts\Check-Credentials.ps1` looks for plaintext PATs / tokens.
 8. **Package** — `.\build.ps1` (lint + tsc + `pbiviz package`).
 9. **Smoke (live)** — `smoke-full.ps1` + `smoke-rls-ols.ps1` against the configured Databricks workspace.
