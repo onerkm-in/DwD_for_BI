@@ -1,11 +1,9 @@
-# agent.py builds the supervisor with langgraph.graph.StateGraph (manual
-# graph) instead of langgraph.prebuilt.create_react_agent. So we only
-# need the stable langgraph.graph API which is identical across versions
-# — no need to pin langgraph-prebuilt (which never shipped a 0.3.x
-# version on PyPI anyway). langgraph-checkpoint comes in transitively.
-mlflow==2.20.4
-langgraph==0.3.34
-langchain==0.3.27
-langchain-core==0.3.51
-databricks-langchain==0.5.1
-databricks-agents==0.20.0
+# Minimum-viable pin set. agent.py uses only the stable
+# `langgraph.graph` API (StateGraph, START, END, add_messages) and
+# `langchain_core.tools.@tool` — both unchanged across versions. So we
+# don't pin langgraph or langchain-core; let databricks-* pull whatever
+# it needs and accept the resulting transitive set. This avoids
+# ResolutionImpossible errors caused by tight cross-version pins.
+mlflow>=2.20
+databricks-langchain
+databricks-agents
