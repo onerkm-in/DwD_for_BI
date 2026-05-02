@@ -52,11 +52,17 @@ with mlflow.start_run(run_name="dwd-supervisor-agent"):
                 }
             ]
         },
+        # Pin the same coherent set we use locally — the serving-endpoint
+        # container will pip-install these. Mismatches here cause
+        # endpoint cold-starts to fail with the same ImportError
+        # langgraph.runtime / ExecutionInfo we hit in the notebook.
         pip_requirements=[
-            "mlflow>=2.18.0",
-            "databricks-langchain>=0.1.0",
-            "databricks-agents>=0.5.0",
-            "langgraph>=0.2.0",
+            "mlflow==2.20.4",
+            "langgraph==0.3.34",
+            "langchain==0.3.27",
+            "langchain-core==0.3.51",
+            "databricks-langchain==0.5.1",
+            "databricks-agents==0.20.0",
         ],
     )
 
