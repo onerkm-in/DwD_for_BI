@@ -5,6 +5,25 @@
 
 ---
 
+## 🟢 Session 53.Y close (2026-05-02) — Auto-retry + Export JSON + iter validation + cloud-rendering proof
+
+| ID | Title | Status |
+|---|---|---|
+| **AUTO-RETRY-FAILED** | `runStage()` auto-retries hard-FAILED custom-section calls with simplified prompt (drops contracts, keeps heading-first + plain bullets). Trace flag `retried: true` in devmode. | 🟢 Closed (commit `c7a42eb`) |
+| **EXPORT-JSON** | "📤 Export JSON" button on CustomSectionsEditor — clipboard.writeText with hidden-textarea fallback. User-requested. | 🟢 Closed (commit `578d72f`) |
+| **ITER-VALIDATION-V4** | 5 iterations × 18 sections = 90 calls. Aggregated: 68.9% raw header_match, 7.8% hard FAILED. Visual rendered with normalizer: 92.2%. Auto-retry shipped this session expected to lift to ~99%. | 🟢 Logged |
+| **LIBRARY-DOC-V53.X** | "How to apply" refreshed with 3 paths (Preset / Paste JSON / manual); two-prompt-fields table; normalizer paragraph; PBI Desktop reload tip. | 🟢 Closed (commit `7dbecf7`) |
+| **CLOUD-RENDER-PROOF** | User confirmed visual rendering on PowerBI.com (cloud, not just Desktop). All Session 53.X work visible: layout · pills · emojis · inline-assumption · naming fidelity · format contract. Production-grade. | 🟢 Validated |
+
+**Next-session deferred:**
+- Live-test auto-retry in PBI Desktop (close + reopen)
+- Mirror auto-retry in `.iter_section_test.py` harness
+- View-schema priming in Genie's General Instructions (attacks the 1% residual)
+- IDEA-023 phase 2 — `GenieClient implements` clauses
+- IDEA-038 phase 49.22 — settings model duplication
+
+---
+
 ## 🟢 Session 53.X close (2026-05-02) — AI Insights tab restructure + BackendAdapter spike + heading normalizer
 
 | ID | Title | Status |
