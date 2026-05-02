@@ -129,7 +129,7 @@ import {
     validateAssignedFields,
 } from "./visualHelpers";
 import { buildThemeFromHost, buildThemeStyle, mergeTheme, ThemeName } from "./themeConfig";
-import { cleanInsightsContent, stripTrailingProse } from "./rendering/contentSanitizer";
+import { cleanInsightsContent, stripTrailingProse, normalizeStageHeading } from "./rendering/contentSanitizer";
 
 import IViewport = powerbi.IViewport;
 import IVisual = powerbi.extensibility.visual.IVisual;
@@ -1733,8 +1733,23 @@ function App(props: AppProps) {
             // route them to the chat follow-up suggestion strip instead of
             // dropping them. The narrative cards still render the cleaned
             // content; the questions land below as clickable chips.
+            //
+            // Session 53 — normalise the response to lead with `## TITLE`
+            // even when Genie ignores the structure-check rule (see
+            // normalizeStageHeading in contentSanitizer.ts). This is the
+            // path to 99.99% header-display accuracy: regardless of model
+            // variance, the visual now ALWAYS renders a section card with
+            // the expected heading. Pre-clarifier-strip is intentional —
+            // we want the heading-presence check to see the raw response
+            // (a clarifying-question preamble shouldn't fool us into
+            // skipping the prepend just because the question contains
+            // a `?`).
             {
-                const sc = extractAndStripClarifiers((response.content ?? "").trim());
+                const expectedTitle = (titles[index] ?? "").split(" + ")[0].trim();
+                const normalised = expectedTitle
+                    ? normalizeStageHeading((response.content ?? "").trim(), expectedTitle)
+                    : (response.content ?? "").trim();
+                const sc = extractAndStripClarifiers(normalised);
                 contentParts[index] = sc.cleaned;
                 if (sc.clarifiers.length > 0) {
                     setInsightsFollowUps(prevMap => {

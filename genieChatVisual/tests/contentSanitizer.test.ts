@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+    normalizeStageHeading,
     stripTrailingProse,
     stripTrailingProseKeywordsOnly,
     stripHeadlineChrome,
@@ -159,6 +160,76 @@ describe('contentSanitizer', () => {
             const input = '## HEADLINE\nSITUATION: **$2.30M** sales. IMPLICATION: on-track.';
             const out = cleanInsightsContent(input);
             expect(out).toBe('## HEADLINE\n**$2.30M** sales. on-track.');
+        });
+    });
+
+    // Session 53 — guarantee section heading regardless of model variance.
+    describe('normalizeStageHeading', () => {
+        it('passes through content that already starts with the expected heading', () => {
+            const input = '## STRENGTHS\n- Office Supplies — $122K profit, 17% margin.';
+            expect(normalizeStageHeading(input, 'STRENGTHS')).toBe(input);
+        });
+
+        it('is case-insensitive on the existing heading', () => {
+            const input = '## strengths\n- Office Supplies — $122K profit, 17% margin.';
+            expect(normalizeStageHeading(input, 'STRENGTHS')).toBe(input);
+        });
+
+        it('strips a clarifying-question preamble that precedes the expected heading', () => {
+            const input = 'Would you prefer to see the top 3 results separately?\n\n## STRENGTHS\n- Body line.';
+            const out = normalizeStageHeading(input, 'STRENGTHS');
+            expect(out.startsWith('## STRENGTHS')).toBe(true);
+            expect(out).not.toMatch(/Would you prefer/);
+        });
+
+        it('strips a prose preamble that precedes the expected heading', () => {
+            const input = 'The sub-categories identified as investment candidates are listed below.\n\n## QUESTION-MARKS\n- Technology — share 8.4%.';
+            const out = normalizeStageHeading(input, 'QUESTION-MARKS');
+            expect(out.startsWith('## QUESTION-MARKS')).toBe(true);
+            expect(out).not.toMatch(/identified as investment candidates/);
+        });
+
+        it('prepends the heading when the response has no heading at all', () => {
+            const input = '- Office Supplies — $122K profit.\n- Technology — $145K profit.';
+            const out = normalizeStageHeading(input, 'STRENGTHS');
+            expect(out.startsWith('## STRENGTHS\n\n')).toBe(true);
+            expect(out).toMatch(/Office Supplies/);
+        });
+
+        it('leaves alone when the response leads with a DIFFERENT heading (author intent)', () => {
+            const input = '## TOP CONTRIBUTORS\n- A — 1.\n- B — 2.';
+            const out = normalizeStageHeading(input, 'STRENGTHS');
+            expect(out).toBe(input);
+        });
+
+        it('returns empty input unchanged (caller handles soft-fail)', () => {
+            expect(normalizeStageHeading('', 'STRENGTHS')).toBe('');
+            expect(normalizeStageHeading('   \n  ', 'STRENGTHS')).toBe('   \n  ');
+        });
+
+        it('is a no-op when expectedTitle is empty', () => {
+            const input = 'random text';
+            expect(normalizeStageHeading(input, '')).toBe(input);
+        });
+
+        it('handles `#` and `###` heading levels (R2 fix compatibility)', () => {
+            const input = '# STRENGTHS\n- Body.';
+            // Single `#` counts as a heading at level 1 — passes through.
+            expect(normalizeStageHeading(input, 'STRENGTHS')).toBe(input);
+        });
+
+        it('is idempotent (running twice yields same result)', () => {
+            const input = 'Preamble noise.\n\n## STRENGTHS\n- Body.';
+            const once = normalizeStageHeading(input, 'STRENGTHS');
+            const twice = normalizeStageHeading(once, 'STRENGTHS');
+            expect(twice).toBe(once);
+        });
+
+        it('handles the SQL-error-recovery case (no heading + Genie error preamble)', () => {
+            const input = 'Unable to compute the requested data due to schema mismatch.';
+            const out = normalizeStageHeading(input, 'WEAKNESSES');
+            expect(out.startsWith('## WEAKNESSES\n\n')).toBe(true);
+            expect(out).toMatch(/Unable to compute/);
         });
     });
 });

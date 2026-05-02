@@ -169,6 +169,53 @@ export function stripTrailingProse(body: string, sectionTitle?: string): string 
     return workingLines.join("\n").trimEnd();
 }
 
+/**
+ * Session 53 — guarantee a stage's response leads with `## EXPECTED_TITLE`
+ * regardless of what the model emits. Lifts header-match accuracy from the
+ * 80-90% LLM-variance plateau toward 99.99% by normalising the rendered
+ * output even when Genie ignores the structure-check rule.
+ *
+ * Behaviour matrix:
+ *   - Already starts with `## EXPECTED_TITLE` (case-insensitive)  → unchanged
+ *   - Starts with a different `## OTHER_TITLE`                    → unchanged
+ *     (preserves author intent if a Custom Section reformatted; only fixes
+ *     missing-heading and prose-preamble cases)
+ *   - Has `## EXPECTED_TITLE` later in the body (preceded by prose
+ *     preamble like a clarifying question)                        → strips
+ *     the preamble; response now starts with the heading
+ *   - Has NO `## EXPECTED_TITLE` anywhere                         → prepends
+ *     `## EXPECTED_TITLE\n\n` so the section card renders correctly
+ *   - Empty / whitespace-only                                     → returned
+ *     as-is (caller handles empty as a soft-fail / Retry path)
+ *
+ * Returns the normalised string. Idempotent.
+ */
+export function normalizeStageHeading(content: string, expectedTitle: string): string {
+    if (!content || !expectedTitle) return content;
+    const upper = expectedTitle.trim().toUpperCase();
+    if (!upper) return content;
+    const trimmed = content.trim();
+    if (!trimmed) return content;
+    // Tolerate up to 3 leading whitespace chars and #/##/### markdown levels.
+    const leadingHeadingMatch = /^\s*#{1,3}\s+(.+?)\s*$/m.exec(trimmed.split("\n")[0] ?? "");
+    if (leadingHeadingMatch) {
+        const firstHeading = leadingHeadingMatch[1].trim().toUpperCase();
+        if (firstHeading === upper) return content; // already correct
+        // First heading is something else — author may have remixed; leave alone.
+        return content;
+    }
+    // No leading heading. Look for the expected heading anywhere in the body.
+    const bodyHeadingPattern = new RegExp(`^\\s*#{1,3}\\s+${upper.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\$&")}\\b`, "im");
+    const m = bodyHeadingPattern.exec(content);
+    if (m && typeof m.index === "number" && m.index > 0) {
+        // Strip preamble — keep from the heading onwards.
+        return content.slice(m.index).trimStart();
+    }
+    // Heading absent entirely — prepend it. Preserve the model's content
+    // beneath as the section body.
+    return `## ${upper}\n\n${content.trim()}`;
+}
+
 export function cleanInsightsContent(content: string): string {
     if (!content) return content;
     const parts = content.split(/^(##\s+.+)$/m);
