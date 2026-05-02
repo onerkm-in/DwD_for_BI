@@ -3273,11 +3273,16 @@
     animation: gn-modal-in @gn-t-slow @gn-ease;
 
     /* IDEA-039 step 1.3 — right-docked drawer variant. Slides in from
-     * the right; full visual height; fixed width on wide visuals,
-     * fluid on narrow ones. P2 design reference from the high-fidelity
-     * mockups (Visual Configuration Sidebar). */
+     * the right; full visual height; fluid width on all sizes.
+     *
+     * Session 53.Y — bumped width from clamp(480px, 72vw, 980px) to
+     * clamp(480px, 92vw, 1600px) per user feedback ("can we make the
+     * setting screen even wider, let it touch the right side edge"). The
+     * drawer now spans nearly the full visual width on typical PBI canvas
+     * sizes while preserving a small left gutter so the chart panel
+     * underneath stays partly visible (helps re-orient when closing). */
     &.gn-modal--drawer {
-        width: clamp(480px, 72vw, 980px);
+        width: clamp(480px, 92vw, 1600px);
         max-width: 100%;
         height: 100%;
         max-height: 100%;
@@ -3513,7 +3518,10 @@
 
 .gn-modal--setup .gn-setup-panel {
     width: 100%;
-    max-width: 1240px;
+    /* Session 53.Y — bumped from 1240px to 1560px so the inner setup
+     * panel fills the wider drawer (drawer max is now 1600px) instead
+     * of leaving a gap on each side. */
+    max-width: 1560px;
     margin: 0 auto;
     min-width: 0;
 }
@@ -5275,18 +5283,37 @@
 // Step-level UI (48.6) — search bar (sticky), summary card with toolbar,
 // import/diff/reset modals.
 .gn-setup-step-search {
+    /* Session 53.Y — search bar redesigned for visibility per user feedback
+     * ("not standing out, goes unnoticeable"). Now uses an accent-coloured
+     * left border, a leading 🔍 icon via ::before, and a focus ring so it's
+     * obvious the box is interactive. */
     position: sticky;
     top: 0;
     z-index: 4;
-    background: @gn-bg;
-    padding: 6px 10px;
-    border: 1px solid @gn-border-subtle;
+    background: @gn-surface-2, rgba(176, 124, 255, 0.06);
+    padding: 10px 12px;
+    border: 1px solid @gn-border;
+    border-left: 4px solid #b07cff;
     border-radius: @gn-radius-sm;
-    margin-bottom: 8px;
-    font-size: 12px;
+    margin-bottom: 12px;
+    font-size: 13px;
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 10px;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+    transition: border-color 120ms ease, box-shadow 120ms ease;
+
+    &::before {
+        content: "🔍";
+        font-size: 14px;
+        opacity: 0.85;
+        flex: 0 0 auto;
+    }
+
+    &:focus-within {
+        border-color: #b07cff;
+        box-shadow: 0 0 0 3px rgba(176, 124, 255, 0.25);
+    }
 
     > input {
         flex: 1 1 auto;
@@ -5294,24 +5321,56 @@
         background: transparent;
         outline: none;
         font: inherit;
+        font-weight: 500;
         min-width: 0;
+        padding: 2px 0;
+
+        &::placeholder {
+            color: @gn-text-muted;
+            opacity: 0.85;
+            font-style: italic;
+        }
     }
 
     .gn-setup-step-search-hits {
-        font-size: 10px;
-        color: @gn-text-muted;
+        font-size: 11px;
+        font-weight: 600;
+        color: #b07cff;
+        background: rgba(176, 124, 255, 0.12);
+        padding: 2px 8px;
+        border-radius: 10px;
         white-space: nowrap;
     }
 
     .gn-setup-step-search-clear {
         background: transparent;
         border: none;
-        font-size: 16px;
+        font-size: 18px;
         color: @gn-text-muted;
         cursor: pointer;
         line-height: 1;
         padding: 0 4px;
-        &:hover { color: @gn-text; }
+        border-radius: 4px;
+        &:hover { color: @gn-text; background: rgba(255, 255, 255, 0.06); }
+    }
+}
+
+/* Expand all / Collapse all toolbar inside HybridPreview. */
+.gn-setup-hybrid-preview-toolbar {
+    display: flex;
+    gap: 6px;
+    margin: 6px 0 10px;
+
+    > button {
+        padding: 4px 10px;
+        font-size: 12px;
+        background: transparent;
+        border: 1px solid @gn-border-subtle;
+        border-radius: 4px;
+        color: inherit;
+        cursor: pointer;
+        transition: background 120ms ease, border-color 120ms ease;
+        &:hover { background: rgba(255, 255, 255, 0.05); border-color: rgba(255, 255, 255, 0.2); }
     }
 }
 

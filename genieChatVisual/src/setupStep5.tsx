@@ -1194,6 +1194,10 @@ export function AiAssistedSuggestionPanel(props: {
 
 export function HybridPreview(props: { domain: string; customSectionsJson: string }) {
     const customSections = parseCustomSections(props.customSectionsJson);
+    // Session 53.Y — per-stage open state so Expand-All / Collapse-All
+    // buttons can drive every <details> at once. Bumping `bulkVersion`
+    // forces a re-render that re-evaluates each details' `open` prop.
+    const [stageOpenMap, setStageOpenMap] = React.useState<Record<number, boolean>>({});
     if (!props.domain.trim() && customSections.length === 0) return null;
     // Build a synthetic context with placeholders so the preview shows what
     // the AI prompt will look like at runtime. Real bindings populate the
@@ -1213,6 +1217,12 @@ export function HybridPreview(props: { domain: string; customSectionsJson: strin
         "viewer" as Parameters<typeof buildHybridInsightsStagePrompts>[3],
         { enabled: true, charts: true, stats: true, reporting: true }
     );
+    const expandAll = () => {
+        const all: Record<number, boolean> = {};
+        for (let i = 0; i < stages.titles.length; i++) all[i] = true;
+        setStageOpenMap(all);
+    };
+    const collapseAll = () => setStageOpenMap({});
     return (
         <details className="gn-setup-hybrid-preview">
             <summary>🔍 Preview synthesized prompt ({stages.titles.length} stages)</summary>
@@ -1221,8 +1231,23 @@ export function HybridPreview(props: { domain: string; customSectionsJson: strin
                     What the AI will receive at runtime, with <code>[bound dimensions]</code>
                     and <code>[bound measures]</code> replaced by your actual Power BI bindings.
                 </p>
+                <div className="gn-setup-hybrid-preview-toolbar">
+                    <button type="button" onClick={expandAll} title="Open every stage prompt below">⬇ Expand all stages</button>
+                    <button type="button" onClick={collapseAll} title="Close every stage prompt below">⬆ Collapse all stages</button>
+                </div>
                 {stages.titles.map((t, i) => (
-                    <details key={i} className="gn-setup-hybrid-preview-stage">
+                    <details
+                        key={`${i}-${stageOpenMap[i] ? "o" : "c"}`}
+                        className="gn-setup-hybrid-preview-stage"
+                        open={!!stageOpenMap[i]}
+                        onToggle={(e) => {
+                            // Sync per-stage state when user clicks the row directly
+                            // so Expand/Collapse-all and individual clicks stay
+                            // consistent.
+                            const isOpen = (e.currentTarget as HTMLDetailsElement).open;
+                            setStageOpenMap(prev => ({ ...prev, [i]: isOpen }));
+                        }}
+                    >
                         <summary><strong>Stage {i + 1}</strong> — {t}</summary>
                         <pre>{stages.stages[i]}</pre>
                     </details>

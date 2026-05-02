@@ -196,7 +196,19 @@ interface SendOptions {
     contextText?: string;
 }
 
-export class GenieClient {
+// IDEA-023 phase 2 — GenieClient is the canonical implementation of the
+// SingleSpaceBackend + SupervisorBackend + BackendExtras interfaces. The
+// `implements` clause is informational rather than enforced at runtime —
+// it lets the compiler catch signature drift between the public surface
+// here and the contract exported from `./backend/BackendAdapter`. Future
+// connectors (BedrockBackend, OpenAIBackend, FabricBackend) will conform
+// to the same shape so the visual can swap them via BackendFactory.
+//
+// Note: The interfaces are imported via type-only import to avoid creating
+// a runtime dependency on the backend folder (which is otherwise pure types).
+import type { SingleSpaceBackend, SupervisorBackend, BackendExtras } from "./backend/BackendAdapter";
+
+export class GenieClient implements SingleSpaceBackend, SupervisorBackend, BackendExtras {
     private config: GenieConfig;
     private activeXhrs: XMLHttpRequest[] = [];
 

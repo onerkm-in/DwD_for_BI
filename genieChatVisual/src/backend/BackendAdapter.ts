@@ -47,6 +47,7 @@ import {
     AssistantIntent,
     AssistantHomePayload,
     AssistantProfileMetadata,
+    AssistantRouteMeta,
     ConfidenceRequest,
     ConfidenceResult,
     GenieFeedbackPayload,
@@ -57,21 +58,21 @@ import {
     ProxyHealthInfo,
     SupervisorStreamCallbacks,
     SupervisorStreamResult,
-    UserMode,
 } from "../genie";
 
 /**
- * Result of starting or continuing a conversation. Backends MUST normalize
- * to this shape regardless of upstream API. For supervisor responses that
- * are synchronous (return a final answer on start), the synthesized result
- * is JSON-packed into messageId so the visual's polling loop can unpack
- * without an extra round-trip.
+ * Result of starting or continuing a conversation. Mirrors GenieClient's
+ * `ConversationStartResult` so existing callers don't break. Backends MUST
+ * normalize to this shape regardless of upstream API. For supervisor
+ * responses that are synchronous (return a final answer on start), the
+ * synthesized result is JSON-packed into messageId so the visual's polling
+ * loop can unpack without an extra round-trip.
  */
 export interface ConversationResult {
     conversationId: string;
     messageId: string;
-    /** Optional route metadata describing which downstream backend(s) handled the request (supervisor connectors). */
-    route?: { type: string; profile?: string; spaces?: string[] };
+    /** Route metadata describing which downstream backend(s) handled the request. Re-uses Genie's existing AssistantRouteMeta shape for compatibility. */
+    route?: AssistantRouteMeta;
 }
 
 export interface ConversationOptions {
@@ -80,16 +81,17 @@ export interface ConversationOptions {
     contextText?: string;
 }
 
-/** Pluggable progress callback invoked once per poll interval. */
-export interface ProgressCallback {
-    (status: { state: string; detail?: string; pollCount: number; elapsedMs: number }): void;
-}
-
-export interface WaitOptions {
-    pollIntervalMs?: number;
-    timeoutMs?: number;
-    onProgress?: ProgressCallback;
-}
+/**
+ * Progress callback signature matches GenieClient.waitForMessageWithProgress
+ * today — receives the raw upstream status string ("PENDING_WAREHOUSE",
+ * "ASKING_AI", "EXECUTING_QUERY", etc.). Callers wrap this with a
+ * label-formatter (`formatGenieStatus`) for UI display.
+ *
+ * Future cleanup (post phase 3): widen to a structured event so backends
+ * can convey poll count + elapsed without parsing strings. Out of scope
+ * for the conformance phase since GenieClient already shipped.
+ */
+export type ProgressCallback = (status: string) => void;
 
 /**
  * SINGLE-SPACE CONNECTOR — one upstream backend. The visual orchestrates
@@ -105,13 +107,19 @@ export interface WaitOptions {
  * Future SingleSpaceBackend implementations can sit in their own file
  * (e.g. `BedrockBackend.ts`) and be selected by a BackendFactory.
  */
+/* Note on signature widths: callers in the existing codebase pass either
+ * a request string OR an arbitrary object (the supervisor packs JSON
+ * payloads, the visual passes pre-built request structs). Until the next
+ * cleanup pass, this interface accepts `any` for `request` so GenieClient
+ * conforms without breaking any caller. The contract intent is captured
+ * in the JSDoc — `string | { content: string }` is the canonical happy path. */
 export interface SingleSpaceBackend {
     /** Start a new conversation thread. Returns conversation + first message ID. */
-    startConversation(request: string | { content: string }, options?: ConversationOptions): Promise<ConversationResult>;
+    startConversation(request: any, options?: ConversationOptions): Promise<ConversationResult>;
     /** Continue an existing conversation thread. */
-    sendMessage(conversationId: string, request: string | { content: string }, options?: ConversationOptions): Promise<ConversationResult>;
+    sendMessage(conversationId: string, request: any, options?: ConversationOptions): Promise<ConversationResult>;
     /** Poll until the message reaches a terminal state (COMPLETED / FAILED / CANCELLED). */
-    waitForMessageWithProgress(conversationId: string, messageId: string, options?: WaitOptions): Promise<GenieMessage>;
+    waitForMessageWithProgress(conversationId: string, messageId: string, onProgress?: ProgressCallback): Promise<GenieMessage>;
     /** Abort all in-flight requests. */
     cancel(): void;
     /** Cheap connectivity probe — usually a /health-style call. */
@@ -119,7 +127,7 @@ export interface SingleSpaceBackend {
     /** End-to-end probe — small known-answer query. */
     testQuestion(question?: string): Promise<{ ok: boolean; detail: string }>;
     /** Optional: fetch suggested questions / capability cards (Genie home payload). Implementations that don't support this should resolve to an empty payload. */
-    getHome(context: unknown): Promise<AssistantHomePayload>;
+    getHome(context: any): Promise<AssistantHomePayload>;
 }
 
 /**
@@ -136,8 +144,8 @@ export interface SingleSpaceBackend {
  *   - A homegrown LangGraph / LlamaIndex orchestrator
  */
 export interface SupervisorBackend extends Omit<SingleSpaceBackend, "getHome"> {
-    /** Streaming variant — receive per-helper progress events as the supervisor fans out. */
-    startSupervisorStream(content: string, options: ConversationOptions, callbacks: SupervisorStreamCallbacks): Promise<SupervisorStreamResult>;
+    /** Streaming variant — receive per-helper progress events as the supervisor fans out. Signature matches GenieClient: `(content, callbacks, contextText?)`. */
+    startSupervisorStream(content: string, callbacks: SupervisorStreamCallbacks, contextText?: string): Promise<SupervisorStreamResult>;
     /** List of downstream profiles/spaces this supervisor can route to. */
     getProfiles(): Promise<AssistantProfileMetadata[]>;
 }
@@ -151,8 +159,10 @@ export interface BackendExtras {
     submitFeedback?(payload: GenieFeedbackPayload): Promise<boolean>;
     saveHistory?(entry: GenieHistoryEntry): Promise<void>;
     getHistory?(payload: GenieHistoryPayload): Promise<GenieHistoryEntry[]>;
-    evaluateConfidence?(req: ConfidenceRequest): Promise<ConfidenceResult>;
-    suggestInsightsConfig?(args: { dims: string[]; meas: string[]; sampleRows?: unknown; userMode?: UserMode }): Promise<InsightsConfigSuggestion>;
+    /** Two-phase confidence: phase-1 fires synchronously (rule-based), phase-2 callback fires when LLM-based reasoning completes. Signature matches GenieClient. */
+    evaluateConfidence?(payload: ConfidenceRequest, onPhase1: (result: ConfidenceResult) => void, onPhase2?: (result: ConfidenceResult) => void): void;
+    /** AI-assisted introspection of bound dimensions/measures — proposes domain label + custom sections. Signature matches GenieClient. */
+    suggestInsightsConfig?(args: { measures: string[]; dimensions: string[]; sampleContext?: string }): Promise<InsightsConfigSuggestion>;
     checkProxyHealth?(): Promise<ProxyHealthInfo>;
 }
 
