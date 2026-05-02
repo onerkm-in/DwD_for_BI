@@ -2540,13 +2540,26 @@ app.post('/supervisor/conversations/start', async (req, res) => {
             request.end();
         });
 
-        // Normalise to the same shape genie.ts expects
+        // Normalise to the same shape genie.ts expects.
+        // Supports four upstream response shapes:
+        //   1. ChatCompletionResponse  → data.choices[0].message.content
+        //   2. ChatAgentResponse        → data.messages[<last assistant>].content
+        //   3. Mosaic legacy output     → data.output.content
+        //   4. Bare content string      → data.content
+        // Falls back to stringifying the whole payload as a debug aid.
         const convId  = data.conversation_id || `sv-${Date.now()}`;
         const msgId   = data.message_id      || `sv-msg-${Date.now()}`;
-        const answer  = data.choices?.[0]?.message?.content
-                     || data.output?.content
-                     || data.content
-                     || JSON.stringify(data);
+        let answer = data.choices?.[0]?.message?.content
+                  || data.output?.content
+                  || data.content;
+        if (!answer && Array.isArray(data.messages) && data.messages.length) {
+            // ChatAgentResponse — take the last assistant message
+            const lastAssistant = [...data.messages].reverse().find(
+                m => m && (m.role === 'assistant' || !m.role)
+            );
+            answer = lastAssistant?.content;
+        }
+        if (!answer) answer = JSON.stringify(data);
 
         storeConversation(convId, resolved.profile.endpoint, resolved.name);
         console.log(`[supervisor/start] profile=${resolved.name} conv=${convId}`);
