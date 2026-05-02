@@ -37,7 +37,7 @@
         "supervisor": {
             "type": "supervisor-local",
             "agentName": "UniBridge AI Supervisor",
-            "synthesisEndpoint": "databricks-meta-llama-3-3-70b-instruct",
+            "synthesisEndpoint": "databricks-meta-llama-3.1-405b-instruct",
             "spaces": [],
             "crossDomainNotes": [
                 "Optional free-form notes the supervisor passes to its synthesis prompt to help it reconcile data from multiple sources. Example: 'Numbers from the operations source are monthly aggregates rounded to 2 decimals, while the order source is line-level — small variances under 1% are normal.'"

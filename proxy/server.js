@@ -558,18 +558,38 @@ function _databricksRequestOnce(profile, method, urlPath, body) {
  * so this fully covers the AI Insights stale-keep-alive failure mode.
  */
 async function databricksRequest(profile, method, urlPath, body) {
-    try {
-        return await _databricksRequestOnce(profile, method, urlPath, body);
-    } catch (err) {
-        const upper = String(method || '').toUpperCase();
-        if (upper === 'GET' && isTransientNetError(err)) {
-            console.warn('[databricksRequest] retry-once', upper, urlPath, err.code || err.message);
-            // Brief pause so the keep-alive pool has a chance to drop the
-            // bad socket before we redial.
-            await new Promise(r => setTimeout(r, 250));
-            return _databricksRequestOnce(profile, method, urlPath, body);
+    const upper = String(method || '').toUpperCase();
+    // 429 retry-with-exponential-backoff. Genie enforces ~5 req/min/workspace;
+    // supervisor fan-out across 3-4 helpers reliably trips this on the second
+    // consecutive call. Retrying is safe for both GET and POST against 429
+    // because Databricks rejects the request before any state mutation —
+    // unlike a partial-success POST where retry is unsafe. Backoff: 1s, 2s, 4s.
+    const RATE_LIMIT_RETRIES = 3;
+    let attempt = 0;
+    for (;;) {
+        try {
+            return await _databricksRequestOnce(profile, method, urlPath, body);
+        } catch (rawErr) {
+            /** @type {any} */
+            const err = rawErr;
+            const msg = String(err?.message || '');
+            const is429 = /Databricks\s+429/i.test(msg) || /REQUEST_LIMIT_EXCEEDED/i.test(msg);
+            if (is429 && attempt < RATE_LIMIT_RETRIES) {
+                const delayMs = 1000 * Math.pow(2, attempt);
+                console.warn(`[databricksRequest] 429 retry ${attempt + 1}/${RATE_LIMIT_RETRIES} in ${delayMs}ms`, upper, urlPath);
+                await new Promise(r => setTimeout(r, delayMs));
+                attempt++;
+                continue;
+            }
+            if (upper === 'GET' && isTransientNetError(err)) {
+                console.warn('[databricksRequest] retry-once', upper, urlPath, err.code || err.message);
+                // Brief pause so the keep-alive pool has a chance to drop the
+                // bad socket before we redial.
+                await new Promise(r => setTimeout(r, 250));
+                return _databricksRequestOnce(profile, method, urlPath, body);
+            }
+            throw err;
         }
-        throw err;
     }
 }
 
@@ -1959,7 +1979,13 @@ function scrubInternalJargon(text) {
 }
 
 async function synthesizeSupervisorAnswer(supervisorProfile, question, spaceResults) {
-    const configuredEndpoint = supervisorProfile.synthesisEndpoint || 'databricks-meta-llama-3-3-70b-instruct';
+    // Default to a known-existing Databricks foundation-model endpoint.
+    // Was `databricks-meta-llama-3-3-70b-instruct` which was decommissioned
+    // and now returns ENDPOINT_NOT_FOUND on synthesis. The 405b variant is
+    // the closest current Llama generation in the public Databricks
+    // foundation-model catalog. Override per-deployment via
+    // supervisorProfile.synthesisEndpoint when a different model is preferred.
+    const configuredEndpoint = supervisorProfile.synthesisEndpoint || 'databricks-meta-llama-3.1-405b-instruct';
     const successful = spaceResults.filter(r => r.ok);
 
     // Build source blocks with friendly display names + domain hints. The
@@ -2085,13 +2111,14 @@ async function runLocalSupervisor(supervisorProfile, content, onEvent) {
     emit({ type: 'fanout.start', helpers: helperMeta });
 
     // Stagger space calls to stay under the Genie 5 req/min/workspace rate
-    // limit when fanning out. 350ms held for single supervisor calls but
-    // collapsed under iterative load (4 helpers × 5 calls/min = 20+ Genie
-    // requests/min, well over the 5/min limit) — observed in the smoke
-    // battery as cascading helper failures across consecutive supervisor
-    // calls. Bumped to 800ms which spaces a 4-helper fan-out across ~3.2s,
-    // keeping the rolling per-minute count comfortably under the cap.
-    const STAGGER_MS = supervisorProfile.staggerMs ?? 800;
+    // limit when fanning out. History: 350ms (single-call fine, iterative
+    // load broke) → 800ms (still tripped 429s in live testing on consecutive
+    // supervisor calls — the rolling 60s window catches start-conversation +
+    // poll bursts from the *previous* call still in flight) → 2000ms.
+    // 2000ms spaces a 4-helper fan-out across 8s; combined with the new
+    // 429 retry-with-backoff in databricksRequest, the supervisor now
+    // recovers gracefully even if a burst happens to land on the limit.
+    const STAGGER_MS = supervisorProfile.staggerMs ?? 2000;
     const startedAt = Date.now();
     const staggeredPromises = spaces.map((space, i) => {
         const meta = helperMeta[i];
