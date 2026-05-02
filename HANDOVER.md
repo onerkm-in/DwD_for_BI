@@ -15,6 +15,44 @@
 
 ---
 
+### Session 53.AA — IDEA-023 phase 3 close (BackendFactory dispatch — plug-and-play architecturally complete)
+
+**Summary:** Closes the 3-phase BackendAdapter migration. Visual no longer instantiates GenieClient directly; all 5 call sites now go through `createBackend(config)`. Adding a new connector (Bedrock, OpenAI, Fabric Copilot) is now: new file + new factory case. Zero visual.tsx changes. 1 commit.
+
+**`src/backend/BackendFactory.ts` (`7693513`):**
+- `[NEW]` `createBackend(config) → AnyBackend` — dispatches on `connectionMode`. Today every mode resolves to GenieClient (which still switches internally on connectionMode); future commits add per-mode files (real BedrockBackend when IDEA-019 lands, etc.).
+- `[NEW]` `connectorKindFor(config) → "single-space" | "supervisor"` — for callers needing the shape distinction up front.
+
+**`src/backend/BackendAdapter.ts` AnyBackend refinement:**
+- Was a union (`SingleSpaceBackend | SupervisorBackend`) which TypeScript narrowed to common-surface only — that hid `getHome` and `startSupervisorStream` from callers despite GenieClient implementing both. Now an intersection where single-space methods are required, supervisor-only methods are optional, BackendExtras are optional. Reflects runtime reality.
+
+**`src/visual.tsx` — 5 sites swapped:**
+- `clientMap` (per-space adapter map) — `Map<SpaceKey, AnyBackend>`
+- proxy health probe
+- profile listing in setup
+- connectivity check
+- test question
+
+**3-phase migration complete:**
+| Phase | Commit | What landed |
+|---|---|---|
+| 1 (spike) | `df164cd` | Interfaces + connector stubs + ADR-0007 |
+| 2 (conformance) | `c9e82bc` | `GenieClient implements …` for compiler enforcement |
+| 3 (dispatch) | `7693513` | `createBackend()` factory + visual.tsx swap |
+
+After phase 3, the product-vision plug-and-play story is **architecturally real** — *"single connector and supervisor connector now we are connecting to genie tomorrow we may enhance it to connect to AWS bedrock"* now means a one-file change rather than a cross-file refactor.
+
+**State at close:** Working tree clean. Branch `feature/setup-advanced-fields` 1 commit ahead of pre-Session-53.AA baseline. tsc + eslint clean. vitest 752 (no change). proxy jest 112 (no change). `.pbiviz` 288.7 KB. Cycle monitor still alive (proxy uptime ~12000s, mem 34.9 MB, zero errors).
+
+**Caveats / next-session priorities:**
+1. Live-test all Session 53.X→.AA work in PBI Desktop (close + reopen).
+2. Re-run iter test (`.iter_section_test.py`) — now mirrors visual; expected ~99% visual rate.
+3. Implement BedrockBackend / OpenAIBackend properly when IDEA-019 cloud-AI creds land — slot into `createBackend()` factory.
+4. IDEA-038 phase 49.22 — settings model duplication (insightsXxx vs chatXxx separate fields).
+5. Add a vitest case for BackendFactory.createBackend() — verify it returns an AnyBackend-shaped object.
+
+---
+
 ### Session 53.Z — IDEA-023 phase 2 conformance + Expand-All / Search redesign / wider drawer + iter harness mirror
 
 **Summary:** Continuation of Session 53.Y. 4 user-facing UX fixes shipped + IDEA-023 phase 2 architectural milestone + iter test harness updated to mirror visual reality. 4 commits.
