@@ -1,13 +1,10 @@
-# Pinned to the exact combo used by Databricks's Multi-Agent Supervisor
-# cookbook. Earlier attempt with langgraph >= 0.6 hit a version-skew bug
-# where pip merged `langgraph` and `langgraph-prebuilt` package layouts
-# on disk and `tool_node.py` ended up importing `ExecutionInfo` from a
-# `runtime.py` that didn't have it. Pinning to 0.3.x (which preceded the
-# clean namespace-package split) avoids that class entirely.
+# agent.py builds the supervisor with langgraph.graph.StateGraph (manual
+# graph) instead of langgraph.prebuilt.create_react_agent. So we only
+# need the stable langgraph.graph API which is identical across versions
+# — no need to pin langgraph-prebuilt (which never shipped a 0.3.x
+# version on PyPI anyway). langgraph-checkpoint comes in transitively.
 mlflow==2.20.4
 langgraph==0.3.34
-langgraph-prebuilt==0.3.4
-langgraph-checkpoint==2.0.10
 langchain==0.3.27
 langchain-core==0.3.51
 databricks-langchain==0.5.1
