@@ -26,10 +26,17 @@ The AI Insights tab is **driven by the Setup tab**, not by chat input. Two ways 
 
 ### How to apply changes
 
-1. Paste the JSON or prompt into the right field.
-2. Save the visual settings (close + reopen the report or click Save in the Setup tab modal).
-3. On the AI Insights tab, click the **Apply / Refresh AI Insights** toggle (or wait out the 30-min cache TTL).
-4. The cards re-render with your framework's headings.
+1. **Open the existing JSON field first** — the bundled PBIP (`PBI/DwD_PBI_Demo.pbip`) ships with a baked-in `insightsCustomSections` value (REGIONAL BREAKDOWN / CATEGORY MIX / OPPORTUNITIES). **Select all + delete** before pasting your new JSON, otherwise yours appends to a JSON the parser then can't read.
+2. Paste your JSON into the **Custom Insights Sections (JSON)** field (or the prompt into the **AI Insights Prompt (Advanced override)** field).
+3. **Save** the visual settings (Save button at the bottom of the Setup modal, or close + reopen the report).
+4. On the AI Insights tab, click the **🔄 refresh** icon next to the timestamp (or toggle `refreshInsights` in Setup → Section A).
+5. The cards re-render. Pipeline order: HEADLINE+KPI → TRENDS → **(your custom sections)** → RISKS → RECOMMENDED ACTIONS.
+
+**If your sections don't appear**, it's almost always one of:
+- The PBIP-preset value wasn't deleted before paste (now you have malformed JSON).
+- Settings weren't saved.
+- Cache served the previous result — flip `refreshInsights` to bust it.
+- Pasted into the wrong field (e.g. AI Insights Prompt advanced override instead of Custom Sections JSON, or vice versa).
 
 **Tips for cleanest output:**
 
