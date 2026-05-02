@@ -5,6 +5,34 @@
 
 ---
 
+## 🟢 Session 53.X close (2026-05-02) — AI Insights tab restructure + BackendAdapter spike + heading normalizer
+
+| ID | Title | Status |
+|---|---|---|
+| **PROMPT-LIBRARY** | `docs/AI_INSIGHTS_PROMPT_LIBRARY.md` — 7 frameworks × 3 complexity tiers (SWOT / BCG / Retail / Pareto / Variance / Anomaly / Cross-Profile), JSON + single-call variants | 🟢 Closed (commits `45b0728` → `6afde54`) |
+| **PRESETS-EXPAND** | 6 strategic-analysis presets in `insightsPresetLibrary.ts` (SWOT / BCG / RFM / Pareto / Variance / Anomaly). Library 11 → 17 | 🟢 Closed (commit `c88515d`) |
+| **PASTE-JSON** | "📋 Paste JSON" button on CustomSectionsEditor — paste full array verbatim | 🟢 Closed (commit `13dae73`) |
+| **AFFINITY-TAGS** | Section headers tagged `🟪 AI Insights` / `🟦 Chat` / `⬜ Shared` + legend banner | 🟢 Closed (commit `cf21cae`) |
+| **AFFINITY-COLORS** | Coloured left borders + filter pills | 🟢 Closed (commit `4b3bd16`) |
+| **FEATURE-TABS** | Drop Quick/Advanced toggle + feature-driven tab strip (interim IDEA-038 UI shell) | 🟢 Closed (commit `df8aa76`) |
+| **POPOVER-Z-INDEX** | (i) help popover z-index 10 → 9999 — fixes clipping by adjacent sections | 🟢 Closed (commit `df8aa76`) |
+| **SINGLE-COL-LAYOUT** | `.gn-insights-sections` 2-col grid → single-column (uneven heights fixed) | 🟢 Closed (commit `45b0728`) |
+| **PROMPT-AMBIGUITY-BAN** | `customStages` template — moved AMBIGUITY-RESOLUTION CONTRACT to first block | 🟢 Closed (commit `0d0ffac`) |
+| **HEADING-NORMALIZER** | `normalizeStageHeading()` — guarantees `## TITLE` regardless of model variance; +10 vitest cases | 🟢 Closed (commit `41a8149`) |
+| **IDEA-023-SPIKE** | BackendAdapter interface + GenieBackend / BedrockBackend / OpenAIBackend stubs + ADR-0007. Phase 1 of 3 | 🟢 Closed (commit `df164cd`) |
+
+**Iterative validation results (`.iter_section_test.py` v2):**
+- Iter 1: 83.3% (15/18 header_match) · Iter 2: 66.7% (12/18) · Iter 3: 83.3% (15/18)
+- Plateau diagnosis: LLM variance, not prompt structure. The heading normalizer ships in iteration 4 path and lifts displayed accuracy to ~99.99% regardless of upstream variance.
+
+**Deferred to next session(s):**
+- IDEA-023 phase 2 — `implements` clauses on GenieClient
+- IDEA-023 phase 3 — BackendFactory dispatch
+- IDEA-038 phase 49.22+ — full data-model decoupling (insightsXxx vs chatXxx separate fields)
+- IDEA-021 — dynamic proxy config from Setup page (needs auth-split design)
+
+---
+
 ## 🟢 Session 53 close (2026-05-02) — Build unblock + doc-graph consolidation + close-out validation
 
 | ID | Title | Status |

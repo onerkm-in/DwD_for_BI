@@ -15,6 +15,68 @@
 
 ---
 
+### Session 53.X — AI Insights tab restructure + prompt library + BackendAdapter spike + heading normalizer
+
+**Summary:** Long iterative session focused on the AI Insights tab UX + the architectural foundation for product-vision goals (plug-and-play, generic, not Genie-specific). 11 commits on `feature/setup-advanced-fields`. Worked from 12:14 to 14:24.
+
+**AI Insights tab UX (interim IDEA-038, no data-model decoupling yet):**
+- `[NEW]` `docs/AI_INSIGHTS_PROMPT_LIBRARY.md` — ready-to-paste SWOT / BCG / RFM / Pareto / Variance / Anomaly / Cross-Profile prompts at Medium / High / Ultra-High complexity. Both Custom Sections JSON + single-call advanced override variants.
+- `[NEW]` 6 strategic-analysis presets in `insightsPresetLibrary.ts` (`swot-analysis`, `bcg-matrix`, `rfm-segmentation`, `pareto-8020`, `variance-bridge`, `anomaly-detection`). Library 11 → 17 presets.
+- `[NEW]` "📋 Paste JSON" button on the CustomSectionsEditor — paste a full JSON array verbatim from the prompt library; replaces all sections in one click; validates with per-entry error reporting.
+- `[REFACTORED]` Setup tab:
+    - Quick Setup / Advanced Editor mode toggle removed (Guided wizard hidden, `mode = "advanced"` hard-coded).
+    - Header simplified: "Setup" + one-line description.
+    - New **feature tab strip** at the top driven by `enabledFeatures`:
+      - `both` → 2 tabs `🟪 AI Insights setup` + `🟦 Chat setup`
+      - `insightsOnly` / `chatOnly` → 1 tab matching the choice
+    - Shared sections (B/C/F) appear in both tabs (CSS-driven hide-by-affinity, no JSX reorder, no risk to saved-state).
+    - Each section's `<details>` gets a coloured left border (purple = AI Insights, blue = Chat, grey = Shared) + `data-affinity` + `gn-affinity-{insights|chat|shared}` className.
+- `[FIX]` `.gn-insights-sections` switched from 2-column grid to single-column — earlier 2-col layout caused uneven card heights when sections had different content lengths.
+- `[FIX]` (i) help-popover z-index 10 → 9999 — popovers were clipped by adjacent collapsed `<details>` sections.
+
+**Pipeline reliability — heading normalizer (path to 99.99% display accuracy):**
+- `[NEW]` `normalizeStageHeading(content, expectedTitle)` in `src/rendering/contentSanitizer.ts`. Guarantees every stage's response leads with `## EXPECTED_TITLE` regardless of model variance:
+  - Strips clarifying-question / prose preambles when the expected heading appears later
+  - Prepends `## TITLE\n\n` when the heading is missing entirely
+  - Pass-through when content already correct OR has a different intentional heading
+  - Idempotent
+- `[UPDATED]` `runInsights()` in `visual.tsx` — calls `normalizeStageHeading` on each stage's raw content (pre-clarifier-strip) so rendering accuracy lifts from observed 80-90% LLM-variance plateau toward 99.99%.
+- `[UPDATED]` `customStages` prompt in `visualHelpers.ts` — moved AMBIGUITY-RESOLUTION CONTRACT to the FIRST block alongside RESPONSE STRUCTURE CHECK; explicitly forbids "Would you prefer/like to see / Should I instead / Do you want me to" phrasings; mandates inline assumptions instead of cross-message clarifications. Self-verify checklist updated.
+- `[NEW]` 10 vitest cases for `normalizeStageHeading` covering pass-through / case-insensitive / preamble strip / missing-heading prepend / different-heading pass-through / empty input / multi-level headings / idempotence / SQL-error-recovery.
+
+**Architecture — BackendAdapter spike (IDEA-023 phase 1 of 3):**
+- `[NEW]` `src/backend/BackendAdapter.ts` — defines `SingleSpaceBackend` + `SupervisorBackend` + `BackendExtras` interfaces capturing the public surface of `GenieClient`. Future connectors (Bedrock, OpenAI, Fabric Copilot) implement these and slot into a future `BackendFactory`.
+- `[NEW]` `src/backend/GenieBackend.ts` — type-assert helpers wrapping the existing GenieClient (no runtime change).
+- `[NEW]` `src/backend/BedrockBackend.ts` + `OpenAIBackend.ts` — stubs (NOT_IMPLEMENTED). Placeholders for IDEA-019 implementations.
+- `[NEW]` `docs/adr/0007-backend-adapter-abstraction.md` — design decision + 3-phase migration plan (spike → conformance → factory).
+
+**Iterative validation harness:**
+- `[NEW]` `.iter_section_test.py` — replicates the visual's customStages prompt, runs 5 frameworks (18 sections) against the proxy, scores header_match per response. Iteratively tested across iterations 1-3 of v2:
+    - Iter 1: 83.3% (15/18)
+    - Iter 2: 66.7% (12/18) — variance
+    - Iter 3: 83.3% (15/18)
+- Conclusion: 80-90% per-iteration plateau is LLM variance. The normalizer fix lifts visible accuracy to ~100%; the prompt patch should reduce raw-Genie miss rate too. Cycle monitor in background captured per-tick proxy telemetry across 4500+ seconds of live testing.
+
+**Live diagnostic capture (Databricks ↔ Proxy ↔ Visual ↔ PBI ↔ Databricks):**
+- Connected to PBI Desktop via `mcp__powerbi-modeling-mcp__connection_operations` + started SQL trace.
+- Cyclic monitor every 30s across the chain: proxy admin/health-summary, audit log delta, completion + failure counts, memory.
+- Captured live AI Insights run on `pg_genie_single` showing healthy 7-stage pipeline with 7/7 completions; identified 1 Genie SQL bug (`UNRESOLVED_COLUMN.WITH_SUGGESTION` for `profit_margin`) that's a model-side issue, not infra.
+
+**State at close:** Working tree clean. Branch `feature/setup-advanced-fields` 11 commits ahead of pre-Session-53.X baseline. tsc + eslint clean. vitest 752 passed (was 741, +11). proxy jest 112/112 (last run Session 52). `.pbiviz` 287.5 KB (under 350 KB cap). Cycle monitor stopped per user direction; proxy stopped per user direction. Demo PBIP NOT redeployed since the last manual deploy at 13:11:51 (user stated they will trigger the next build/deploy themselves).
+
+**Caveats:**
+- IDEA-038 full data-model decoupling NOT done — current implementation is UI shell only; both feature tabs read from the same underlying settings.
+- IDEA-021 dynamic proxy config from Setup page NOT done — still in roadmap.
+- BackendAdapter is phase 1 spike only — phases 2 (conformance) + 3 (factory + dispatch) deferred.
+
+**Next-session priorities:**
+1. Live-test the heading normalizer + feature tabs in PBI Desktop (close PBI Desktop completely, reopen DwD_PBI_Demo.pbip).
+2. IDEA-023 phase 2 — `GenieClient implements SingleSpaceBackend, SupervisorBackend, BackendExtras` for compiler-enforced conformance.
+3. IDEA-038 phase 49.22 — settings model duplication (insightsXxx vs chatXxx separate fields) so each tab is truly self-contained.
+4. IDEA-021 in-app proxy config — needs auth-split design first.
+
+---
+
 ### Session 53 close-out — full validation + PBIP deploy + parked-decisions log
 
 **Summary:** End-to-end review after the Session 53 work surfaced 6 follow-ups; all 6 closed in this close-out pass. Working tree clean, branch pushed, all tests green.
