@@ -166,8 +166,24 @@ export interface BackendExtras {
     checkProxyHealth?(): Promise<ProxyHealthInfo>;
 }
 
-/** Convenience union — any backend the visual can talk to. */
-export type AnyBackend = (SingleSpaceBackend | SupervisorBackend) & BackendExtras;
+/**
+ * Convenience type — any backend the visual can talk to. Single-space
+ * methods are required (every backend supports them); supervisor-only
+ * methods (`startSupervisorStream`, `getProfiles`) and connector-specific
+ * methods (`getHome`) are optional. Callers branch at runtime on the
+ * config's `connectionMode` to know which side is safe to invoke.
+ *
+ * Was a union (`SingleSpaceBackend | SupervisorBackend`) which TypeScript
+ * narrowed to the common surface only — that hid `getHome` and
+ * `startSupervisorStream` from callers even though GenieClient (the
+ * universal adapter today) implements both. Intersection + optional
+ * supervisor methods reflects the runtime reality better.
+ */
+export type AnyBackend =
+    Omit<SingleSpaceBackend, "getHome">
+    & { getHome?: SingleSpaceBackend["getHome"] }
+    & Partial<Pick<SupervisorBackend, "startSupervisorStream" | "getProfiles">>
+    & BackendExtras;
 
 /**
  * Connector kind discriminator. Used by future BackendFactory to pick

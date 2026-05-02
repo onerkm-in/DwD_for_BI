@@ -15,7 +15,7 @@ import {
     AssistantProfileMetadata,
     ConfidenceLevel,
     ConfidenceResult,
-    GenieClient,
+    GenieClient, // kept for backwards-compat type hint at one call site; new code uses createBackend()
     GenieConfig,
     GenieHistoryEntry,
     GenieMessage,
@@ -130,6 +130,8 @@ import {
 } from "./visualHelpers";
 import { buildThemeFromHost, buildThemeStyle, mergeTheme, ThemeName } from "./themeConfig";
 import { cleanInsightsContent, stripTrailingProse, normalizeStageHeading } from "./rendering/contentSanitizer";
+import { createBackend } from "./backend/BackendFactory";
+import type { AnyBackend } from "./backend/BackendAdapter";
 
 import IViewport = powerbi.IViewport;
 import IVisual = powerbi.extensibility.visual.IVisual;
@@ -497,8 +499,12 @@ function App(props: AppProps) {
     const [activeSpaceKey, setActiveSpaceKey] = useState<SpaceKey>("space1");
     const activeSpaces = useMemo(() => buildActiveSpaces(opSettings, roleMode), [opSettings, roleMode]);
     const clientMap = useMemo(() => {
-        const map = new Map<SpaceKey, GenieClient>();
-        activeSpaces.forEach(space => map.set(space.key, new GenieClient(space.genieConfig)));
+        // IDEA-023 phase 3 — visual no longer instantiates GenieClient
+        // directly. createBackend() returns the right adapter based on
+        // connectionMode. Today every mode resolves to GenieClient (it
+        // switches internally); future commits can add per-mode files.
+        const map = new Map<SpaceKey, AnyBackend>();
+        activeSpaces.forEach(space => map.set(space.key, createBackend(space.genieConfig)));
         return map;
     }, [activeSpaces]);
     const activeSpace = activeSpaces.find(space => space.key === activeSpaceKey) ?? activeSpaces[0];
@@ -800,8 +806,8 @@ function App(props: AppProps) {
         }
         setProxyHealthProbing(true);
         try {
-            const client = new GenieClient(opSettings);
-            const info = await client.checkProxyHealth();
+            const client = createBackend(opSettings);
+            const info = await client.checkProxyHealth!();
             setProxyHealth(info);
             if (info.ok) {
                 logSession("INFO", `Proxy /health: OK (${info.profiles?.length ?? 0} profiles, source: ${info.configSource ?? "unknown"}).`);
@@ -3151,14 +3157,14 @@ function SetupPanel(props: {
             setIsFetchingProfiles(true);
             setFetchError(null);
             try {
-                const client = new GenieClient({
+                const client = createBackend({
                     connectionMode: draft.connectionMode,
                     apiBaseUrl: draft.apiBaseUrl,
                     host: draft.host,
                     token: draft.token,
                     proxyKey: draft.proxyKey
-                });
-                const list = await client.getProfiles();
+                } as GenieConfig);
+                const list = await (client as AnyBackend & { getProfiles?: () => Promise<AssistantProfileMetadata[]> }).getProfiles!();
                 setProfiles(list);
             } catch (err: any) {
                 console.error("Failed to fetch profiles", err);
@@ -3199,14 +3205,14 @@ function SetupPanel(props: {
         : props.settings;
     const runConnectivityCheck = async () => {
         setHealthCheck({ kind: "running", label: "Checking connection..." });
-        const client = new GenieClient(targetConfig());
+        const client = createBackend(targetConfig());
         const res = await client.testConnection();
         setHealthCheck({ kind: res.ok ? "ok" : "error", label: res.detail });
     };
 
     const runTestQuestion = async () => {
         setTestQuestion({ kind: "running", label: "Running a lightweight validation question..." });
-        const client = new GenieClient(targetConfig());
+        const client = createBackend(targetConfig());
         const res = await client.testQuestion();
         setTestQuestion({ kind: res.ok ? "ok" : "error", label: res.detail });
     };
