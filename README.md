@@ -27,10 +27,9 @@ data, and returns answers — all without leaving the report canvas.
 
 - [docs/DOCUMENT_MAP.md](./docs/DOCUMENT_MAP.md) — **canonical doc network** (every file, audience, cross-references)
 - [docs/RELEASE_NOTES.md](./docs/RELEASE_NOTES.md) — customer-facing release log (newest at top)
-- [docs/README.md](./docs/README.md) — documentation index and repo layout
 - [docs/REPORT_AUTHOR_GUIDE.md](./docs/REPORT_AUTHOR_GUIDE.md) — author-side configuration guide
 - [docs/FEEDBACK_TRACKER.md](./docs/FEEDBACK_TRACKER.md) — every BUG-NNN / IDEA-NNN with status
-- [docs/FEEDBACK_BY_COPILOT.md](./docs/FEEDBACK_BY_COPILOT.md) — latest external review (Copilot + Codex Review #2) and the multi-agent execution prompt
+- [docs/RELEASE_CHECKLIST.md](./docs/RELEASE_CHECKLIST.md) — local release gate (`scripts/release-check.ps1`)
 - [docs/archive/README.md](./docs/archive/README.md) — archived reference bundle and superseded audit material
 
 ---

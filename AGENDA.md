@@ -58,6 +58,8 @@
 
 | Session | Date | What |
 |---|---|---|
+| 53 | 2026-05-02 | **Build unblock + doc-graph consolidation** — `settings.ts` shim restores compile after HEAD `10aff09` shipped imports for `VisualSettings` / `OperationalSettingsModel` that the file didn't export; `visual.tsx:346` `dataView` arg fix; `docs/FEEDBACK_BY_COPILOT.md` untracked after Copilot overwrote 1687-line Review #1 (recoverable from git at `10aff09`); `docs/AI_Gateway_Setup_test_SuperUser.md` + `docs/GATEWAY_MCP_GAP.md` merged into `docs/GATEWAY_MCP.md`; `docs/README.md` deleted (redundant with DOCUMENT_MAP). 25 → 23 tracked markdown files. CLAUDE.md test counts refreshed to Session 52 numbers. Commit `01be588`. |
+| 52 | 2026-05-01 | **Codex Review #2 closures + R1/R2 renderer fixes + proxy ECONNRESET retry + ADR set** — every Critical/High Codex item that doesn't require a multi-day refactor closed; `promptRedaction.ts` (C3); `rendering/contentSanitizer.ts` (H1 partial); proxy `GET /admin/health-summary` (M1); proxy `// @ts-check` + JSDoc (M3 partial); `metricDirectionRules`/`insightsMetricDirections` cache parity (C1); length caps on prompt-affecting fields (C2); `scripts/release-check.ps1` single-command laptop=production gate; 6 ADRs in `docs/adr/`; live SWOT testing surfaced R1/R2 renderer fixes shipped same session. vitest 714/714 · proxy jest 112/112 · `.pbiviz` 286.5 KB. |
 | 47 | 2026-04-27 | **Setup tab Step 5 "Advanced configuration"** — full in-visual exposure of all 70 operational fields previously only settable via PBIP `visual.json` literal Values. Six collapsible sub-sections (A AI behaviour · B Knowledge base · C Security & access · D Multi-space (dynamic 1-9 slots) · E Supervisor · F Developer surface). Header/Display + Theme stay in format pane per the agreed direction. Built across 7 incremental commits (47.1 scaffold → 47.7 docs/redeploy) on `feature/setup-advanced-fields`. Visual vitest 492/492 unchanged. .pbiviz 215.4 → 221.1 KB. |
 | 46 | 2026-04-27 | **Generic-supervisor proxy + visual hardening + cost-route auth gap closed** — proxy stops baking demo profile names / schemas / history table into code (`schemaContext`, `syntheticIndicators`, `crossDomainNotes` now per-profile in config; `defaultSupervisorSpaces` falls back to all non-supervisor profiles); `<VisualErrorBoundary>` wraps `<App />` so render throws no longer blank the visual; `conversationMap` resets on connection-context change; `pruneInsightsCache()` on mount; 5-min poll ceiling + partial-answer banner; `cfg()` parse-fail fallback + 24h TTL on conversationMap; **BUG-015**: rate limiter + sharedKey middleware extended to `/supervisor` `/confidence` `/openai` `/bedrock` (previously open even with sharedKey set); supervisor stagger 350ms→800ms; `scrubInternalJargon` post-processor over BUG-013 prompt rules. visual vitest 492/492 · proxy jest 78/78. |
 | 45 | 2026-04-27 | **Chat respects chart-type intent** — `detectViewIntent` parses the user's question for explicit chart/view cues ("bar chart of sales by region", "pie of profit", "show as table"). When the requested view is available the chat answer renders directly in that view + chart type, skipping the auto-default. 18 new vitest cases. visual vitest 492/492. |
@@ -100,12 +102,12 @@ See [auto-memory `roadmap_architecture.md`](C:\Users\rajes\.claude\projects\d--W
 
 ## 📋 Test counts (last green)
 
-- vitest: **668/668** (Session 50 close — IDEA-039 hybrid pipeline + Codex Review #2 fixes all green)
-- proxy jest: **103/103**
-- tsc / eslint: clean
-- `.\build.ps1`: PASS — `.pbiviz` ~283 KB
+- vitest: **714/714** (Session 52 close — Codex Review #2 + R1/R2 + ECONNRESET retry all green)
+- proxy jest: **112/112**
+- tsc / eslint: clean (visual + proxy)
+- `.\build.ps1`: PASS — `.pbiviz` ~286.5 KB (under 350 KB cap)
 
-_Last updated: Session 49 close — IDEA-037 hybrid pipeline shipped through phase 4 (AI-assisted introspection); IDEA-038 (Setup cockpit refactor) queued for Session 50 (2026-04-30)_
+_Last updated: Session 53 close (2026-05-02) — build unblock + doc consolidation only; full suite not re-run, last green inherited from Session 52._
 
 ---
 

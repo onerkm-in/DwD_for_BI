@@ -1,7 +1,21 @@
 # DwD AI Assistant for PBI — Feedback Tracker
 
 > **Purpose**: Capture all feedback, bugs, and improvement ideas raised during testing sessions before any code changes are made.
-> **Updated**: 2026-05-01
+> **Updated**: 2026-05-02
+
+---
+
+## 🟢 Session 53 close (2026-05-02) — Build unblock after Copilot interception + doc-graph consolidation
+
+| ID | Title | Status |
+|---|---|---|
+| **BUILD-UNBLOCK** | `settings.ts` shim for `VisualSettings` + `OperationalSettingsModel`; `visual.tsx:346` `dataView` arg fix | 🟢 Closed (commit `01be588`) |
+| **COPILOT-DOC-RESTORE** | `docs/FEEDBACK_BY_COPILOT.md` 1687-line Review #1 restored from git history; doc untracked via `.gitignore` | 🟢 Closed (commit `01be588`) |
+| **DOC-MERGE-GATEWAY** | `docs/GATEWAY_MCP_GAP.md` + `docs/AI_Gateway_Setup_test_SuperUser.md` → `docs/GATEWAY_MCP.md` | 🟢 Closed |
+| **DOC-PRUNE-INDEX** | `docs/README.md` deleted (fully redundant with `docs/DOCUMENT_MAP.md`) | 🟢 Closed |
+| **DOC-DRIFT-CLAUDE** | CLAUDE.md test counts refreshed (vitest 668 → 714, jest 103 → 112) | 🟢 Closed |
+
+**Tripwire (added):** External LLMs may rewrite review docs in place rather than appending. The auto-memory rule "git diff HEAD before accepting external-LLM commits" caught this — the destroyed 1687-line Review #1 was recoverable only because the loss was spotted before being committed.
 
 ---
 

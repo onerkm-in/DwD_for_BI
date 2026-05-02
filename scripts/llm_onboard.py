@@ -48,9 +48,9 @@ CANONICAL_DOCS: list[tuple[str, str]] = [
     ("docs/FEEDBACK_TRACKER.md",         "Bugs and ideas tracker — every BUG-NNN / IDEA-NNN with status"),
     ("docs/REPORT_AUTHOR_GUIDE.md",      "How report authors configure the visual"),
     ("docs/MULTI_GENIE_SPACES_SETUP.md", "Multi-space provisioning + role binding"),
-    ("docs/AI_Gateway_Setup_test_SuperUser.md", "Gateway/MCP setup notes"),
+    ("docs/GATEWAY_MCP.md",              "Gateway/MCP setup + implementation gap"),
     ("docs/ANALYTICS_KNOWLEDGE_BASE.md", "Analytics KB — DAX/SQL patterns the visual leans on"),
-    ("docs/README.md",                   "Docs folder README / index (if present)"),
+    ("docs/DOCUMENT_MAP.md",             "Canonical doc network — every file, audience, cross-references"),
 ]
 
 # Log files surfaced in the onboarding sweep (tail mode). Useful for spotting

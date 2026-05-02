@@ -2,7 +2,7 @@
 
 > **Purpose** — Single canonical index of every document in the repo, organised by audience and purpose, with cross-link metadata. Read this when you want to know "where does X live and what other docs reference it?"
 >
-> **Updated**: 2026-05-01 (Session 50 close, IDEA-039 sprint + Codex Review #2 doc-graph repair).
+> **Updated**: 2026-05-02 (Session 53 — doc-graph consolidation: `docs/README.md` removed (redundant with this file); `docs/AI_Gateway_Setup_test_SuperUser.md` + `docs/GATEWAY_MCP_GAP.md` merged into `docs/GATEWAY_MCP.md`; `docs/FEEDBACK_BY_COPILOT.md` untracked from repo).
 
 ---
 
@@ -19,10 +19,9 @@
 | What rules guide every Claude session? | [`CLAUDE.md`](../CLAUDE.md) |
 | What was learned during the audit/discovery phase? | [`docs/PROJECT_MEMORY_DISCOVERY.md`](PROJECT_MEMORY_DISCOVERY.md) |
 | Multi-Genie-space provisioning? | [`docs/MULTI_GENIE_SPACES_SETUP.md`](MULTI_GENIE_SPACES_SETUP.md) |
-| Gateway / MCP setup? | [`docs/AI_Gateway_Setup_test_SuperUser.md`](AI_Gateway_Setup_test_SuperUser.md) |
+| Gateway / MCP setup + implementation gap? | [`docs/GATEWAY_MCP.md`](GATEWAY_MCP.md) |
 | Analytics best-practice rules injected into prompts? | [`docs/ANALYTICS_KNOWLEDGE_BASE.md`](ANALYTICS_KNOWLEDGE_BASE.md) |
 | Settings cockpit refactor screening (IDEA-038)? | [`docs/SETTINGS_COCKPIT_REFACTOR_SCREENING.md`](SETTINGS_COCKPIT_REFACTOR_SCREENING.md) |
-| Latest external review of repo state? | [`docs/FEEDBACK_BY_COPILOT.md`](FEEDBACK_BY_COPILOT.md) |
 | Local release gate (laptop = production)? | [`docs/RELEASE_CHECKLIST.md`](RELEASE_CHECKLIST.md) |
 | Architecture decisions (XHR-only, dual-bind, supervisor stagger…)? | [`docs/adr/`](adr/) |
 
@@ -63,10 +62,10 @@
         │ AUTHOR + OPS GUIDES                      │
         │  · REPORT_AUTHOR_GUIDE.md                │
         │  · MULTI_GENIE_SPACES_SETUP.md           │
-        │  · AI_Gateway_Setup_test_SuperUser.md    │
+        │  · GATEWAY_MCP.md                        │
         │  · ANALYTICS_KNOWLEDGE_BASE.md           │
         │  · SETTINGS_COCKPIT_REFACTOR_SCREENING   │
-        │  · FEEDBACK_BY_COPILOT.md                │
+        │  · RELEASE_CHECKLIST.md                  │
         └──────────────────────────────────────────┘
 ```
 
@@ -99,10 +98,9 @@
 |---|---|---|
 | [`docs/REPORT_AUTHOR_GUIDE.md`](REPORT_AUTHOR_GUIDE.md) | Report author | → `MULTI_GENIE_SPACES_SETUP.md`, `ANALYTICS_KNOWLEDGE_BASE.md` |
 | [`docs/MULTI_GENIE_SPACES_SETUP.md`](MULTI_GENIE_SPACES_SETUP.md) | Workspace admin | → `REPORT_AUTHOR_GUIDE.md` (Section D config) |
-| [`docs/AI_Gateway_Setup_test_SuperUser.md`](AI_Gateway_Setup_test_SuperUser.md) | Workspace admin | → `proxy/config.example.json` |
+| [`docs/GATEWAY_MCP.md`](GATEWAY_MCP.md) | Workspace admin + maintainer | → `proxy/config.example.json`, `genieChatVisual/src/genie.ts` (target for Phase A wiring) |
 | [`docs/ANALYTICS_KNOWLEDGE_BASE.md`](ANALYTICS_KNOWLEDGE_BASE.md) | Analytics lead | ← from `genieChatVisual/src/knowledgeBase.ts` (rules source) |
 | [`docs/SETTINGS_COCKPIT_REFACTOR_SCREENING.md`](SETTINGS_COCKPIT_REFACTOR_SCREENING.md) | Maintainer | → `AGENDA.md` (IDEA-038 entry) |
-| [`docs/FEEDBACK_BY_COPILOT.md`](FEEDBACK_BY_COPILOT.md) | Maintainer + LLM | → `AGENDA.md` (Codex Review entries), `HANDOVER.md` |
 | [`docs/RELEASE_CHECKLIST.md`](RELEASE_CHECKLIST.md) | Maintainer | → `scripts/release-check.ps1`, `CLAUDE.md` (canonical run sequence) |
 | [`docs/adr/`](adr/) | Maintainer + future contributors | ADR set capturing load-bearing technical decisions; see `docs/adr/README.md` for the index |
 
@@ -131,7 +129,7 @@
 
 | Doc | Purpose |
 |---|---|
-| [`docs/FEEDBACK_BY_COPILOT.md`](FEEDBACK_BY_COPILOT.md) | Latest external reviews (Copilot + Codex Review #2) and multi-agent execution prompt |
+| `docs/FEEDBACK_BY_COPILOT.md` (untracked, local-only since Session 53) | Working scratchpad for in-flight Copilot review notes. The original Review #1 (2026-05-01, 1687 lines) is preserved in git history at commit `10aff09` for retrieval via `git show 10aff09:docs/FEEDBACK_BY_COPILOT.md`. |
 | [`docs/archive/reports/VERIFICATION_REPORT_2026-04-18_spec-gap-audit.md`](archive/reports/VERIFICATION_REPORT_2026-04-18_spec-gap-audit.md) | Prior spec-gap audit, kept for historical context |
 | [`docs/archive/`](archive/) | Superseded reference material |
 
