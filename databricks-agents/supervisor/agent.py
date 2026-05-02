@@ -232,4 +232,11 @@ _builder.add_edge("tools", "agent")
 
 agent = _builder.compile()
 
+# MLflow ≥ 2.20: when logging this file as code (`lc_model="agent.py"`),
+# the framework needs an explicit handle to the runnable. Without this
+# call, mlflow.langchain.log_model raises "If the model is logged as
+# code, ensure the model is set using mlflow.models.set_model()".
+import mlflow  # noqa: E402  — kept after agent definition for clarity
+mlflow.models.set_model(agent)
+
 __all__ = ["agent"]
