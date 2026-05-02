@@ -6,37 +6,48 @@ Databricks-managed agent. Each Genie space is wrapped as a `@tool`-
 decorated function; an LLM picks tools and synthesises a single answer
 inside a manually-built LangGraph StateGraph.
 
-Why a manual StateGraph (not `create_react_agent`):
-  Earlier rev used `from langgraph.prebuilt import create_react_agent`,
-  but `langgraph.prebuilt.tool_node` started referencing symbols
-  (`ExecutionInfo`, `ServerInfo`) from `langgraph.runtime` that don't
-  exist in matching base versions. Pip's resolver couldn't land a
-  coherent combination — `databricks-langchain` and `databricks-agents`
-  pull `langgraph >= 0.6` transitively, which breaks the prebuilt
-  import on the runtime.
-  Manual StateGraph uses only the stable `langgraph.graph` API
-  (`StateGraph`, `START`, `END`, `add_messages`) which has been
-  unchanged across 0.2 / 0.3 / 0.6 releases. No `prebuilt` import at
-  all means no version-skew bug.
+Architecture choices:
 
-Deployed as a Mosaic AI serving endpoint via `log_and_deploy.py`.
+1. **Manual StateGraph (not `langgraph.prebuilt.create_react_agent`).**
+   `langgraph.prebuilt.tool_node` started referencing symbols
+   (`ExecutionInfo`, `ServerInfo`) from `langgraph.runtime` that don't
+   exist in matching base versions. Pip's resolver couldn't land a
+   coherent combination — `databricks-langchain` and `databricks-agents`
+   pull `langgraph >= 0.6` transitively, which breaks the prebuilt
+   import on the runtime. Manual StateGraph uses only the stable
+   `langgraph.graph` API which has been unchanged across releases.
 
-Env vars required at deploy time (set via `agents.deploy(environment_vars=...)`):
+2. **`mlflow.pyfunc.ChatAgent` wrapper.** Databricks Mosaic AI Agent
+   Framework requires deployed models to return `ChatCompletionResponse`
+   or `StringResponse` schema. A bare LangGraph runnable returns
+   `{messages: [...]}` which Databricks rejects with "schema not
+   compatible with Agent Framework". Subclassing `ChatAgent` adapts the
+   StateGraph's output to the Agent Framework's expected shape.
+
+Deployed as a Mosaic AI serving endpoint via the deploy cell in
+`deploy.ipynb`.
+
+Env vars required at deploy time (set via
+`agents.deploy(environment_vars=...)`):
     SALES_SPACE_ID, CUSTOMER_SPACE_ID, OPS_SPACE_ID, HSE_SPACE_ID
     SUPERVISOR_LLM_ENDPOINT  (default: databricks-meta-llama-3.1-405b-instruct)
 """
 import os
-from typing import Annotated, Sequence, TypedDict
+from typing import Annotated, Any, Optional, Sequence, TypedDict
 
+import mlflow
 from langchain_core.messages import (
     AIMessage,
     BaseMessage,
     HumanMessage,
+    SystemMessage,
     ToolMessage,
 )
 from langchain_core.tools import tool
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
+from mlflow.pyfunc import ChatAgent
+from mlflow.types.agent import ChatAgentMessage, ChatAgentResponse, ChatContext
 
 from databricks_langchain import ChatDatabricks
 
@@ -81,9 +92,9 @@ _hse_genie = GenieAgent(
 def _ask_genie(genie_agent, question: str) -> str:
     """Invoke a GenieAgent and extract its final text answer.
 
-    GenieAgent.invoke takes the same `{messages: [...]}` dict shape
-    as a chat model and returns either a dict with `messages` or a
-    raw response — handle both for forward compatibility.
+    GenieAgent.invoke takes the same `{messages: [...]}` dict shape as
+    a chat model and returns either a dict with `messages` or a raw
+    response — handle both for forward compatibility.
     """
     result = genie_agent.invoke({"messages": [HumanMessage(content=question)]})
     if isinstance(result, dict) and "messages" in result:
@@ -93,8 +104,6 @@ def _ask_genie(genie_agent, question: str) -> str:
 
 
 # ── 2. Tools — what the supervisor LLM picks from ───────────────────────
-# The docstring becomes the tool description that the LLM sees when
-# deciding which to call. Be specific about scope, grain, and quirks.
 @tool
 def query_sales(question: str) -> str:
     """Sales performance: revenue, profit, margin, category, sub-category,
@@ -175,20 +184,14 @@ _llm_with_tools = _llm.bind_tools(TOOLS)
 
 
 # ── 4. Manual StateGraph supervisor loop ────────────────────────────────
-# Two nodes:
-#   "agent"  — call the LLM; if it emits tool_calls, route to "tools"
-#   "tools"  — execute every tool_call and return ToolMessages
-# Loop until the LLM emits a final answer (no tool_calls).
 class _State(TypedDict):
     messages: Annotated[Sequence[BaseMessage], add_messages]
 
 
 def _agent_node(state: _State) -> dict:
-    # Inject the system prompt on the first turn only — subsequent turns
-    # already have it in state.messages via add_messages reducer.
     msgs = list(state["messages"])
-    if not msgs or not isinstance(msgs[0], type(_llm_with_tools)) and getattr(msgs[0], "type", None) != "system":
-        from langchain_core.messages import SystemMessage
+    # Inject the system prompt on the first turn.
+    if not msgs or getattr(msgs[0], "type", None) != "system":
         msgs = [SystemMessage(content=SUPERVISOR_SYSTEM)] + msgs
     response = _llm_with_tools.invoke(msgs)
     return {"messages": [response]}
@@ -229,14 +232,55 @@ _builder.add_node("tools", _tools_node)
 _builder.add_edge(START, "agent")
 _builder.add_conditional_edges("agent", _should_continue, {"tools": "tools", END: END})
 _builder.add_edge("tools", "agent")
+_graph = _builder.compile()
 
-agent = _builder.compile()
 
-# MLflow ≥ 2.20: when logging this file as code (`lc_model="agent.py"`),
-# the framework needs an explicit handle to the runnable. Without this
-# call, mlflow.langchain.log_model raises "If the model is logged as
-# code, ensure the model is set using mlflow.models.set_model()".
-import mlflow  # noqa: E402  — kept after agent definition for clarity
+# ── 5. ChatAgent wrapper for Databricks Agent Framework ─────────────────
+def _to_lc_message(m) -> BaseMessage:
+    """Convert ChatAgentMessage (or dict) to a LangChain BaseMessage."""
+    role = getattr(m, "role", None) or (m.get("role") if isinstance(m, dict) else "user")
+    content = getattr(m, "content", None) or (m.get("content") if isinstance(m, dict) else "")
+    if role == "system":
+        return SystemMessage(content=content)
+    if role == "assistant":
+        return AIMessage(content=content)
+    return HumanMessage(content=content)
+
+
+class SupervisorChatAgent(ChatAgent):
+    """Adapt the LangGraph StateGraph to the Mosaic AI ChatAgent contract.
+
+    Databricks Agent Framework requires deployed models to expose a
+    `predict(messages, context, custom_inputs) -> ChatAgentResponse`
+    method. This class wraps the underlying _graph so the input shape
+    (list of ChatAgentMessage) and output shape (ChatAgentResponse)
+    match what the serving endpoint and proxy expect.
+    """
+
+    def predict(
+        self,
+        messages: list[ChatAgentMessage],
+        context: Optional[ChatContext] = None,
+        custom_inputs: Optional[dict[str, Any]] = None,
+    ) -> ChatAgentResponse:
+        lc_messages = [_to_lc_message(m) for m in messages]
+        result = _graph.invoke({"messages": lc_messages})
+        final = result["messages"][-1]
+        content = getattr(final, "content", str(final))
+        return ChatAgentResponse(
+            messages=[
+                ChatAgentMessage(
+                    role="assistant",
+                    content=str(content),
+                    id=getattr(final, "id", None) or "supervisor-final",
+                )
+            ]
+        )
+
+
+agent = SupervisorChatAgent()
+
+# MLflow log-as-code: register this object as the model the file exposes.
 mlflow.models.set_model(agent)
 
 __all__ = ["agent"]
