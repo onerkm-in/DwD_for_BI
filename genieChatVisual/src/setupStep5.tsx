@@ -2277,6 +2277,28 @@ export function SetupStep5(props: SetupStep5Props) {
                                     </>
                                 }
                             >
+                                {/* Session 53.AB — clarity callout. The two fields below
+                                    (Rules text + JSON Map) work together. The text is what
+                                    a human writes; the JSON is what the renderer reads.
+                                    "Generate from text" button on the JSON field below
+                                    derives one from the other. AI-suggest from bound
+                                    measures is queued for the next session — see
+                                    HANDOVER for the IDEA-039-EXT plan. */}
+                                <div className="gn-setup-callout" style={{
+                                    background: "rgba(176, 124, 255, 0.08)",
+                                    borderLeft: "3px solid #b07cff",
+                                    padding: "8px 12px",
+                                    borderRadius: "0 4px 4px 0",
+                                    fontSize: 12,
+                                    margin: "0 0 10px",
+                                    lineHeight: 1.5,
+                                }}>
+                                    <strong style={{ color: "#b07cff" }}>How these two fields work together:</strong>
+                                    <ol style={{ margin: "4px 0 0", paddingLeft: 18 }}>
+                                        <li><strong>Rules (text)</strong> below is what YOU write in plain language. Pick a preset or type your own. The AI reads this verbatim when generating insights so it knows which metrics are inverted-good.</li>
+                                        <li><strong>Map (JSON)</strong> further down is what the RENDERER reads to color cells with 🟢/🟡/🔴 emojis. Click <em>Generate from text</em> on that field to derive the JSON from your rules — usually a one-time step.</li>
+                                    </ol>
+                                </div>
                                 <MetricDirectionPresetPicker
                                     currentDomain={draft.insightsDomain || ""}
                                     onApplyDomain={d => setField("insightsDomain", d)}
