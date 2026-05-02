@@ -1199,20 +1199,35 @@ export function SetupStep5(props: SetupStep5Props) {
     const { draft, setField, setBool, setNum, onSuggestInsightsConfig } = props;
     const setDraftField = props as unknown as { setDraftField?: (name: keyof SetupDraft, value: unknown) => void };
 
-    // ── 48.8 mode toggle (Advanced ↔ Guided) ──────────────────────────────
-    const [mode, setMode] = React.useState<Step5Mode>(() => readStep5Mode());
-    const switchMode = (next: Step5Mode) => {
-        setMode(next);
-        writeStep5Mode(next);
-    };
+    // ── Session 53 — Guided wizard hidden per user direction. Setup is
+    //    always Advanced view, restructured into AI Insights / Chat tabs
+    //    based on `enabledFeatures` (interim IDEA-038 — UI shell only,
+    //    no data-model decoupling yet). The mode state is preserved as a
+    //    constant so any conditionals on `mode` keep their existing shape.
+    const mode: Step5Mode = "advanced";
+    const setMode = (_next: Step5Mode) => { /* no-op — Guided wizard hidden */ };
+    const switchMode = (next: Step5Mode) => { setMode(next); };
 
     // ── 48.6 step-level state + 48.7 validation/presets ─────────────────
     const [searchQuery, setSearchQuery] = React.useState("");
     const [validationOn, setValidationOn] = React.useState(false);
-    // Session 53 — section-affinity filter (interim IDEA-038 helper).
-    // CSS hides non-matching sections via [data-affinity-filter] on the
-    // form wrapper. "all" = show every section.
-    const [affinityFilter, setAffinityFilter] = React.useState<"all" | "ai-insights" | "chat" | "shared">("all");
+    // Session 53 — feature tab (interim IDEA-038 UI shell). Drives which
+    // affinity sections are visible. Shared sections (B/C/F) appear in
+    // both tabs via CSS. The available tabs are gated by `enabledFeatures`:
+    //   "both"          → 2 tabs [AI Insights] [Chat]
+    //   "insightsOnly"  → 1 tab  [AI Insights]
+    //   "chatOnly"      → 1 tab  [Chat]
+    const enabled: string = (draft.enabledFeatures as string) || "both";
+    const availableTabs: ("ai-insights" | "chat")[] =
+        enabled === "insightsOnly" ? ["ai-insights"] :
+        enabled === "chatOnly"     ? ["chat"] :
+        ["ai-insights", "chat"];
+    const [activeTab, setActiveTab] = React.useState<"ai-insights" | "chat">(availableTabs[0]);
+    // If `enabledFeatures` changes mid-session and the active tab is no
+    // longer available, snap back to the first available tab.
+    React.useEffect(() => {
+        if (!availableTabs.includes(activeTab)) setActiveTab(availableTabs[0]);
+    }, [enabled]);
     const allValidations = React.useMemo(() => validateAll(draft), [draft]);
     const validationBySection = React.useMemo(() => {
         const map: Record<string, SectionValidation> = {};
@@ -1575,61 +1590,24 @@ export function SetupStep5(props: SetupStep5Props) {
             <header className="gn-setup-step-header">
                 <span className="gn-setup-step-number">5</span>
                 <div className="gn-setup-step-header-body">
-                    <h4>{mode === "guided" ? "Guided setup" : "Advanced configuration"}</h4>
-                    {/* IDEA-039 sub-item 2 — full description moved to `title`
-                        attribute so it appears on hover instead of consuming
-                        ~5 lines of vertical space inline. One-line summary
-                        kept here for at-a-glance context. */}
+                    <h4>Setup</h4>
+                    {/* Session 53 — header simplified. Guided/Advanced toggle
+                        hidden per user direction; tabs below split the form
+                        by feature affinity (AI Insights / Chat) driven by
+                        the `enabledFeatures` setting. */}
                     <p
                         className="gn-setup-step-header-summary"
-                        title={mode === "guided"
-                            ? "A short Quick Setup walks through every essential field in plain language — AI behaviour, security posture, multi-space, and optional advanced areas. End on Review and click Apply Changes to save."
-                            : "Field-by-field editor for every operational setting — AI behaviour, knowledge base, security, multi-space, supervisor, and developer toggles. Use this when a single field needs a precise change without walking the whole wizard."}
+                        title="Configure the AI Insights and/or Chat features. The tabs below switch between feature-specific settings; Shared sections (Knowledge Base, Security, Developer) appear in both tabs."
                     >
-                        {mode === "guided"
-                            ? "Plain-language wizard. Hover for details."
-                            : "Direct field editing for every operational setting. Hover for details."}
+                        Configure the AI Insights and/or Chat features.
                     </p>
-                </div>
-                {/* 48.8 mode toggle. Persisted per-author in localStorage so
-                    the choice sticks across sessions. Quick Setup is the
-                    default for new PBIPs; Advanced Editor is sticky once
-                    chosen. Renamed 2026-05-01 from "Guided / Advanced form"
-                    → "Quick Setup / Advanced Editor" per IDEA-039 UX clarity
-                    pass — the wizard is now a complete, self-contained flow
-                    that ends with its own Apply Changes button on Review. */}
-                <div
-                    className="gn-setup-step-mode-toggle"
-                    role="tablist"
-                    aria-label="Setup mode"
-                >
-                    <button
-                        type="button"
-                        role="tab"
-                        aria-selected={mode === "guided"}
-                        className={`gn-setup-step-mode-tab${mode === "guided" ? " gn-setup-step-mode-tab--active" : ""}`}
-                        onClick={() => switchMode("guided")}
-                        title="Step-by-step Quick Setup with smart defaults, live previews, and Apply Changes on the Review page"
-                    >
-                        Quick Setup
-                    </button>
-                    <button
-                        type="button"
-                        role="tab"
-                        aria-selected={mode === "advanced"}
-                        className={`gn-setup-step-mode-tab${mode === "advanced" ? " gn-setup-step-mode-tab--active" : ""}`}
-                        onClick={() => switchMode("advanced")}
-                        title="Advanced Editor — every field, with search, presets, diff, validate, and JSON import/export"
-                    >
-                        Advanced Editor
-                    </button>
                 </div>
             </header>
 
-            {/* 48.9-48.11 — Guided wizard. Pages 1-7 with smart defaults, live
-                preview cards, conditional reveals, and a Review page that
-                jumps back to the Advanced form. */}
-            {mode === "guided" && (
+            {/* 48.9-48.11 — Guided wizard hidden in Session 53; component
+                kept as code for future "first-run wizard" optionality but
+                never renders since `mode` is hard-coded to "advanced". */}
+            {(false as boolean) && (
                 <SetupStep5Guided
                     draft={draft}
                     setField={setField}
@@ -1649,7 +1627,7 @@ export function SetupStep5(props: SetupStep5Props) {
                 handlers — just a wrapper that controls visibility. */}
             <div
                 className="gn-setup-advanced-wrap"
-                data-affinity-filter={affinityFilter}
+                data-affinity-filter={activeTab}
                 style={{ display: mode === "advanced" ? "block" : "none" }}
             >
 
@@ -1832,29 +1810,36 @@ export function SetupStep5(props: SetupStep5Props) {
             </fieldset>
             )}
 
-            {/* Section affinity filter — Session 53 quick win for IDEA-038.
-                Filters the Advanced editor down to one affinity group at a
-                time. CSS-driven (data-affinity-filter on .gn-setup-advanced-wrap
-                + per-section .gn-affinity-* classes) so no JSX reorder needed. */}
-            <div className="gn-setup-affinity-bar">
-                <span className="gn-setup-affinity-label">Show only:</span>
-                {(["all", "ai-insights", "chat", "shared"] as const).map(opt => (
-                    <button
-                        key={opt}
-                        type="button"
-                        className={`gn-setup-affinity-pill gn-setup-affinity-pill--${opt}${affinityFilter === opt ? " gn-setup-affinity-pill--active" : ""}`}
-                        onClick={() => setAffinityFilter(opt)}
-                    >
-                        {opt === "all" && "All sections"}
-                        {opt === "ai-insights" && "🟪 AI Insights"}
-                        {opt === "chat" && "🟦 Chat"}
-                        {opt === "shared" && "⬜ Shared"}
-                    </button>
-                ))}
-                <span className="gn-setup-affinity-hint">
-                    Each section is colour-coded on its left edge: <span style={{color:"#b07cff"}}>purple = AI Insights</span> · <span style={{color:"#6cb4ff"}}>blue = Chat</span> · grey = Shared.
-                </span>
-            </div>
+            {/* Session 53 — feature-driven tab strip (interim IDEA-038).
+                One tab per enabled feature; Shared sections appear in both. */}
+            {availableTabs.length > 1 ? (
+                <div className="gn-setup-feature-tabs" role="tablist" aria-label="Setup feature">
+                    {availableTabs.map(t => (
+                        <button
+                            key={t}
+                            type="button"
+                            role="tab"
+                            aria-selected={activeTab === t}
+                            className={`gn-setup-feature-tab gn-setup-feature-tab--${t}${activeTab === t ? " gn-setup-feature-tab--active" : ""}`}
+                            onClick={() => setActiveTab(t)}
+                        >
+                            {t === "ai-insights" ? "🟪 AI Insights setup" : "🟦 Chat setup"}
+                        </button>
+                    ))}
+                    <span className="gn-setup-feature-tabs-hint">
+                        Shared sections (Knowledge Base, Security, Developer) appear in both tabs.
+                    </span>
+                </div>
+            ) : (
+                <div className="gn-setup-feature-tabs gn-setup-feature-tabs--single">
+                    <span className={`gn-setup-feature-tab gn-setup-feature-tab--${activeTab} gn-setup-feature-tab--active`}>
+                        {activeTab === "ai-insights" ? "🟪 AI Insights setup" : "🟦 Chat setup"}
+                    </span>
+                    <span className="gn-setup-feature-tabs-hint">
+                        Single feature enabled. Shared sections (Knowledge Base, Security, Developer) shown below.
+                    </span>
+                </div>
+            )}
 
             {/* Section A — AI behaviour. Migrated to <FieldRow> in 48.2: rich
                 popovers, live preview chips, status badge, intro callout, and

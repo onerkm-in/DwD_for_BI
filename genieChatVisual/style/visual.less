@@ -4428,63 +4428,60 @@
     border-left: 4px solid rgba(150, 150, 150, 0.4);
 }
 
-.gn-setup-advanced-wrap[data-affinity-filter="ai-insights"] .gn-affinity-chat,
-.gn-setup-advanced-wrap[data-affinity-filter="ai-insights"] .gn-affinity-shared {
+/* Tab-driven section visibility: hide the OPPOSITE feature's sections;
+ * Shared sections (B, C, F) always visible since they apply to both tabs. */
+.gn-setup-advanced-wrap[data-affinity-filter="ai-insights"] .gn-affinity-chat {
     display: none;
 }
-.gn-setup-advanced-wrap[data-affinity-filter="chat"] .gn-affinity-insights,
-.gn-setup-advanced-wrap[data-affinity-filter="chat"] .gn-affinity-shared {
-    display: none;
-}
-.gn-setup-advanced-wrap[data-affinity-filter="shared"] .gn-affinity-insights,
-.gn-setup-advanced-wrap[data-affinity-filter="shared"] .gn-affinity-chat {
+.gn-setup-advanced-wrap[data-affinity-filter="chat"] .gn-affinity-insights {
     display: none;
 }
 
-.gn-setup-affinity-bar {
+/* Feature tab strip — replaces the older Quick Setup / Advanced Editor
+ * mode toggle and the affinity filter pills. Driven by `enabledFeatures`. */
+.gn-setup-feature-tabs {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 4px;
     flex-wrap: wrap;
     margin: 10px 0 14px;
-    padding: 8px 12px;
-    background: rgba(255, 255, 255, 0.025);
-    border: 1px solid @gn-border-subtle;
-    border-radius: 6px;
-    font-size: 12px;
+    padding: 0 0 8px;
+    border-bottom: 1px solid @gn-border-subtle;
 }
-.gn-setup-affinity-label {
-    font-weight: 600;
-    opacity: 0.85;
-}
-.gn-setup-affinity-pill {
-    padding: 4px 10px;
-    border-radius: 14px;
-    border: 1px solid @gn-border-subtle;
+.gn-setup-feature-tabs--single { gap: 12px; }
+.gn-setup-feature-tab {
+    padding: 8px 16px;
+    border-radius: 6px 6px 0 0;
+    border: 1px solid transparent;
+    border-bottom: none;
     background: transparent;
     color: inherit;
-    font-size: 12px;
+    font-size: 13px;
+    font-weight: 500;
     cursor: pointer;
-    transition: background 120ms ease, border-color 120ms ease;
-    &:hover { background: rgba(255, 255, 255, 0.05); }
+    transition: background 120ms ease, color 120ms ease;
+    margin-bottom: -1px;
+    &:hover { background: rgba(255, 255, 255, 0.04); }
 }
-.gn-setup-affinity-pill--active {
-    background: rgba(255, 255, 255, 0.1);
-    border-color: rgba(255, 255, 255, 0.3);
-    font-weight: 600;
+.gn-setup-feature-tab--active {
+    font-weight: 700;
+    background: @gn-bg;
+    border-color: @gn-border-subtle;
+    border-bottom-color: @gn-bg;
 }
-.gn-setup-affinity-pill--ai-insights.gn-setup-affinity-pill--active {
-    background: rgba(176, 124, 255, 0.18);
-    border-color: rgba(176, 124, 255, 0.5);
+.gn-setup-feature-tab--ai-insights.gn-setup-feature-tab--active {
+    border-top: 3px solid #b07cff;
+    color: #b07cff;
 }
-.gn-setup-affinity-pill--chat.gn-setup-affinity-pill--active {
-    background: rgba(108, 180, 255, 0.18);
-    border-color: rgba(108, 180, 255, 0.5);
+.gn-setup-feature-tab--chat.gn-setup-feature-tab--active {
+    border-top: 3px solid #6cb4ff;
+    color: #6cb4ff;
 }
-.gn-setup-affinity-hint {
+.gn-setup-feature-tabs-hint {
     margin-left: auto;
-    opacity: 0.7;
+    opacity: 0.65;
     font-size: 11px;
+    font-style: italic;
 }
 
 .gn-setup-advanced-section {
@@ -4807,7 +4804,12 @@
     position: absolute;
     top: calc(100% + 4px);
     left: 0;
-    z-index: 10;
+    /* Session 53 — bumped from z-index 10 to 9999 because the popover was
+     * being clipped by adjacent collapsed `<details>` sections / the next
+     * field row when those rendered with their own stacking context.
+     * 9999 ensures the help card always wins against any in-modal element
+     * while staying below the developer-tools modal chrome itself. */
+    z-index: 9999;
     width: 280px;
     background: @gn-bg;
     border: 1px solid @gn-border;
