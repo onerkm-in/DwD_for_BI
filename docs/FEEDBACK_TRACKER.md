@@ -5,6 +5,26 @@
 
 ---
 
+## 🟢 Session 53.Z close (2026-05-02) — IDEA-023 phase 2 + UX trio (Expand-All / search / wider drawer) + iter harness mirror
+
+| ID | Title | Status |
+|---|---|---|
+| **IDEA-023-PHASE-2** | `GenieClient implements SingleSpaceBackend, SupervisorBackend, BackendExtras`. BackendAdapter signatures relaxed to mirror GenieClient actuals. Bedrock/OpenAI stubs updated. Phase 2 of 3. | 🟢 Closed (commit `c9e82bc`) |
+| **EXPAND-ALL-STAGES** | "⬇ Expand all / ⬆ Collapse all" buttons in HybridPreview. `stageOpenMap` state syncs individual + bulk toggles. User-requested. | 🟢 Closed (commit `c9e82bc`) |
+| **SEARCH-BOX-REDESIGN** | Purple left border, 🔍 icon, focus ring, hit-count pill, italic placeholder. Pads bumped 6→10px. User feedback: not standing out. | 🟢 Closed (commit `c9e82bc`) |
+| **DRAWER-WIDER** | Setup drawer width clamp(480, 72vw, 980) → clamp(480, 92vw, 1600). Inner panel max 1240 → 1560. User-requested: touch right edge. | 🟢 Closed (commit `c9e82bc`) |
+| **ITER-HARNESS-MIRROR** | `.iter_section_test.py` now runs primary + auto-retry + normalizer matching visual.tsx. Tracks raw vs visual rates separately. | 🟢 Closed (commit `db720d4`) |
+| **GITIGNORE-HOUSEKEEPING** | `.smoke_complex.py`, `.iter_section_test*.log`, `.deploy_tmp/` added to gitignore. | 🟢 Closed (commit `72f85dc`) |
+
+**Next-session deferred:**
+- Live-test the wider drawer + Expand-All + search redesign + auto-retry in PBI Desktop
+- Re-run iter test to validate ~99% visual rate (was 92% with normalizer-only)
+- IDEA-023 phase 3 — BackendFactory dispatch
+- IDEA-019 — implement BedrockBackend / OpenAIBackend (real cloud-AI creds)
+- IDEA-038 phase 49.22 — settings model duplication
+
+---
+
 ## 🟢 Session 53.Y close (2026-05-02) — Auto-retry + Export JSON + iter validation + cloud-rendering proof
 
 | ID | Title | Status |

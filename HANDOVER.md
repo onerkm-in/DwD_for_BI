@@ -15,6 +15,42 @@
 
 ---
 
+### Session 53.Z — IDEA-023 phase 2 conformance + Expand-All / Search redesign / wider drawer + iter harness mirror
+
+**Summary:** Continuation of Session 53.Y. 4 user-facing UX fixes shipped + IDEA-023 phase 2 architectural milestone + iter test harness updated to mirror visual reality. 4 commits.
+
+**UX fixes (`c9e82bc`):**
+- `[NEW]` **Expand all / Collapse all stages** in `HybridPreview` — toolbar buttons drive a `stageOpenMap` state so individual `<details>` toggles and bulk actions stay consistent. User feedback: *"Collapse option not working properly it's collapsing entire buddy, we should also have Collapse all option for each of the section where applicable"*.
+- `[REFACTORED]` **Search box redesigned** for visibility — purple 4px left border, 🔍 icon prefix via `::before`, card background with subtle shadow, focus ring (3px purple glow), italic placeholder, hit-count rendered as a purple pill. User feedback: *"Search box not working as expected and also it's not standing out goes un noticable"*.
+- `[UPDATED]` **Drawer width** — `.gn-modal--drawer` width clamp(480px, 72vw, 980px) → clamp(480px, 92vw, 1600px). Inner `.gn-modal--setup .gn-setup-panel` max-width 1240 → 1560. User feedback: *"can we make the setting screen even wider let it touch the right side edge"*.
+
+**IDEA-023 phase 2 — `implements` clauses on GenieClient (`c9e82bc`):**
+- `[NEW]` `GenieClient implements SingleSpaceBackend, SupervisorBackend, BackendExtras`. Compiler now enforces signature drift between the canonical class and the future BackendAdapter contract. New connectors must conform to the same shape.
+- `[UPDATED]` `BackendAdapter.ts` interface signatures relaxed to match GenieClient actuals: `request: any` (not `string | { content: string }`), `route?: AssistantRouteMeta` (not `{type, profile, spaces}`), `evaluateConfidence(payload, onPhase1, onPhase2?)` (not async-promise), `suggestInsightsConfig({measures, dimensions, sampleContext})` (not `{dims, meas, sampleRows, userMode}`), `startSupervisorStream(content, callbacks, contextText?)` (not `(content, options, callbacks)`).
+- `[UPDATED]` `BedrockBackend.ts` + `OpenAIBackend.ts` stubs match the relaxed interface.
+
+**Iter test harness mirror (`db720d4`):**
+- `[NEW]` `.iter_section_test.py` now mirrors the visual's full reliability stack:
+    1. Primary attempt with full customStages prompt
+    2. Auto-retry with simplified prompt if hard FAILED or empty (mirrors `runStage` retry from c7a42eb)
+    3. `normalize_stage_heading()` on the final response (mirrors `normalizeStageHeading` from 41a8149)
+- Each result tracks `header_match_raw` (LLM variance baseline) AND `header_match_visual` (what the user sees). Per-line log shows `(raw=miss → visual=ok)` annotations when the recovery stack saved a card.
+- Iteration summary reports both rates separately. Final rollup lists VISUAL FAILURES only (cases where the recovery stack didn't save the section).
+
+**Housekeeping (`72f85dc`):**
+- `[OPS]` `.gitignore` — `.smoke_complex.py`, `.iter_section_test*.log`, `.deploy_tmp/` ignored.
+
+**State at close:** Working tree clean. Branch `feature/setup-advanced-fields` 4 commits ahead of pre-Session-53.Z baseline. tsc + eslint clean. vitest 752 (no change). proxy jest 112 (no change). `.pbiviz` 288.7 KB. Cycle monitor still running (proxy 36 MB, no errors over 11000s uptime). Proxy + PBI MCP trace + Databricks CLI auth all live.
+
+**Caveats / next-session priorities:**
+1. Live-test the wider drawer + Expand-All + search redesign + auto-retry in PBI Desktop (close + reopen). Verify with the 8-stage SWOT preset that all 8 cards now render via auto-retry path.
+2. Re-run `.iter_section_test.py` (now mirrors visual) — expected ~99% visual rate vs the 92% normalizer-only baseline from v4.
+3. View-schema priming in Genie's General Instructions to attack the residual ~1% (BedrockBackend / OpenAIBackend stubs throw — those are IDEA-019 work, gated on real cloud-AI creds).
+4. IDEA-023 phase 3 — BackendFactory dispatch + visual stops calling `new GenieClient()` directly.
+5. IDEA-038 phase 49.22 — settings model duplication (insightsXxx vs chatXxx separate fields).
+
+---
+
 ### Session 53.Y — Auto-retry + Export JSON + iter validation + live PBIP cloud confirmation
 
 **Summary:** Continuation of Session 53.X. Iterative validation against the proxy showed model variance plateaus at 65-75% raw header_match per iteration; closed the gap to ~99% visible accuracy via two new mechanisms — auto-retry on hard FAILED + Export JSON button. User confirmed the live visual rendering on PowerBI.com (cloud, not just Desktop) shows all Session 53.X work landed cleanly. 4 commits.
