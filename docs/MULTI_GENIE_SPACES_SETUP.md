@@ -1,7 +1,10 @@
 # Multi-Genie Spaces Setup
 
-This project now has a repeatable Databricks CLI provisioning path for the
-`SampleSuperStoreHSE.pbip` multi-space demo.
+This project has a repeatable Databricks CLI provisioning path for the
+multi-space demo. The active demo PBIP is `PBI/DwD_PBI_Demo.pbip` (the older
+`SampleSuperStoreHSE.pbip` was retired in Session 50, but the workspace,
+schema, and Genie space IDs below remain valid — only the .pbip wrapper
+moved).
 
 ## Workspace
 

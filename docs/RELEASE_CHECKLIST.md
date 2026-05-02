@@ -37,7 +37,7 @@ A release pass — i.e. a build you intend to deploy to a PBIP — should run wi
 
 ## After the gate passes
 
-1. Deploy the freshly-built `.pbiviz` to both PBIP sandboxes per the routine in [`CLAUDE.md`](../CLAUDE.md#canonical-run-sequence-must-pass-before-every-commit).
+1. Deploy the freshly-built `.pbiviz` to the active PBIP sandbox (`PBI/DwD_PBI_Demo.Report/`) per the routine in [`CLAUDE.md`](../CLAUDE.md#canonical-run-sequence-must-pass-before-every-commit).
 2. Spot-check the visual in Power BI Desktop on both pages (`pg_genie_single`, `pg_supervisor`). The Codex Review #2 C7 live-test matrix lives in `docs/FEEDBACK_BY_COPILOT.md` (untracked since Session 53; original Review #1 retrievable via `git show 10aff09:docs/FEEDBACK_BY_COPILOT.md`).
 3. Update [`HANDOVER.md`](../HANDOVER.md) and [`AGENDA.md`](../AGENDA.md), then run `python scripts\llm_wrapup.py --note "..."`.
 

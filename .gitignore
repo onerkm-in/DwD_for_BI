@@ -21,8 +21,6 @@ outputs/
 genieChatVisual/.tmp/
 genieChatVisual/webpack.statistics*.html
 .tmp-*
-SampleSuperStoreAnalysis.Report/.pbi/
-SampleSuperStoreAnalysis.SemanticModel/.pbi/
 
 # IDE / local config
 .claude/
