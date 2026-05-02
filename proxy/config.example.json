@@ -43,6 +43,16 @@
                 "Optional free-form notes the supervisor passes to its synthesis prompt to help it reconcile data from multiple sources. Example: 'Numbers from the operations source are monthly aggregates rounded to 2 decimals, while the order source is line-level — small variances under 1% are normal.'"
             ]
         },
+        "_supervisor_real_example": {
+            "_doc": "ALTERNATIVE: type='supervisor' points the proxy at a real Databricks Mosaic AI Supervisor Agent serving endpoint (built using databricks-agents/supervisor/). The agent owns routing + synthesis, so spaces[]/synthesisEndpoint are not used. See databricks-agents/supervisor/README.md for how to build and deploy one.",
+            "type": "supervisor",
+            "host": "https://dbc-...cloud.databricks.com",
+            "endpoint": "/serving-endpoints/dwd-supervisor-agent/invocations",
+            "agentName": "DwD Supervisor Agent",
+            "token": "<PAT or service-principal token with CAN_USE on the endpoint>",
+            "displayName": "DwD Supervisor Agent",
+            "dataDomain": "all helper data"
+        },
         "_doc_displayName": "Optional. Friendly label shown in the visual's progress text and source attributions (e.g. 'Sales helper'). If omitted, falls back to a title-cased profile key.",
         "_doc_dataDomain":  "Optional. Short noun phrase for what this helper covers (e.g. 'sales data', 'customer & returns data'). Used in step text like 'Sales helper is checking sales data'. If omitted, falls back to 'the data'.",
         "_doc_suggestedQuestions": "Optional. Per-profile starter questions surfaced as clickable chips on the visual's Welcome / Try-Asking strip (IDEA-006). Up to 8 strings. When present, replaces the generic static suggestions for this profile. Via env var: PROXY_PROFILE_<NAME>_SUGGESTED_QUESTIONS=comma,separated,list.",
