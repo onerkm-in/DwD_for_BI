@@ -60,9 +60,10 @@ pwsh -NoProfile -File .\scripts\smoke-full.ps1
 pwsh -NoProfile -File .\scripts\smoke-rls-ols.ps1
 ```
 
-After `.\build.ps1` completes, deploy to both PBIP sandboxes by extracting the `.pbiviz` zip and copying `package.json` + `resources/*.pbiviz.json` into:
-- `SampleSuperStoreAnalysis.Report/CustomVisuals/genieChatVisual87799D3556EA4890BCBE3FF9F9A095F5/`
-- `SampleSuperStoreHSE.Report/CustomVisuals/genieChatVisual87799D3556EA4890BCBE3FF9F9A095F5/`
+After `.\build.ps1` completes, deploy to the single PBIP sandbox by extracting the `.pbiviz` zip and copying `package.json` + `resources/*.pbiviz.json` into:
+- `PBI/DwD_PBI_Demo.Report/CustomVisuals/genieChatVisual87799D3556EA4890BCBE3FF9F9A095F5/`
+
+> Per Session 50 (`12ad787` "Demo PBIP simplified to pg_genie_single + pg_supervisor"), the older `SampleSuperStoreAnalysis.Report/` and `SampleSuperStoreHSE.Report/` sandboxes were retired. Only `PBI/DwD_PBI_Demo.Report/` is active.
 
 ## Tripwires
 

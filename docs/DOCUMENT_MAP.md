@@ -77,7 +77,7 @@
 
 | Doc | Audience | Updated by | Cross-references |
 |---|---|---|---|
-| [`README.md`](../README.md) | Everyone | Maintainer when feature lands | → `docs/README.md`, `DISCLAIMER.md`, `docs/REPORT_AUTHOR_GUIDE.md`, `docs/RELEASE_NOTES.md` |
+| [`README.md`](../README.md) | Everyone | Maintainer when feature lands | → `docs/DOCUMENT_MAP.md`, `DISCLAIMER.md`, `docs/REPORT_AUTHOR_GUIDE.md`, `docs/RELEASE_NOTES.md` |
 | [`AGENDA.md`](../AGENDA.md) | Maintainer + LLM agents | End of each session | → `docs/FEEDBACK_TRACKER.md` (status source) |
 | [`HANDOVER.md`](../HANDOVER.md) | Next developer / LLM | Append at session close | ← back-references prior sessions only (LIFO, never edited) |
 | [`CLAUDE.md`](../CLAUDE.md) | Every Claude / LLM session | When tripwires change | → `scripts/llm_onboard.py`, `scripts/llm_wrapup.py`, `HANDOVER.md` |

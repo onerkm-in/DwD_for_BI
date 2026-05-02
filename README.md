@@ -249,7 +249,15 @@ proxy/                    ← Node.js Express proxy server
 docs/
   REPORT_AUTHOR_GUIDE.md  ← Setup and configuration guide for report authors
   DOCUMENT_MAP.md         ← Canonical doc network and update protocol
-  FEEDBACK_BY_COPILOT.md  ← Latest external review (Copilot + Codex Review #2)
+  FEEDBACK_TRACKER.md     ← Every BUG-NNN / IDEA-NNN with status
+  RELEASE_NOTES.md        ← Customer-facing release log (newest at top)
+  RELEASE_CHECKLIST.md    ← Local release gate (laptop = production)
+  GATEWAY_MCP.md          ← Gateway/MCP setup + implementation gap
+  ANALYTICS_KNOWLEDGE_BASE.md ← DAX/SQL patterns the visual leans on
+  PROJECT_MEMORY_DISCOVERY.md ← Audit + fix-phase memory
+  MULTI_GENIE_SPACES_SETUP.md ← Multi-space provisioning
+  SETTINGS_COCKPIT_REFACTOR_SCREENING.md ← IDEA-038 screening
+  adr/                    ← Architecture decision records (6 ADRs)
   archive/                ← Archived reference bundle and superseded audits
 scripts/
   genie-proxy.mjs         ← Legacy zero-dependency proxy (superseded by proxy/)
