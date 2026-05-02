@@ -25,3 +25,4 @@ Add a new ADR when you make a decision that:
 | [0004](0004-format-pane-json-string-storage.md) | Format-pane stores complex shapes as JSON strings | Accepted |
 | [0005](0005-two-tier-insights-cache.md) | AI Insights uses a two-tier (memory + localStorage) cache | Accepted |
 | [0006](0006-trend-pill-allowlist.md) | Trend pills use a section allowlist + numeric anchor | Accepted |
+| [0007](0007-backend-adapter-abstraction.md) | BackendAdapter interface + per-connector files (IDEA-023) | Spike landed |
