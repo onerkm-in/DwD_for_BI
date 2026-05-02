@@ -15,6 +15,23 @@
 
 ---
 
+### Session 53 close-out — full validation + PBIP deploy + parked-decisions log
+
+**Summary:** End-to-end review after the Session 53 work surfaced 6 follow-ups; all 6 closed in this close-out pass. Working tree clean, branch pushed, all tests green.
+
+- `[OPS]` **Fresh build + deploy** — `.\build.ps1` produced `.pbiviz` 288.7 KB; extracted and copied `package.json` + `resources/*.pbiviz.json` into `PBI/DwD_PBI_Demo.Report/CustomVisuals/genieChatVisual.../`. Deployed file timestamp 2026-05-02 10:58:14 (was 02:11 — pre-shim). Committed `00146b4`.
+- `[OPS]` **Full test re-run** — vitest **741/741** (was 714 at Session 52 — gained 27 new tests since), proxy jest **112/112**, tsc + eslint clean.
+- `[FIX]` **Stale doc references after Session 53 consolidation** — 5 leftover refs cleaned up in `f051043`: AGENDA `GATEWAY_MCP_GAP.md` → `GATEWAY_MCP.md`; CLAUDE.md run sequence corrected from two retired sandbox folders to single `PBI/DwD_PBI_Demo.Report`; README.md doc-tree fragment refreshed; DOCUMENT_MAP self-reference fixed; RELEASE_CHECKLIST FEEDBACK_BY_COPILOT pointer rewritten to git-history retrieval.
+- `[DOCS]` **CLAUDE.md + AGENDA.md test counts** — bumped to 741 / 112.
+- `[OPS]` **Stash explicitly parked, NOT dropped** — `stash@{0}` is a 13-file architectural refactor (1502 deletions, 473 insertions; gut of `settings.ts` 1237 → 374, `capabilities.json` 7 grouped objects → 2 `connection` + `format`). Represents one abandoned attempt at IDEA-038. Decision: keep as local-only reference snapshot for when IDEA-038 starts; drop is irreversible (reflog ~30 days), apply mid-branch would create a 1500-line diff colliding with the just-shipped shim. Re-evaluate when IDEA-038 phase 49.21 begins.
+- `[OPS]` **Branch merge to main deferred** — `feature/setup-advanced-fields` is **78 commits ahead of main** (Sessions 47–53). Decision: defer the merge to a clean architectural moment (e.g., after IDEA-038 lands, or after a deliberate Session 50-close release tag). Continuing to land features on this branch is acceptable per laptop=production model; the cost is audit complexity at merge time, not correctness.
+
+**State at close-out:** working tree clean, branch pushed (`origin/feature/setup-advanced-fields`), 4 commits this session (`01be588` → `51e63e8` → `f051043` → `00146b4`), 22 tracked markdown files, vitest 741, proxy jest 112, `.pbiviz` 288.7 KB deployed.
+
+**Next-session priorities:** (1) Decide stash + branch fate before more code lands. (2) Live-test the deployed `.pbiviz` in PBI Desktop to verify the shim path doesn't regress settings hydration on the format pane. (3) Continue Session 52 deferred set: H1 main JSX renderer split, M3 full proxy `.ts` migration, L1/L3/L6/L7 prompt tightening.
+
+---
+
 ### Session 53 — Build unblock after Copilot interception + doc-graph consolidation
 
 **Summary:** Picked up a crashed session where an external agent (GitHub Copilot) had stepped in to fix a build break introduced at HEAD `10aff09`. Audited the diff, restored the destroyed review doc via git history, untracked it from the repo, and shipped the build unblock as one commit. Also pruned the doc graph (25 → 23 markdown files) by deleting one redundant index and merging the two gateway/MCP docs.

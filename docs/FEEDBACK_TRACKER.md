@@ -5,15 +5,19 @@
 
 ---
 
-## 🟢 Session 53 close (2026-05-02) — Build unblock after Copilot interception + doc-graph consolidation
+## 🟢 Session 53 close (2026-05-02) — Build unblock + doc-graph consolidation + close-out validation
 
 | ID | Title | Status |
 |---|---|---|
 | **BUILD-UNBLOCK** | `settings.ts` shim for `VisualSettings` + `OperationalSettingsModel`; `visual.tsx:346` `dataView` arg fix | 🟢 Closed (commit `01be588`) |
 | **COPILOT-DOC-RESTORE** | `docs/FEEDBACK_BY_COPILOT.md` 1687-line Review #1 restored from git history; doc untracked via `.gitignore` | 🟢 Closed (commit `01be588`) |
-| **DOC-MERGE-GATEWAY** | `docs/GATEWAY_MCP_GAP.md` + `docs/AI_Gateway_Setup_test_SuperUser.md` → `docs/GATEWAY_MCP.md` | 🟢 Closed |
-| **DOC-PRUNE-INDEX** | `docs/README.md` deleted (fully redundant with `docs/DOCUMENT_MAP.md`) | 🟢 Closed |
-| **DOC-DRIFT-CLAUDE** | CLAUDE.md test counts refreshed (vitest 668 → 714, jest 103 → 112) | 🟢 Closed |
+| **DOC-MERGE-GATEWAY** | `docs/GATEWAY_MCP_GAP.md` + `docs/AI_Gateway_Setup_test_SuperUser.md` → `docs/GATEWAY_MCP.md` | 🟢 Closed (commit `51e63e8`) |
+| **DOC-PRUNE-INDEX** | `docs/README.md` deleted (fully redundant with `docs/DOCUMENT_MAP.md`) | 🟢 Closed (commit `51e63e8`) |
+| **DOC-DRIFT-STALE-REFS** | 5 stale references after consolidation cleaned (AGENDA, CLAUDE, README, DOCUMENT_MAP, RELEASE_CHECKLIST) | 🟢 Closed (commit `f051043`) |
+| **PBIP-DEPLOY** | Fresh `.pbiviz` (288.7 KB) extracted + deployed to `PBI/DwD_PBI_Demo.Report/CustomVisuals/` | 🟢 Closed (commit `00146b4`) |
+| **TEST-VALIDATION** | Full test re-run: vitest **741/741** (was 714), proxy jest **112/112** | 🟢 Closed |
+| **STASH-DECISION** | `stash@{0}` (13-file IDEA-038 attempt, -1502 / +473 lines) — kept as local reference snapshot, NOT dropped | 🟢 Logged, pending IDEA-038 start |
+| **BRANCH-MERGE-DECISION** | `feature/setup-advanced-fields` 78 commits ahead of `main` — merge deferred to clean architectural moment | 🟢 Logged |
 
 **Tripwire (added):** External LLMs may rewrite review docs in place rather than appending. The auto-memory rule "git diff HEAD before accepting external-LLM commits" caught this — the destroyed 1687-line Review #1 was recoverable only because the loss was spotted before being committed.
 

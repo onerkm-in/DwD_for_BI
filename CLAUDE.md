@@ -98,8 +98,7 @@ Session 16 changes (aria-hidden SVGs, solution blueprint docs) were committed as
 
 ## Test counts (last passing run)
 
-- `vitest`: 714 tests (Session 52, 2026-05-01 — Codex Review #2 close)
+- `vitest`: 741 tests (Session 53 close, 2026-05-02 — re-run after build unblock + doc consolidation)
 - `jest` (proxy): 112 tests
-- Smoke: `smoke-full.ps1` 10/10 · `smoke-rls-ols.ps1` 4/4
-
-> Session 53 (2026-05-02) shipped only a build unblock + doc consolidation — full suite was not re-run. Run [`scripts/release-check.ps1`](scripts/release-check.ps1) before any release-tagged commit.
+- Smoke: `smoke-full.ps1` 10/10 · `smoke-rls-ols.ps1` 4/4 (last run Session 52)
+- `.pbiviz`: 288.7 KB (under 350 KB cap)

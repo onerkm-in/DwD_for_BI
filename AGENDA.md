@@ -102,12 +102,12 @@ See [auto-memory `roadmap_architecture.md`](C:\Users\rajes\.claude\projects\d--W
 
 ## 📋 Test counts (last green)
 
-- vitest: **714/714** (Session 52 close — Codex Review #2 + R1/R2 + ECONNRESET retry all green)
+- vitest: **741/741** (Session 53 close-out re-run — build unblock + doc consolidation verified green)
 - proxy jest: **112/112**
 - tsc / eslint: clean (visual + proxy)
-- `.\build.ps1`: PASS — `.pbiviz` ~286.5 KB (under 350 KB cap)
+- `.\build.ps1`: PASS — `.pbiviz` 288.7 KB (under 350 KB cap)
 
-_Last updated: Session 53 close (2026-05-02) — build unblock + doc consolidation only; full suite not re-run, last green inherited from Session 52._
+_Last updated: Session 53 close-out (2026-05-02) — fresh build deployed to PBI/DwD_PBI_Demo.Report sandbox._
 
 ---
 
