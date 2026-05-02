@@ -25,9 +25,9 @@ import {
     UserMode
 } from "./genie";
 import {
-    GenieVisualSettings,
-    toGenieVisualSettings,
-    VisualFormattingSettingsModel
+    VisualSettings,
+    VisualFormattingSettingsModel,
+    OperationalSettingsModel
 } from "./settings";
 import { getKBSystemPrompt, getKBChatHint, parseOrgRules, getSupervisorSystemPrompt } from "./knowledgeBase";
 import { buildInsightsCacheKey, readInsightsCache, writeInsightsCache, clearInsightsCache, pruneInsightsCache, composeInsightsSettingsFingerprint } from "./insightsCache";
@@ -191,7 +191,7 @@ interface ActiveSpaceConfig {
     genieConfig: GenieConfig;
 }
 
-function buildActiveSpaces(settings: GenieVisualSettings, roleMode: UserMode): ActiveSpaceConfig[] {
+function buildActiveSpaces(settings: OperationalSettingsModel, roleMode: UserMode): ActiveSpaceConfig[] {
     const base = {
         host:             settings.host,
         apiBaseUrl:       settings.connectionMode === "gateway" ? "" : settings.apiBaseUrl,
@@ -319,7 +319,7 @@ export interface InsightsStageTrace {
 }
 
 interface AppProps {
-    settings: GenieVisualSettings;
+    settings: VisualSettings;
     context: ContextSummary;
     host: IVisualHost;
     viewport: IViewport;
@@ -346,32 +346,32 @@ export class Visual implements IVisual {
         if (dataView) {
             this.formattingSettingsModel = this.formattingSettingsService.populateFormattingSettingsModel(
                 VisualFormattingSettingsModel,
-                dataView
+                options.dataViews
             );
         }
 
-        const settings = toGenieVisualSettings(this.formattingSettingsModel);
+        const settings = new VisualSettings(dataView);
         const context = buildContext(dataView, collectHighlights(dataView));
         // Prepend the author-declared governance posture so Genie sees the
         // same trust boundary the header badge advertises. Emits nothing for
         // the default Shared-PAT + UC-off state, keeping the prompt lean.
         const governanceText = buildGovernancePosture({
-            ucRowFiltersEnforced: settings.ucRowFiltersEnforced,
-            ucColumnMasksEnforced: settings.ucColumnMasksEnforced,
-            authMode: settings.authMode
+            ucRowFiltersEnforced: settings.operational.ucRowFiltersEnforced,
+            ucColumnMasksEnforced: settings.operational.ucColumnMasksEnforced,
+            authMode: settings.operational.authMode
         });
         if (governanceText) {
             context.contextText = [governanceText, context.contextText].filter(Boolean).join("\n\n");
             context.safeContextText = safeContextText(context.contextText);
         }
-        const configIssues = getConfigIssues(settings);
+        const configIssues = getConfigIssues(settings.operational);
         // Field-binding mismatches are informational: the visual still works,
         // but the author should either add the names to the override list or
         // clear it to re-enable auto-sync. Route as a warning (amber pill) not
         // a blocking error (red pill).
         const configWarnings = [
-            ...getConfigWarnings(settings),
-            ...validateAssignedFields(context, settings.genieFields)
+            ...getConfigWarnings(settings.operational),
+            ...validateAssignedFields(context, settings.operational.genieFields)
         ];
         // Capture host colour palette for "Use Report Theme" mode.
         // colorPalette may be undefined in older SDK versions — guard safely.
@@ -442,48 +442,51 @@ class VisualErrorBoundary extends React.Component<
 }
 
 function App(props: AppProps) {
+    const { settings } = props;
+    const { formatPane: paneSettings, operational: opSettings } = settings;
+
     const roleMode = normalizeUserMode(props.context.dataUserRole || "manager");
     const viewerUserKey = (props.context.dataUserId || "").trim().toLowerCase();
     const canViewAllHistory = /^(author|admin|administrator|owner|superuser|super-user|developer)$/i.test(roleMode);
     // Compact header layout. The viewport breakpoint stays at 600 px for the
     // historical "auto" behaviour; settings.compactMode lets a report author
     // force-on (always compact) or force-off (never compact) regardless of width.
-    const compactMode = props.settings.compactMode || "auto";
+    const compactMode = paneSettings.compactMode || "auto";
     const compact = compactMode === "on" || (compactMode !== "off" && props.viewport.width < 600);
-    const canShowSql = props.settings.showSql || roleMode === "analyst";
-    const canShowTrace = props.settings.showTrace || props.settings.devMode || roleMode === "analyst";
+    const canShowSql = opSettings.showSql || roleMode === "analyst";
+    const canShowTrace = opSettings.showTrace || opSettings.devMode || roleMode === "analyst";
 
     const kbFlags = useMemo(() => ({
-        enabled: props.settings.kbEnabled,
-        charts: props.settings.kbChartRules,
-        stats: props.settings.kbStatRules,
-        reporting: props.settings.kbReportingRules
+        enabled: opSettings.kbEnabled,
+        charts: opSettings.kbChartRules,
+        stats: opSettings.kbStatRules,
+        reporting: opSettings.kbReportingRules
     }), [
-        props.settings.kbEnabled,
-        props.settings.kbChartRules,
-        props.settings.kbStatRules,
-        props.settings.kbReportingRules
+        opSettings.kbEnabled,
+        opSettings.kbChartRules,
+        opSettings.kbStatRules,
+        opSettings.kbReportingRules
     ]);
 
     const themeStyle = useMemo(() => {
-        if (props.settings.useReportTheme && props.hostPalette) {
+        if (paneSettings.useReportTheme && props.hostPalette) {
             return buildThemeStyle(buildThemeFromHost(props.hostPalette));
         }
-        const tokens = mergeTheme(props.settings.themeName as ThemeName, {
-            accent: props.settings.brandAccentColor,
-            text: props.settings.brandTextColor,
-            bg: props.settings.brandBgColor,
-            fontFamily: props.settings.brandFontFamily
+        const tokens = mergeTheme(paneSettings.themeName as ThemeName, {
+            accent: paneSettings.brandAccentColor,
+            text: paneSettings.brandTextColor,
+            bg: paneSettings.brandBgColor,
+            fontFamily: paneSettings.brandFontFamily
         });
         return buildThemeStyle(tokens);
     }, [
-        props.settings.useReportTheme,
+        paneSettings.useReportTheme,
         props.hostPalette,
-        props.settings.themeName,
-        props.settings.brandAccentColor,
-        props.settings.brandTextColor,
-        props.settings.brandBgColor,
-        props.settings.brandFontFamily
+        paneSettings.themeName,
+        paneSettings.brandAccentColor,
+        paneSettings.brandTextColor,
+        paneSettings.brandBgColor,
+        paneSettings.brandFontFamily
     ]);
 
     const guidedFilters = useMemo(
@@ -492,7 +495,7 @@ function App(props: AppProps) {
     );
     // ── Multi-space client map ────────────────────────────────────────────────
     const [activeSpaceKey, setActiveSpaceKey] = useState<SpaceKey>("space1");
-    const activeSpaces = useMemo(() => buildActiveSpaces(props.settings, roleMode), [props.settings, roleMode]);
+    const activeSpaces = useMemo(() => buildActiveSpaces(opSettings, roleMode), [opSettings, roleMode]);
     const clientMap = useMemo(() => {
         const map = new Map<SpaceKey, GenieClient>();
         activeSpaces.forEach(space => map.set(space.key, new GenieClient(space.genieConfig)));
@@ -581,7 +584,7 @@ function App(props: AppProps) {
     const [historyBusy, setHistoryBusy] = useState(false);
     const [historyError, setHistoryError] = useState("");
     const [historyIncludeAll, setHistoryIncludeAll] = useState(false);
-    const setupPanelVisible = props.settings.showSetupAccess && devPanel === "setup";
+    const setupPanelVisible = opSettings.showSetupAccess && devPanel === "setup";
 
 
     // Setup panel state lifted to App so it survives tab switches inside the
@@ -589,16 +592,16 @@ function App(props: AppProps) {
     // SetupPanel would unmount on every tab change and lose any in-progress
     // edits the user hadn't yet applied.
     const [setupIsEditing, setSetupIsEditing] = useState(false);
-    const [setupDraft, setSetupDraft] = useState<SetupDraft>(() => setupDraftFromSettings(props.settings));
+    const [setupDraft, setSetupDraft] = useState<SetupDraft>(() => setupDraftFromSettings(opSettings));
     // When NOT editing, keep draft in sync with the persisted settings so the
     // summary view always shows the latest applied values after PBI's
     // persistProperties round-trip propagates back through props. Watching the
     // entire settings object would re-run on every unrelated theme/header
     // tweak, so we explicitly depend on the snapshot signature instead.
-    const settingsSignature = JSON.stringify(props.settings);
+    const settingsSignature = JSON.stringify(opSettings);
     useEffect(() => {
         if (setupIsEditing) return;
-        setSetupDraft(setupDraftFromSettings(props.settings));
+        setSetupDraft(setupDraftFromSettings(opSettings));
     }, [setupIsEditing, settingsSignature]);
 
     // Confidence scoring — async, fires after answer renders
@@ -787,17 +790,17 @@ function App(props: AppProps) {
     // a chat / insights call to fail. The probe is a cheap GET /health
     // with a 5s timeout; failures resolve gracefully (no thrown error).
     const probeProxyHealth = useCallback(async () => {
-        if (props.settings.connectionMode === "direct") {
+        if (opSettings.connectionMode === "direct") {
             setProxyHealth({ ok: true, mode: "direct" });
             return;
         }
-        if (!props.settings.apiBaseUrl.trim()) {
+        if (!opSettings.apiBaseUrl.trim()) {
             setProxyHealth({ ok: false, mode: "proxy", error: "Proxy URL is not configured." });
             return;
         }
         setProxyHealthProbing(true);
         try {
-            const client = new GenieClient(props.settings);
+            const client = new GenieClient(opSettings);
             const info = await client.checkProxyHealth();
             setProxyHealth(info);
             if (info.ok) {
@@ -808,7 +811,7 @@ function App(props: AppProps) {
         } finally {
             setProxyHealthProbing(false);
         }
-    }, [props.settings.connectionMode, props.settings.apiBaseUrl, props.settings.token, props.settings.proxyKey, logSession, props.settings]);
+    }, [opSettings, logSession]);
     useEffect(() => {
         void probeProxyHealth();
     }, [probeProxyHealth]);
@@ -913,7 +916,7 @@ function App(props: AppProps) {
         const localHome = buildLocalHomeModel(props.context, roleMode);
         startTransition(() => setHome(localHome));
 
-        if (!props.settings.apiBaseUrl.trim() || !props.settings.sendContextToGenie) {
+        if (!opSettings.apiBaseUrl.trim() || !opSettings.sendContextToGenie) {
             return;
         }
 
@@ -945,8 +948,8 @@ function App(props: AppProps) {
         props.context,
         guidedFilters,
         promptContextPreview,
-        props.settings.apiBaseUrl,
-        props.settings.sendContextToGenie,
+        opSettings.apiBaseUrl,
+        opSettings.sendContextToGenie,
         roleMode,
         selectedFilters,
         currentScope,
@@ -3041,7 +3044,7 @@ function App(props: AppProps) {
 // import so existing references inside this module keep working.
 
 function SetupPanel(props: {
-    settings: GenieVisualSettings;
+    settings: OperationalSettingsModel;
     status: ReturnType<typeof computeConnectionStatus>;
     host: IVisualHost;
     isEditing: boolean;
@@ -3118,7 +3121,7 @@ function SetupPanel(props: {
     // when the user is editing, so they can validate a new connection
     // BEFORE clicking Apply Changes (IDEA-015 follow-up). When not editing,
     // they fall back to the persisted settings as before.
-    const targetConfig = (): GenieVisualSettings => isEditing
+    const targetConfig = (): OperationalSettingsModel => isEditing
         ? { ...props.settings, ...draft }
         : props.settings;
     const runConnectivityCheck = async () => {
@@ -3258,7 +3261,7 @@ function ProxyStatusBanner(props: {
     health: ProxyHealthInfo | null;
     probing: boolean;
     onRetry: () => void;
-    connectionMode: GenieVisualSettings["connectionMode"];
+    connectionMode: OperationalSettingsModel["connectionMode"];
 }) {
     if (props.connectionMode === "direct") {
         return (
