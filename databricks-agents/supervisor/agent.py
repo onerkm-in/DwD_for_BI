@@ -2,33 +2,51 @@
 DwD Multi-Domain Supervisor Agent for Databricks Mosaic AI.
 
 Replaces the proxy's `supervisor-local` orchestration with a real
-Databricks-managed agent. Each Genie space is wrapped as a tool; a
-supervisor LLM decides routing and synthesizes a single answer.
+Databricks-managed agent. Each Genie space is wrapped as a `@tool`-
+decorated function; an LLM picks tools and synthesises a single answer
+inside a manually-built LangGraph StateGraph.
+
+Why a manual StateGraph (not `create_react_agent`):
+  Earlier rev used `from langgraph.prebuilt import create_react_agent`,
+  but `langgraph.prebuilt.tool_node` started referencing symbols
+  (`ExecutionInfo`, `ServerInfo`) from `langgraph.runtime` that don't
+  exist in matching base versions. Pip's resolver couldn't land a
+  coherent combination — `databricks-langchain` and `databricks-agents`
+  pull `langgraph >= 0.6` transitively, which breaks the prebuilt
+  import on the runtime.
+  Manual StateGraph uses only the stable `langgraph.graph` API
+  (`StateGraph`, `START`, `END`, `add_messages`) which has been
+  unchanged across 0.2 / 0.3 / 0.6 releases. No `prebuilt` import at
+  all means no version-skew bug.
 
 Deployed as a Mosaic AI serving endpoint via `log_and_deploy.py`.
-The proxy then points at the resulting endpoint with `type: supervisor`
-in `proxy/config.json` (no proxy code change needed — the
-serving-endpoint path already exists).
 
 Env vars required at deploy time (set via `agents.deploy(environment_vars=...)`):
     SALES_SPACE_ID, CUSTOMER_SPACE_ID, OPS_SPACE_ID, HSE_SPACE_ID
     SUPERVISOR_LLM_ENDPOINT  (default: databricks-meta-llama-3.1-405b-instruct)
 """
 import os
+from typing import Annotated, Sequence, TypedDict
+
+from langchain_core.messages import (
+    AIMessage,
+    BaseMessage,
+    HumanMessage,
+    ToolMessage,
+)
+from langchain_core.tools import tool
+from langgraph.graph import END, START, StateGraph
+from langgraph.graph.message import add_messages
 
 from databricks_langchain import ChatDatabricks
-# GenieAgent is exported from the top-level `databricks_langchain` package
-# in versions >= 0.7. Older versions used `databricks_langchain.genie`.
+
+# GenieAgent moved to top-level in databricks-langchain >= 0.7
 try:
     from databricks_langchain import GenieAgent
 except ImportError:
     from databricks_langchain.genie import GenieAgent
-from langgraph.prebuilt import create_react_agent
 
-# ── 1. Wrap each Genie space as a tool ──────────────────────────────────
-# Space IDs come from env so the same agent code can target different
-# workspaces without rebuilding. Set them in `log_and_deploy.py` or via
-# Databricks secret scope wiring on the serving endpoint.
+# ── 1. Genie space wrappers ─────────────────────────────────────────────
 SALES_SPACE_ID    = os.environ["SALES_SPACE_ID"]
 CUSTOMER_SPACE_ID = os.environ["CUSTOMER_SPACE_ID"]
 OPS_SPACE_ID      = os.environ["OPS_SPACE_ID"]
@@ -38,67 +56,101 @@ SUPERVISOR_LLM_ENDPOINT = os.environ.get(
     "SUPERVISOR_LLM_ENDPOINT", "databricks-meta-llama-3.1-405b-instruct"
 )
 
-# Descriptions matter — the supervisor LLM uses them to decide which tool
-# to call. Be specific about scope, grain, and any quirks (e.g. monthly
-# rounding) so the supervisor can route correctly and reconcile drift.
-sales_agent = GenieAgent(
+_sales_genie = GenieAgent(
     genie_space_id=SALES_SPACE_ID,
     genie_agent_name="SalesAgent",
-    description=(
-        "Sales performance: revenue, profit, margin, category, sub-category, "
-        "product, customer, region, year-over-year. Grain: order line-item. "
-        "Use for any question primarily about how sales/profit moved."
-    ),
+    description="Sales performance Genie space",
 )
-
-customer_agent = GenieAgent(
+_customer_genie = GenieAgent(
     genie_space_id=CUSTOMER_SPACE_ID,
     genie_agent_name="CustomerAgent",
-    description=(
-        "Customer experience: returns, NPS, complaints, churn risk, segments. "
-        "Grain: order line-item with CX synthetic metrics. Use for questions "
-        "about customer behavior, retention, satisfaction, return patterns."
-    ),
+    description="Customer experience Genie space",
 )
-
-ops_agent = GenieAgent(
+_ops_genie = GenieAgent(
     genie_space_id=OPS_SPACE_ID,
     genie_agent_name="OperationsAgent",
-    description=(
-        "Operations & targets: monthly target attainment, fulfillment, on-time "
-        "rate, HSE incidents at the operations level. Grain: region x category "
-        "x month aggregate. NOTE: actual_sales is monthly-aggregated and "
-        "rounded to 2dp, so values may diverge by <1% from the order-line "
-        "Sales/Customer/HSE sources — that drift is normal."
-    ),
+    description="Operations & targets Genie space",
 )
-
-hse_agent = GenieAgent(
+_hse_genie = GenieAgent(
     genie_space_id=HSE_SPACE_ID,
     genie_agent_name="HSEAgent",
-    description=(
-        "Health, safety & fulfilment: shipping speed, days-to-ship, delays, "
-        "incidents, ship mode. Grain: order line-item with shipping detail. "
-        "Use for operational delivery questions, not sales performance."
-    ),
+    description="Health, safety & fulfilment Genie space",
 )
 
-# ── 2. Supervisor brain ─────────────────────────────────────────────────
-SUPERVISOR_SYSTEM = """\
-You are the supervisor for a multi-domain analytics team. You coordinate four
-specialist agents, each scoped to its own data source:
 
-- SalesAgent      — sales performance, profit, margin, category mix
-- CustomerAgent   — customer experience, returns, churn, NPS, segments
-- OperationsAgent — monthly targets, fulfilment, on-time rate (monthly aggregates,
-                    rounded to 2dp, expect minor drift vs order-line sources)
-- HSEAgent        — health, safety, shipping speed, incidents
+def _ask_genie(genie_agent, question: str) -> str:
+    """Invoke a GenieAgent and extract its final text answer.
+
+    GenieAgent.invoke takes the same `{messages: [...]}` dict shape
+    as a chat model and returns either a dict with `messages` or a
+    raw response — handle both for forward compatibility.
+    """
+    result = genie_agent.invoke({"messages": [HumanMessage(content=question)]})
+    if isinstance(result, dict) and "messages" in result:
+        last = result["messages"][-1]
+        return getattr(last, "content", str(last))
+    return getattr(result, "content", str(result))
+
+
+# ── 2. Tools — what the supervisor LLM picks from ───────────────────────
+# The docstring becomes the tool description that the LLM sees when
+# deciding which to call. Be specific about scope, grain, and quirks.
+@tool
+def query_sales(question: str) -> str:
+    """Sales performance: revenue, profit, margin, category, sub-category,
+    product, customer, region, year-over-year. Grain: order line-item.
+    Use for any question primarily about how sales/profit moved."""
+    return _ask_genie(_sales_genie, question)
+
+
+@tool
+def query_customer(question: str) -> str:
+    """Customer experience: returns, NPS, complaints, churn risk,
+    segments. Grain: order line-item with CX synthetic metrics. Use for
+    questions about customer behavior, retention, satisfaction, return
+    patterns."""
+    return _ask_genie(_customer_genie, question)
+
+
+@tool
+def query_operations(question: str) -> str:
+    """Operations & targets: monthly target attainment, fulfillment,
+    on-time rate, HSE incidents at the operations level. Grain: region x
+    category x month aggregate. NOTE: actual_sales is monthly-aggregated
+    and rounded to 2dp, so values may diverge by <1% from the order-line
+    Sales/Customer/HSE sources — that drift is normal."""
+    return _ask_genie(_ops_genie, question)
+
+
+@tool
+def query_hse(question: str) -> str:
+    """Health, safety & fulfilment: shipping speed, days-to-ship, delays,
+    incidents, ship mode. Grain: order line-item with shipping detail.
+    Use for operational delivery questions, not sales performance."""
+    return _ask_genie(_hse_genie, question)
+
+
+TOOLS = [query_sales, query_customer, query_operations, query_hse]
+TOOL_BY_NAME = {t.name: t for t in TOOLS}
+
+
+# ── 3. Supervisor LLM ───────────────────────────────────────────────────
+SUPERVISOR_SYSTEM = """\
+You are the supervisor for a multi-domain analytics team. You have four tools,
+each scoped to its own data source:
+
+- query_sales       — sales performance, profit, margin, category mix
+- query_customer    — customer experience, returns, churn, NPS, segments
+- query_operations  — monthly targets, fulfilment, on-time rate (monthly
+                      aggregates rounded to 2dp, expect minor drift vs
+                      order-line sources)
+- query_hse         — health, safety, shipping speed, incidents
 
 Routing rules:
-1. Decide which agents are needed. Don't call agents that won't add information
-   — a pure margin question doesn't need HSE; a pure shipping question doesn't
-   need Customer.
-2. You MAY call multiple agents in one turn (parallel tool calls) when the
+1. Decide which tools are needed. Don't call tools that won't add information
+   — a pure margin question doesn't need HSE; a pure shipping question
+   doesn't need Customer.
+2. You MAY call multiple tools in one turn (parallel tool calls) when the
    question genuinely spans domains.
 3. If the user explicitly names a domain ("show sales"), call only that one.
 
@@ -110,24 +162,74 @@ Synthesis rules (apply when writing the final answer):
   mean +6pp.
 - Flag cross-domain discrepancies only when the divergence exceeds 1%
   (operations data is monthly-rounded, so small drift is expected).
-- Never invent figures the agents didn't return. If a needed agent failed,
+- Never invent figures the tools didn't return. If a needed tool failed,
   say so plainly.
-- Don't mention internal agent names ("SalesAgent") in the final answer —
+- Don't mention internal tool names ("query_sales") in the final answer —
   the user sees a unified narrative, as if you read the data directly.
 - For metric direction: lower-is-better for Return Rate, Days-to-Ship;
   higher-is-better for Sales, Profit, Margin, YoY%.
 """
 
-llm = ChatDatabricks(endpoint=SUPERVISOR_LLM_ENDPOINT)
+_llm = ChatDatabricks(endpoint=SUPERVISOR_LLM_ENDPOINT)
+_llm_with_tools = _llm.bind_tools(TOOLS)
 
-# create_react_agent gives us a ReAct-style loop: the LLM picks tools,
-# tools return results, LLM iterates until it produces a final answer.
-# Input/output already matches the ChatModel contract Mosaic AI serving
-# endpoints expect, so no extra wrapping needed.
-agent = create_react_agent(
-    model=llm,
-    tools=[sales_agent, customer_agent, ops_agent, hse_agent],
-    state_modifier=SUPERVISOR_SYSTEM,
-)
+
+# ── 4. Manual StateGraph supervisor loop ────────────────────────────────
+# Two nodes:
+#   "agent"  — call the LLM; if it emits tool_calls, route to "tools"
+#   "tools"  — execute every tool_call and return ToolMessages
+# Loop until the LLM emits a final answer (no tool_calls).
+class _State(TypedDict):
+    messages: Annotated[Sequence[BaseMessage], add_messages]
+
+
+def _agent_node(state: _State) -> dict:
+    # Inject the system prompt on the first turn only — subsequent turns
+    # already have it in state.messages via add_messages reducer.
+    msgs = list(state["messages"])
+    if not msgs or not isinstance(msgs[0], type(_llm_with_tools)) and getattr(msgs[0], "type", None) != "system":
+        from langchain_core.messages import SystemMessage
+        msgs = [SystemMessage(content=SUPERVISOR_SYSTEM)] + msgs
+    response = _llm_with_tools.invoke(msgs)
+    return {"messages": [response]}
+
+
+def _tools_node(state: _State) -> dict:
+    last = state["messages"][-1]
+    tool_calls = getattr(last, "tool_calls", None) or []
+    outputs: list[ToolMessage] = []
+    for tc in tool_calls:
+        name = tc.get("name") if isinstance(tc, dict) else tc.name
+        args = tc.get("args") if isinstance(tc, dict) else tc.args
+        tc_id = tc.get("id") if isinstance(tc, dict) else tc.id
+        tool_fn = TOOL_BY_NAME.get(name)
+        if tool_fn is None:
+            outputs.append(ToolMessage(
+                content=f"Unknown tool '{name}'.", tool_call_id=tc_id, name=name,
+            ))
+            continue
+        try:
+            result = tool_fn.invoke(args)
+        except Exception as exc:
+            result = f"Tool {name} raised: {exc!r}"
+        outputs.append(ToolMessage(content=str(result), tool_call_id=tc_id, name=name))
+    return {"messages": outputs}
+
+
+def _should_continue(state: _State) -> str:
+    last = state["messages"][-1]
+    if isinstance(last, AIMessage) and getattr(last, "tool_calls", None):
+        return "tools"
+    return END
+
+
+_builder = StateGraph(_State)
+_builder.add_node("agent", _agent_node)
+_builder.add_node("tools", _tools_node)
+_builder.add_edge(START, "agent")
+_builder.add_conditional_edges("agent", _should_continue, {"tools": "tools", END: END})
+_builder.add_edge("tools", "agent")
+
+agent = _builder.compile()
 
 __all__ = ["agent"]
