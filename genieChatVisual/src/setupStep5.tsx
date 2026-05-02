@@ -787,12 +787,51 @@ export function CustomSectionsEditor(props: { value: string; onChange: (json: st
     const [adding, setAdding] = React.useState(false);
     const [draftName, setDraftName] = React.useState("");
     const [draftInstr, setDraftInstr] = React.useState("");
+    // Bulk-paste JSON mode — replaces the entire sections list in one paste
+    // instead of forcing card-by-card entry. Useful for trying frameworks
+    // from docs/AI_INSIGHTS_PROMPT_LIBRARY.md.
+    const [pasting, setPasting] = React.useState(false);
+    const [pasteText, setPasteText] = React.useState("");
+    const [pasteError, setPasteError] = React.useState<string | null>(null);
 
     const startAdd = () => {
         setAdding(true);
         setEditingIdx(null);
+        setPasting(false);
         setDraftName("");
         setDraftInstr("");
+    };
+    const startPaste = () => {
+        setPasting(true);
+        setAdding(false);
+        setEditingIdx(null);
+        setPasteText(props.value && parseCustomSections(props.value).length ? props.value : "");
+        setPasteError(null);
+    };
+    const cancelPaste = () => {
+        setPasting(false);
+        setPasteText("");
+        setPasteError(null);
+    };
+    const applyPaste = () => {
+        const raw = pasteText.trim();
+        if (!raw) { setPasteError("Empty — paste a JSON array of {name, instruction} entries."); return; }
+        let parsed: unknown;
+        try { parsed = JSON.parse(raw); }
+        catch (e) { setPasteError(`JSON parse error: ${(e as Error).message}`); return; }
+        if (!Array.isArray(parsed)) { setPasteError("Top-level value must be a JSON array."); return; }
+        const cleaned: HybridCustomSection[] = [];
+        for (let i = 0; i < parsed.length; i++) {
+            const entry = parsed[i] as Record<string, unknown>;
+            if (!entry || typeof entry !== "object") { setPasteError(`Entry ${i + 1} is not an object.`); return; }
+            const name = typeof entry.name === "string" ? entry.name.trim() : "";
+            const instruction = typeof entry.instruction === "string" ? entry.instruction.trim() : "";
+            if (!name) { setPasteError(`Entry ${i + 1} is missing a non-empty "name" field.`); return; }
+            if (!instruction) { setPasteError(`Entry ${i + 1} ("${name}") is missing a non-empty "instruction" field.`); return; }
+            cleaned.push({ name, instruction });
+        }
+        update(cleaned);
+        cancelPaste();
     };
     const startEdit = (i: number) => {
         setEditingIdx(i);
@@ -872,10 +911,38 @@ export function CustomSectionsEditor(props: { value: string; onChange: (json: st
                     />
                 </div>
             )}
-            {!adding && editingIdx === null && (
-                <button type="button" className="gn-setup-section-add" onClick={startAdd}>
-                    + Add custom section
-                </button>
+            {pasting && (
+                <div className="gn-setup-section-card gn-setup-section-card--editing">
+                    <div className="gn-setup-section-draft">
+                        <label>
+                            <span>Paste JSON array (replaces ALL sections)</span>
+                            <textarea
+                                rows={8}
+                                value={pasteText}
+                                onChange={e => { setPasteText(e.target.value); setPasteError(null); }}
+                                placeholder={'[\n  { "name": "STRENGTHS", "instruction": "..." },\n  { "name": "WEAKNESSES", "instruction": "..." }\n]'}
+                                style={{ fontFamily: "ui-monospace,Consolas,monospace", fontSize: 12 }}
+                            />
+                        </label>
+                        {pasteError && (
+                            <div className="gn-setup-section-card-instr" style={{ color: "var(--gn-red, #d83b01)", fontSize: 12 }}>{pasteError}</div>
+                        )}
+                        <div className="gn-setup-section-card-actions" style={{ marginTop: 6 }}>
+                            <button type="button" onClick={applyPaste}>Apply</button>
+                            <button type="button" onClick={cancelPaste}>Cancel</button>
+                        </div>
+                    </div>
+                </div>
+            )}
+            {!adding && !pasting && editingIdx === null && (
+                <div className="gn-setup-section-card-actions" style={{ marginTop: 6 }}>
+                    <button type="button" className="gn-setup-section-add" onClick={startAdd}>
+                        + Add custom section
+                    </button>
+                    <button type="button" onClick={startPaste} title="Paste a JSON array — replaces all current sections in one operation">
+                        📋 Paste JSON
+                    </button>
+                </div>
             )}
         </div>
     );
