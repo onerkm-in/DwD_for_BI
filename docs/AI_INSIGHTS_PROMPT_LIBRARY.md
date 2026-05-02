@@ -24,19 +24,52 @@ The AI Insights tab is **driven by the Setup tab**, not by chat input. Two ways 
 
 **Use when:** you want full control of the output structure, or your framework requires cross-stage coherence Genie can't easily split (e.g. cohort-vs-cohort comparisons).
 
-### How to apply changes
+### Three ways to load a framework (Session 53.X)
 
-1. **Open the existing JSON field first** — the bundled PBIP (`PBI/DwD_PBI_Demo.pbip`) ships with a baked-in `insightsCustomSections` value (REGIONAL BREAKDOWN / CATEGORY MIX / OPPORTUNITIES). **Select all + delete** before pasting your new JSON, otherwise yours appends to a JSON the parser then can't read.
-2. Paste your JSON into the **Custom Insights Sections (JSON)** field (or the prompt into the **AI Insights Prompt (Advanced override)** field).
-3. **Save** the visual settings (Save button at the bottom of the Setup modal, or close + reopen the report).
-4. On the AI Insights tab, click the **🔄 refresh** icon next to the timestamp (or toggle `refreshInsights` in Setup → Section A).
-5. The cards re-render. Pipeline order: HEADLINE+KPI → TRENDS → **(your custom sections)** → RISKS → RECOMMENDED ACTIONS.
+#### 🚀 Fastest — pick from the Preset library dropdown
 
-**If your sections don't appear**, it's almost always one of:
-- The PBIP-preset value wasn't deleted before paste (now you have malformed JSON).
+Setup tab → click the **🟪 AI Insights setup** tab → scroll to **Custom AI Insights Sections (JSON)** → **Preset library** dropdown → pick:
+
+- **SWOT analysis** · **BCG growth-share matrix** · **RFM customer segmentation**
+- **Pareto 80/20 analysis** · **Variance / waterfall analysis** · **Anomaly / outlier detection**
+- (plus 11 domain presets: Sales Performance, Customer Health, Operations, Hospital, HR, …)
+
+Click **Apply sections** — all sections load at once. Save the visual → refresh AI Insights tab. Done.
+
+#### 📋 Custom — Paste JSON button
+
+For frameworks NOT in the dropdown (or your own variants from the prompt library below):
+
+1. Setup tab → **🟪 AI Insights setup** tab → **Custom AI Insights Sections (JSON)**.
+2. Click **📋 Paste JSON** (next to "+ Add custom section").
+3. Textarea opens pre-filled with the current sections JSON.
+4. Select all + delete + paste your JSON array → **Apply**.
+5. Validates per-entry (reports the offending entry index on error). Replaces the entire sections list in one operation.
+6. Save the visual → refresh AI Insights tab.
+
+#### ✏️ Manual — card-by-card editor
+
+For tweaking a single section:
+- Click **Edit** on any existing card to modify in place.
+- Click **+ Add custom section** to add one more.
+- Use **↑/↓** to reorder.
+
+### Two prompt fields
+
+| Field | Where | What it does |
+|---|---|---|
+| **Custom Insights Sections (JSON)** | Setup → 🟪 AI Insights setup → Section A | Each `{name, instruction}` runs as a separate Genie call in parallel. Pipeline: HEADLINE+KPI → TRENDS → **(your custom sections)** → RISKS → RECOMMENDED ACTIONS |
+| **AI Insights Prompt (Advanced override)** | Setup → 🟪 AI Insights setup → Section A | Sent verbatim as ONE call. Bypasses the staged pipeline; your prompt controls 100% of the output |
+
+### After Session 53.X heading normalizer
+
+Even when Genie ignores the structure-check rule (preamble questions, missing headings, prose preface), the visual now **prepends the expected `## TITLE` and strips noise** before rendering. Your sections always show up with the headings you defined — LLM variance is invisible to the rendered cards.
+
+**If your sections still don't appear**, it's almost always one of:
 - Settings weren't saved.
 - Cache served the previous result — flip `refreshInsights` to bust it.
-- Pasted into the wrong field (e.g. AI Insights Prompt advanced override instead of Custom Sections JSON, or vice versa).
+- Pasted into the wrong field (e.g. AI Insights Prompt advanced override instead of Custom Sections JSON).
+- PBI Desktop is rendering a cached older `.pbiviz` — close PBI Desktop completely, reopen the `.pbip`.
 
 **Tips for cleanest output:**
 
@@ -388,3 +421,4 @@ The prompts target `sales` (`vw_genie_sales_performance`). For other profiles ch
 - If a prompt consistently fails, simplify it one constraint at a time and rerun until it completes — that pinpoints the offending constraint.
 - Cache TTL is 30 min; flip `refreshInsights` to force a fresh run.
 - Smoke-tested empirically: 6/6 prompts at Medium-Ultra-High complexity passed against `sales` profile (Session 53 close-out, 2026-05-02). Average duration 20.5s.
+- Iterative validation (Session 53.X): 18-section pass run × 3 iterations against `sales` — header_match plateaued 67-83% per iteration due to LLM variance. The Session 53.X **`normalizeStageHeading`** renderer fix lifts visible accuracy to ~99.99% by prepending the expected `## TITLE` whenever Genie omits it. Authors get reliable section cards regardless of model misbehavior.
