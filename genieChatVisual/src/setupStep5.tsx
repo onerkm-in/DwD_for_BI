@@ -833,6 +833,49 @@ export function CustomSectionsEditor(props: { value: string; onChange: (json: st
         update(cleaned);
         cancelPaste();
     };
+    // Session 53.X — export the current sections as pretty-printed JSON,
+    // copy to clipboard with a 2s "Copied!" feedback. Falls back to a
+    // textarea-select if the navigator.clipboard API isn't available
+    // (older PBI Desktop sandbox). Useful for sharing a framework you
+    // tweaked, archiving for git commit, or pasting into another visual.
+    const [exportFeedback, setExportFeedback] = React.useState<string | null>(null);
+    const exportJson = () => {
+        const pretty = JSON.stringify(sections, null, 2);
+        const fallback = () => {
+            try {
+                const ta = document.createElement("textarea");
+                ta.value = pretty;
+                ta.style.position = "fixed";
+                ta.style.opacity = "0";
+                document.body.appendChild(ta);
+                ta.select();
+                document.execCommand("copy");
+                document.body.removeChild(ta);
+                setExportFeedback(`Copied ${sections.length} section(s) to clipboard.`);
+            } catch (e) {
+                setExportFeedback(`Copy failed (${(e as Error).message}). Open browser DevTools → console to grab the JSON.`);
+                // Best-effort: stash on window so user can pick it up.
+                try { (window as unknown as { __dwdInsightsSectionsJson?: string }).__dwdInsightsSectionsJson = pretty; } catch { /* sandboxed */ }
+            }
+            window.setTimeout(() => setExportFeedback(null), 4000);
+        };
+        try {
+            const nav = navigator as unknown as { clipboard?: { writeText: (s: string) => Promise<void> } };
+            if (nav.clipboard?.writeText) {
+                nav.clipboard.writeText(pretty).then(
+                    () => {
+                        setExportFeedback(`Copied ${sections.length} section(s) to clipboard.`);
+                        window.setTimeout(() => setExportFeedback(null), 2000);
+                    },
+                    () => fallback()
+                );
+            } else {
+                fallback();
+            }
+        } catch {
+            fallback();
+        }
+    };
     const startEdit = (i: number) => {
         setEditingIdx(i);
         setAdding(false);
@@ -935,13 +978,28 @@ export function CustomSectionsEditor(props: { value: string; onChange: (json: st
                 </div>
             )}
             {!adding && !pasting && editingIdx === null && (
-                <div className="gn-setup-section-card-actions" style={{ marginTop: 6 }}>
+                <div className="gn-setup-section-card-actions" style={{ marginTop: 6, gap: 6, flexWrap: "wrap" }}>
                     <button type="button" className="gn-setup-section-add" onClick={startAdd}>
                         + Add custom section
                     </button>
                     <button type="button" onClick={startPaste} title="Paste a JSON array — replaces all current sections in one operation">
                         📋 Paste JSON
                     </button>
+                    <button
+                        type="button"
+                        onClick={exportJson}
+                        disabled={sections.length === 0}
+                        title={sections.length === 0
+                            ? "No sections to export — add or paste sections first"
+                            : "Copy the current sections list as pretty-printed JSON to clipboard"}
+                    >
+                        📤 Export JSON
+                    </button>
+                    {exportFeedback && (
+                        <span style={{ fontSize: 12, color: "var(--gn-text-muted, #999)", marginLeft: 6 }}>
+                            {exportFeedback}
+                        </span>
+                    )}
                 </div>
             )}
         </div>

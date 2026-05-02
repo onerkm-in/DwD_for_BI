@@ -2,11 +2,11 @@
   "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.8.0/schema.json",
   "name": "dwd_genie_single",
   "position": {
-    "x": 411.87583041430122,
-    "y": 55.6588960019326,
+    "x": 417.44172001449448,
+    "y": 7.7922454402705634,
     "z": 0,
-    "height": 664.56721826307523,
-    "width": 856.03382050972334
+    "height": 712.43386882473726,
+    "width": 850.46793090953008
   },
   "visual": {
     "visualType": "genieChatVisual87799D3556EA4890BCBE3FF9F9A095F5",
