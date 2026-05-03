@@ -10,8 +10,13 @@
 
 // 49.16 — bumped from v1 → v2 to invalidate any stale empty-content entries
 // that may have been written by earlier broken builds (49.4 / 49.11 / 49.13).
-// Old v1 keys remain in localStorage but are never read or matched again.
-const CACHE_PREFIX = "dwd-ai-insights:v2:";
+// Old keys remain in localStorage but are never read or matched again.
+//
+// v2 → v3 bump: triggered on user request after a real-supervisor session
+// where cached single-space output was being served against newly-deployed
+// supervisor code. Invalidates every existing entry instantly because the
+// new prefix doesn't match any old key.
+const CACHE_PREFIX = "dwd-ai-insights:v3:";
 /** Default TTL when the caller doesn't pass an override (IDEA-009). */
 const DEFAULT_CACHE_TTL_MS = 30 * 60 * 1000;
 
@@ -182,6 +187,33 @@ export function clearInsightsCache(key: string): void {
     const store = ls();
     if (!store) return;
     try { store.removeItem(key); } catch { /* ignore */ }
+}
+
+/**
+ * Wipe ALL insights cache entries (memory + localStorage). Use when the
+ * shape of cached content has changed in a way the version-prefix bump
+ * doesn't capture (e.g. user wants to force-regenerate after a backend
+ * config change like swapping connector mode). Returns the number of
+ * removed localStorage entries.
+ */
+export function clearAllInsightsCache(): number {
+    memoryCache.clear();
+    const store = ls();
+    if (!store) return 0;
+    let removed = 0;
+    try {
+        const keys: string[] = [];
+        for (let i = 0; i < store.length; i++) {
+            const k = store.key(i);
+            // Match both the current prefix and any earlier version (so a
+            // single sweep cleans up old v1/v2/etc cruft too).
+            if (k && /^dwd-ai-insights:v\d+:/.test(k)) keys.push(k);
+        }
+        for (const k of keys) {
+            try { store.removeItem(k); removed++; } catch { /* ignore */ }
+        }
+    } catch { /* ignore */ }
+    return removed;
 }
 
 // Test-only helper. Prunes stale entries from localStorage based on TTL.
