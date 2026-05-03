@@ -1526,6 +1526,34 @@ Proxy configuration is central to UniBridge AI, but the current Setup panel pres
 
 ---
 
+### IDEA-041 — Per-question Genie Mode toggle (Chat vs Agent)
+| Field | Detail |
+|---|---|
+| **Component** | `genieChatVisual/src/genie.ts` request shape + `proxy/server.js` request forwarding + `setupStep5.tsx` UI toggle |
+| **Status** | Backlog — flagged during IDEA-040 supervisor connector validation |
+| **Trigger** | User observed during live test: *"there is a mode for Agent and Chat in genie, not sure that helps if we have one option to whether to engage chat or agent if genie is selected and space connection established"* |
+
+**Background.** Databricks Genie supports two interaction patterns at the SPACE level today:
+- **Chat mode** — single-turn NL → SQL, lower latency, no autonomous tool use
+- **Agent mode** — multi-step reasoning + tool calling, higher cost + latency, more capable on ambiguous / multi-step questions
+
+The mode is currently set in the Genie space's own configuration in Databricks; our visual sends every request via the same `/api/2.0/genie/spaces/{id}/start-conversation` endpoint and inherits whichever mode the space is set to.
+
+**Idea.** Expose a per-request mode override in the visual:
+1. Small toggle/segmented control in the chat composer ("Chat / Agent")
+2. AI Insights uses Chat mode by default (lower cost across 6 stages)
+3. User can flip a chat question to Agent for harder cross-domain follow-ups
+4. Cost guardrail: surface a "this question will use Agent mode (higher cost)" hint when toggled, with optional admin lock-down via format pane setting
+
+**Open dependencies.**
+- Confirm Genie API surface lets us pass `mode: "chat" | "agent"` as a request-level override (currently appears space-level only — may require a Databricks API enhancement)
+- Add `geniePerQuestionMode` field to `GenieConfig` + plumbing
+- Decide whether mode applies per-stage in Insights or only to chat
+
+**Effort.** Small (~1 day) once the Genie API confirms request-level override is supported. Otherwise blocked on Databricks roadmap.
+
+---
+
 ### IDEA-016 — Lean Proxy + Dynamic Profile Registry
 | Field | Detail |
 |---|---|

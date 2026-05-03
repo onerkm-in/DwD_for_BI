@@ -1681,6 +1681,20 @@ function App(props: AppProps) {
         const runStage = async (index: number): Promise<void> => {
             updateStatus(index, "running");
             const stageStartMs = Date.now();
+            // For supervisor mode the upstream call is synchronous (returns
+            // COMPLETED immediately); the Genie progress callback never fires
+            // so the visual would otherwise sit on "Connecting..." for the
+            // whole stage. Pre-seed a meaningful per-stage label so the user
+            // sees what the supervisor is being asked for. Falls through to
+            // the live progress label for Genie/single-space modes.
+            if (props.settings.connectionMode === "supervisor") {
+                const stageTitle = (titles[index] ?? `Stage ${index + 1}`).split(" + ")[0].trim();
+                setSpaceInsightsResult(spaceKey, prev => prev ? {
+                    ...prev,
+                    currentStatus: `Asking supervisor for ${stageTitle}…`,
+                    statusSteps: [...(prev.statusSteps ?? []), `Asking supervisor for ${stageTitle}…`],
+                } : prev);
+            }
             // IDEA-039 author-precedence — for hybrid Insights stages, the
             // author's guidance is now embedded INSIDE each stage prompt by
             // `buildHybridInsightsStagePrompts` (positioned after the default

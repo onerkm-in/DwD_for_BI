@@ -2475,8 +2475,16 @@ app.post('/supervisor/conversations/start-stream', async (req, res) => {
             // is opaque — we can't see which helpers it picks. Emit coarse
             // "thinking…" events so the visual still shows activity, then
             // forward the agent's final answer as the result.
-            writeEvent({ type: 'fanout.start', helpers: [{ profileName: resolved.name, displayName: resolved.profile.agentName || 'Supervisor Agent', dataDomain: resolved.profile.dataDomain || 'all sources' }] });
-            writeEvent({ type: 'helper.start', helper: { profileName: resolved.name, displayName: resolved.profile.agentName || 'Supervisor Agent' } });
+            //
+            // The visual passes a `stageLabel` field (e.g. "HEADLINE",
+            // "TRENDS", "RISKS") so the synthetic helper.start event can
+            // surface the active stage instead of a generic agent name.
+            const stageLabel = req.body?.stageLabel;
+            const helperDisplayName = stageLabel
+                ? `${resolved.profile.agentName || 'Supervisor Agent'} — ${stageLabel}`
+                : (resolved.profile.agentName || 'Supervisor Agent');
+            writeEvent({ type: 'fanout.start', helpers: [{ profileName: resolved.name, displayName: helperDisplayName, dataDomain: resolved.profile.dataDomain || 'all sources' }] });
+            writeEvent({ type: 'helper.start', helper: { profileName: resolved.name, displayName: helperDisplayName } });
             const synthStart = Date.now();
             // Re-use the non-stream supervisor handler's invocation logic by
             // calling it through the same code path. Here we inline because
@@ -2512,7 +2520,7 @@ app.post('/supervisor/conversations/start-stream', async (req, res) => {
                 request.end();
             });
             const elapsedMs = Date.now() - synthStart;
-            writeEvent({ type: 'helper.done', helper: { profileName: resolved.name, displayName: resolved.profile.agentName || 'Supervisor Agent' }, ok: true, status: 'COMPLETED', elapsedMs });
+            writeEvent({ type: 'helper.done', helper: { profileName: resolved.name, displayName: helperDisplayName }, ok: true, status: 'COMPLETED', elapsedMs });
             writeEvent({ type: 'synthesis.start', helperCount: 1 });
             writeEvent({ type: 'synthesis.done', elapsedMs: 0, totalElapsedMs: elapsedMs });
             if (timedOut) return;

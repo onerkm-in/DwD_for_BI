@@ -818,7 +818,14 @@ export class GenieClient implements SingleSpaceBackend, SupervisorBackend, Backe
     public startSupervisorStream(
         content: string,
         callbacks: SupervisorStreamCallbacks,
-        contextText?: string
+        contextText?: string,
+        /** Optional human-friendly label for the active stage. Real-supervisor
+         *  type=supervisor is opaque so the proxy emits a single synthetic
+         *  helper event per call; passing the stage label here means the
+         *  visual sees "HEADLINE / TRENDS / RISKS" etc. instead of generic
+         *  "Connecting..." while the agent thinks. Ignored by supervisor-local
+         *  (which has its own per-helper labels). */
+        stageLabel?: string,
     ): Promise<SupervisorStreamResult> {
         return new Promise((resolve, reject) => {
             if (!this.isSupervisorMode()) {
@@ -886,7 +893,7 @@ export class GenieClient implements SingleSpaceBackend, SupervisorBackend, Backe
             };
             xhr.onerror = () => reject(new Error("Network error during supervisor stream."));
 
-            xhr.send(JSON.stringify({ content, contextText }));
+            xhr.send(JSON.stringify({ content, contextText, stageLabel }));
         });
     }
 }
