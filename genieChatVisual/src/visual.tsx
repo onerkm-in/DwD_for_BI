@@ -358,7 +358,7 @@ export class Visual implements IVisual {
         // single-space Genie / supervisor / direct, respect the agent's
         // authoritative server-side aggregation by sending names only.
         const context = buildContext(dataView, collectHighlights(dataView), {
-            includeAggregatedMeasures: !!settings.multiSpace?.multiSpaceEnabled
+            includeAggregatedMeasures: !!settings.multiSpaceEnabled
         });
         // Prepend the author-declared governance posture so Genie sees the
         // same trust boundary the header badge advertises. Emits nothing for
@@ -2414,18 +2414,59 @@ function App(props: AppProps) {
                     stays in this row so the content area below is pure narrative. */}
                 <div className="gn-header-row gn-header-row--bottom">
                     {enabledFeatures === "both" && (
-                        <div className="gn-header-tabs">
+                        <div className="gn-header-tabs" role="tablist" aria-label="Visual surface">
                             <button
+                                role="tab"
+                                id="gn-tab-insights"
+                                aria-selected={activeTab === "insights"}
+                                aria-controls="gn-tabpanel-insights"
+                                tabIndex={activeTab === "insights" ? 0 : -1}
                                 className={`gn-header-tab${activeTab === "insights" ? " gn-header-tab--active" : ""}`}
                                 onClick={() => setActiveTab("insights")}
+                                onKeyDown={(e) => {
+                                    if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+                                        e.preventDefault();
+                                        setActiveTab("chat");
+                                        // Move focus to the now-active tab so screen readers announce it.
+                                        const next = document.getElementById("gn-tab-chat") as HTMLButtonElement | null;
+                                        next?.focus();
+                                    } else if (e.key === "Home") {
+                                        e.preventDefault();
+                                        setActiveTab("insights");
+                                    } else if (e.key === "End") {
+                                        e.preventDefault();
+                                        setActiveTab("chat");
+                                        document.getElementById("gn-tab-chat")?.focus();
+                                    }
+                                }}
                             >
-                                ✨ AI Insights
+                                <span aria-hidden="true">✨ </span>AI Insights
                             </button>
                             <button
+                                role="tab"
+                                id="gn-tab-chat"
+                                aria-selected={activeTab === "chat"}
+                                aria-controls="gn-tabpanel-chat"
+                                tabIndex={activeTab === "chat" ? 0 : -1}
                                 className={`gn-header-tab${activeTab === "chat" ? " gn-header-tab--active" : ""}`}
                                 onClick={() => setActiveTab("chat")}
+                                onKeyDown={(e) => {
+                                    if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+                                        e.preventDefault();
+                                        setActiveTab("insights");
+                                        const prev = document.getElementById("gn-tab-insights") as HTMLButtonElement | null;
+                                        prev?.focus();
+                                    } else if (e.key === "Home") {
+                                        e.preventDefault();
+                                        setActiveTab("insights");
+                                        document.getElementById("gn-tab-insights")?.focus();
+                                    } else if (e.key === "End") {
+                                        e.preventDefault();
+                                        setActiveTab("chat");
+                                    }
+                                }}
                             >
-                                💬 Chat
+                                <span aria-hidden="true">💬 </span>Chat
                             </button>
                         </div>
                     )}
@@ -2548,7 +2589,12 @@ function App(props: AppProps) {
             </div>
 
             {activeTab === "insights" && (
-                <div className="gn-insights-pane" ref={activeTab === "insights" ? chatRef : undefined}>
+                <div
+                    className="gn-insights-pane"
+                    role={enabledFeatures === "both" ? "tabpanel" : undefined}
+                    id={enabledFeatures === "both" ? "gn-tabpanel-insights" : undefined}
+                    aria-labelledby={enabledFeatures === "both" ? "gn-tab-insights" : undefined}
+                    ref={activeTab === "insights" ? chatRef : undefined}>
                     {/* 49.11 — Adjust chip strip. The meta + ProgressIndicator
                         moved to header row 2 (49.11); only the expandable chip
                         strip remains in the pane, and only while expanded. */}
@@ -2801,7 +2847,11 @@ function App(props: AppProps) {
             )}
 
             {activeTab === "chat" && (
-                <>
+                <div
+                    role={enabledFeatures === "both" ? "tabpanel" : undefined}
+                    id={enabledFeatures === "both" ? "gn-tabpanel-chat" : undefined}
+                    aria-labelledby={enabledFeatures === "both" ? "gn-tab-chat" : undefined}
+                >
                     <div className="gn-history-bar">
                         <button
                             type="button"
@@ -3186,7 +3236,7 @@ function App(props: AppProps) {
                             </button>
                         </div>
                     </div>
-                </>
+                </div>
             )}
 
             {showDevModal && (
