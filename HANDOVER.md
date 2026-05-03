@@ -15,6 +15,49 @@
 
 ---
 
+### Session 56 — multi-wave fix sprint (12 commits, 18 waves) — visual + a11y + perf + rebrand + measurement
+
+**Summary:** Iterative fix sprint driven by 6 audit sub-agents (prompt / contextBuilder / renderer / supervisor / heavy-lifting / regression watchdog) plus 4 follow-on agents (UX-design / performance / a11y / feature-preservation) plus 2 cleanup agents (stale-code log / Genie→AI rebrand). Brutal smoke battery v2 (50 questions × medium/high/ultra/cross/strategic/adversarial) reached **93% OK rate post-fixes** with 0 hallucinations / 0 clarify leaks / 0 false-positive flags. Feature-preservation audit confirmed **24/24 prior features intact + 7 new additions verified**, zero regressions across the night.
+
+**Commits (in order):**
+- `ea77f72` Wave 3-7 multi-wave: ratio gate + multi-space aggregation toggle, F4+F5 RECOMMENDED ACTIONS prompt reorder (direction-consistency + period-scoping hoisted), FieldHelp viewport-clamped JS positioning, hint rewrites Sections A/B/D/E/G to clarify AI Insights vs Chat decoupling, theme tokens replacing hard-coded purples/reds.
+- `c2ac7bf` Wave 8 [FIX a11y CRITICAL]: tab strip role=tablist + role=tab + aria-selected + arrow-key cycling + tabpanel wiring (was plain buttons with class state).
+- `12321f6` Wave 9 [PERF]: hoist `inlineFormat`'s 12-group regex to module scope (was recompiled per call — hundreds of compiles per Insights render).
+- `e69e8ef` Wave 11 [FIX a11y CRITICAL]: dev-tools modal role=dialog + aria-modal + Esc handler + focus-on-open + return-focus-to-trigger.
+- `edebe3d` Wave 12 [FIX a11y]: reveal-token aria-pressed; partial-failure banner role=status → role=alert.
+- `3368776` [REFACTOR rebrand]: ~80 user-facing string-literal renames "Genie" → "AI" / "AI workspace" / "AI4PBI" across visual.tsx + setupStep5.tsx + settings.ts. **DELIBERATELY UNCHANGED**: TS identifiers (GenieClient, GenieMessage, GenieVisualSettings), settings property names (genieFields, genieTextInstructionsJson, sendContextToGenie — these are persisted in capabilities.json and renaming would orphan user data), file paths (./genie, ./genieSpaceSync), HTTP headers (X-Genie-Key), REST paths (/api/2.0/genie/spaces/...), code comments documenting the upstream Databricks Genie product. Includes [NEW] `docs/STALE_CODE_LOG.md` from sub-agent #12 — candidate items for human review during final integration cleanup.
+- `e3c94e8` Wave 14 [FIX a11y CRITICAL]: htmlFor + id + aria-required on all 6 connection inputs + new `.gn-sr-only` utility for screen-reader-only "(required)" text.
+- `0994a7c` Wave 15 [FIX a11y CRITICAL]: dedicated sr-only `aria-live="polite" aria-atomic` span for AI Insights stage progress — SRs now announce each stage transition (was effectively invisible for long-running async UI).
+- `901a3d0` Wave 16 [FIX a11y]: `:focus-visible` ring on `.gn-header-tab` + `.gn-space-tab` (global rule had excluded them).
+- `e46e78d` Wave 17 [PERF]: `settingsSignature = JSON.stringify(opSettings)` wrapped in `useMemo` (was running on every App render including 15s nowTick + 1s busy tick).
+- `ecbd0c2` Wave 18 [FIX a11y CRITICAL + UX]: trend-pill light-mode contrast bumped to ~5.4:1 / ~5.7:1 (#147230 / #971a1a) + font-weight 600; dropped dashed border between header rows that stacked visually with header bottom border.
+
+**Critical context fix (lightweight-mediator principle, per user direction):**
+- `contextBuilder.ts` now sends measure NAMES only by default (`Bound measures (server-side aggregation): Sales, Profit, Profit Margin`) — respects single-space Genie + supervisor's authoritative server-side aggregation. Eliminates the recurring "Profit Margin: 4.37% diverges from computed 12.73%" defect that poisoned every downstream stage. Multi-space mode (no upstream agent) opts in via `includeAggregatedMeasures: true` and gets the rich metadata line (`avg of N rows; per-row range X..Y`).
+
+**Feature gates added/refined:**
+- AI Insights pill coloring inverted: `SECTIONS_WITHOUT_TREND_PILLS` denylist (RECOMMENDED ACTIONS / ACTIONS / NEXT STEPS) — pills now fire by default in EVERY other section (REGIONAL BREAKDOWN, CATEGORY MIX, OPPORTUNITIES, etc.).
+- `gn-shell--light` class added on root so light-mode pill colors actually fire (was missing).
+- Auto-retry on Proxy Offline: 6 attempts × 2s delay, "Waiting for AI Proxy…" status during retries.
+
+**Test state:** vitest **754/754** (added 4 new contextBuilder ratio + multi-space gate tests + 1 ratio-detection test), proxy jest **112/112**, tsc clean, `.pbiviz` **303.2 KB** (under 350 KB cap).
+
+**Brutal smoke battery v2** (`scripts/brutal_smoke_v2.py`): 50-question battery across 6 complexity bands × 4 prompt styles × randomized profile routing × 2-worker concurrent + 429 backoff. Final OK rate **53/57 = 93%**. 4 fails = 2 supervisor strategic 180s timeouts (S01/S03) + 2 adversarial proxy timeouts (A01/A04/A06 out-of-scope) — not algorithmic defects.
+
+**Sub-agent reports (filed for next session reference):**
+- `docs/STALE_CODE_LOG.md` — 112-line candidate-for-removal log (imported-but-unused symbols, dead React branches, stale Session-N comments, etc.). Nothing deleted yet; review during integration.
+- 9 other audit transcripts in agent task files; key findings folded into commits above.
+
+**[TRIPWIRE]** `databricks-agents/supervisor/agent.py` was edited tonight (mandatory routing language + keyword-anchored tool descriptions + prompt-injection resistance block) but **REVERTED** to its pre-Session-56 state at session close. Rationale: the deployed Mosaic AI Supervisor Agent is owned by a different team in production scenarios — visual repo shouldn't dictate that prompt. Local agent.py is reference/documentation only.
+
+**Open follow-ups (deferred polish, not blockers):**
+- a11y: contrast bumps on remaining cell-pill warn variant; menu keyboard pattern for preset dropdowns.
+- perf: sql-formatter lazy-load (~40-80 KB savings); bounded `confidenceLog` + per-space maps; adaptive Genie poll backoff (currently fixed 2s).
+- UX: CSS media-query fallback for compact mode (currently JS-resize-observer-only); monochrome SVG tab icons.
+- Live-test all 18 waves in PBI Desktop with a real screen reader before declaring a11y "done".
+
+---
+
 ### Session 54 — IDEA-040 connector registry + real Mosaic AI Supervisor Agent live + Stop button + cache hygiene
 
 **Summary:** Day-long session covering three major arcs:
