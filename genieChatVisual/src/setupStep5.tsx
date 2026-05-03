@@ -2306,12 +2306,14 @@ export function SetupStep5(props: SetupStep5Props) {
                                 name={fInsightsDomainGuidance.name as string}
                                 label={fInsightsDomainGuidance.label}
                                 optional
-                                hint={<>Insights-only override of the shared Business guidance. Leave blank to inherit the Section A domain instructions.</>}
+                                hint={<><strong>Guidance / context</strong> appended to every AI Insights stage prompt — NOT a prompt that replaces the pipeline. Use for "rules the AI should respect across stages" (number formats, glossary, business definitions). Leave blank to inherit the Section A Business guidance.</>}
                                 example={fInsightsDomainGuidance.example}
                                 preview={fInsightsDomainGuidance.preview?.(draft)}
                                 helpBody={
                                     <>
-                                        <p><strong>What it does:</strong> overrides the shared Business guidance for AI Insights stage prompts only.</p>
+                                        <p><strong>What it does:</strong> overrides the shared Business guidance for AI Insights stage prompts only. The text gets concatenated INTO each stage's prompt as background context.</p>
+                                        <p><strong>What it is NOT:</strong> a prompt to execute. If you paste a SWOT / RFM / Pareto-style structural prompt here ("Output 4 sections: ## STRENGTHS / ## WEAKNESSES / ..."), the pipeline still runs its own fixed stages (HEADLINE / TRENDS / RISKS / RECOMMENDED ACTIONS + your custom sections) — your structural prompt gets treated as guidance and the structure is ignored.</p>
+                                        <p><strong>For a structural prompt that drives output shape</strong>, switch <em>Authoring mode</em> above to "Manual" and put the prompt in the <em>AI Insights prompt</em> field instead.</p>
                                         <p><strong>Use when:</strong> Chat and AI Insights need different framing, such as supervisor Chat with single-space Insights.</p>
                                         <p><strong>Leave blank:</strong> AI Insights inherits the shared Domain-specific instructions above.</p>
                                     </>

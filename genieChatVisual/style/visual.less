@@ -4501,6 +4501,111 @@
     font-style: italic;
 }
 
+/* IDEA-040 — connector status panel rendered between feature-tabs and
+ * Section A. Surfaces active connector label, status, noun, capabilities,
+ * and the Test Connection button. Without these rules the panel renders
+ * as text mashed together on a single line with no breathing room. */
+.gn-conn-panel {
+    border: 1px solid @gn-border;
+    border-left: 4px solid #b07cff;
+    border-radius: @gn-radius-sm;
+    background: linear-gradient(rgba(176, 124, 255, 0.04), rgba(176, 124, 255, 0.04)), @gn-surface-raised;
+    padding: 10px 14px;
+    margin: 8px 0 12px;
+    font-size: 13px;
+    line-height: 1.4;
+}
+.gn-conn-panel-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 14px;
+}
+.gn-conn-panel-label {
+    color: @gn-text-muted;
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+.gn-conn-panel-name {
+    color: @gn-text;
+    font-size: 14px;
+    font-weight: 600;
+}
+.gn-conn-status {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 10px;
+    border-radius: @gn-radius-pill;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+.gn-conn-status--ok   { background: rgba(46, 160, 67, 0.12);  color: #2ea043; border: 1px solid rgba(46, 160, 67, 0.35); }
+.gn-conn-status--warn { background: rgba(232, 165, 50, 0.14); color: #b97500; border: 1px solid rgba(232, 165, 50, 0.4); }
+.gn-conn-status--info { background: rgba(120, 130, 150, 0.14); color: @gn-text-muted; border: 1px solid rgba(120, 130, 150, 0.35); }
+.gn-conn-panel-noun,
+.gn-conn-panel-kind,
+.gn-conn-panel-streaming {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    background: rgba(120, 130, 150, 0.08);
+    border: 1px solid @gn-border-subtle;
+    border-radius: @gn-radius-pill;
+    font-size: 11px;
+    color: @gn-text-muted;
+    em { font-style: normal; font-weight: 600; color: @gn-text; }
+}
+.gn-conn-panel-test {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+.gn-test-conn-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+.gn-test-conn-btn {
+    padding: 4px 12px;
+    border-radius: @gn-radius-sm;
+    border: 1px solid @gn-border;
+    background: @gn-surface;
+    color: @gn-text;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 120ms ease, border-color 120ms ease;
+    &:hover:not(:disabled) {
+        background: rgba(176, 124, 255, 0.06);
+        border-color: #b07cff;
+    }
+    &:disabled { opacity: 0.6; cursor: progress; }
+}
+.gn-test-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: @gn-radius-pill;
+    font-size: 11px;
+    max-width: 360px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.gn-test-pill--ok  { background: rgba(46, 160, 67, 0.1);  color: #2ea043; border: 1px solid rgba(46, 160, 67, 0.3); }
+.gn-test-pill--err { background: rgba(218, 54, 51, 0.1);  color: #da3633; border: 1px solid rgba(218, 54, 51, 0.3); }
+.gn-conn-panel-note {
+    margin: 8px 0 0;
+    color: @gn-text-muted;
+    font-size: 12px;
+    font-style: italic;
+}
+
 .gn-setup-advanced-section {
     border: 1px solid @gn-border-subtle;
     border-radius: @gn-radius;
@@ -4820,7 +4925,14 @@
 .gn-setup-field-help {
     position: absolute;
     top: calc(100% + 4px);
-    left: 0;
+    /* Session 56 — anchor to the RIGHT edge of the parent FieldRow rather
+     * than left:0 of the (i) trigger. Previous behavior overflowed the
+     * Setup drawer's right boundary when the (i) sat near the right edge
+     * (Manual Refresh Trigger is the worst offender — content wrapped to
+     * a 6-char vertical column outside the panel). Anchoring right keeps
+     * the popover inside the drawer regardless of trigger position. */
+    right: 0;
+    left: auto;
     /* Session 53 — bumped from z-index 10 to 9999 because the popover was
      * being clipped by adjacent collapsed `<details>` sections / the next
      * field row when those rendered with their own stacking context.
@@ -4828,6 +4940,7 @@
      * while staying below the developer-tools modal chrome itself. */
     z-index: 9999;
     width: 280px;
+    max-width: calc(100vw - 24px); /* never wider than the visible drawer */
     background: @gn-bg;
     border: 1px solid @gn-border;
     border-radius: @gn-radius;
@@ -7618,14 +7731,22 @@
 }
 
 .gn-toggle-row {
-    display: inline-flex;
-    align-items: center;
+    display: flex;            /* was inline-flex — caused the label span to overflow right of the FieldRow's control column */
+    align-items: flex-start;  /* align checkbox to first line so wrapped text doesn't shove the input down */
     gap: 8px;
     color: @gn-text;
     font-size: 13px;
     line-height: 1.35;
+    max-width: 100%;          /* contain inside the FieldRow's control column */
 
     input {
         flex: 0 0 auto;
+        margin-top: 3px;      /* visually align checkbox with first text line */
+    }
+
+    span {
+        flex: 1 1 auto;
+        min-width: 0;         /* required for overflow-wrap to engage in flex children */
+        overflow-wrap: break-word;
     }
 }

@@ -129,7 +129,7 @@ import {
     validateAssignedFields,
 } from "./visualHelpers";
 import { buildThemeFromHost, buildThemeStyle, mergeTheme, ThemeName } from "./themeConfig";
-import { cleanInsightsContent, stripTrailingProse, normalizeStageHeading, enforceStageScope } from "./rendering/contentSanitizer";
+import { cleanInsightsContent, stripTrailingProse, normalizeStageHeading, enforceStageScope, stripEmptyEmphasis } from "./rendering/contentSanitizer";
 import { createBackend } from "./backend/BackendFactory";
 import type { AnyBackend } from "./backend/BackendAdapter";
 
@@ -1794,6 +1794,32 @@ function App(props: AppProps) {
             const responseContent = (response.content ?? "").trim();
             const isHardFailure = responseStatus === "FAILED" || !responseContent;
             const isCustomStageIndex = isHybridStage && index >= 2 && index < prompts.length - 2; // skip HEADLINE+KPI / TRENDS / RISKS / RECOMMENDED ACTIONS
+            // L13 (Session 56) — universal-stage simple retry on empty content.
+            // Custom stages already get a templated retry below. Universal
+            // stages (HEADLINE / TRENDS / RISKS / ACTIONS) used to surface
+            // the empty-sentinel without a retry attempt. Now we re-fire the
+            // same prompt once on empty before giving up — agents often
+            // succeed the second time after a transient rate-limit or
+            // tool-call hiccup.
+            if (isHardFailure && !isCustomStageIndex && isHybridStage) {
+                try {
+                    const retryStart = await client.startConversation(req, { intent: "summary", contextText: "" });
+                    const retryResponse = await client.waitForMessageWithProgress(
+                        retryStart.conversationId, retryStart.messageId,
+                        () => { /* skip live progress on retry */ }
+                    );
+                    const retryStatus = (retryResponse as { status?: string }).status;
+                    const retryContent = (retryResponse.content ?? "").trim();
+                    if (retryContent && retryStatus !== "FAILED") {
+                        response = retryResponse;
+                        (stageTraces[index] as { retried?: boolean }).retried = true;
+                    }
+                } catch (_retryErr) {
+                    // Universal-stage retry failed — keep the original empty
+                    // response so the empty-sentinel renders rather than
+                    // crashing the whole pipeline.
+                }
+            }
             if (isHardFailure && isCustomStageIndex) {
                 const expectedTitleRaw = (titles[index] ?? "").split(" + ")[0].trim();
                 const expectedTitle = expectedTitleRaw.toUpperCase();
@@ -1868,7 +1894,13 @@ function App(props: AppProps) {
                     ? normalizeStageHeading(scoped, expectedTitle)
                     : scoped;
                 const sc = extractAndStripClarifiers(normalised);
-                contentParts[index] = sc.cleaned;
+                // Strip empty markdown emphasis (****  / ** ** / inline isolated
+                // ** tokens) on the per-stage content. Without this, agent
+                // over-production that emits `**** Sales` or `from ** value **`
+                // would survive all the way to the renderer per stage —
+                // cleanInsightsContent only runs on the joined-text-for-Copy
+                // path, not on per-stage rendering.
+                contentParts[index] = stripEmptyEmphasis(sc.cleaned);
                 if (sc.clarifiers.length > 0) {
                     setInsightsFollowUps(prevMap => {
                         const prevList = prevMap[spaceKey] ?? [];
@@ -2104,6 +2136,20 @@ function App(props: AppProps) {
         const cacheKey = computeInsightsCacheKey(activeSpaceKey);
         const ttlMs = (props.settings.insightsCacheTtlMinutes ?? 30) * 60 * 1000;
         const cached = readInsightsCache(cacheKey, undefined, ttlMs);
+        // Diagnostic: log cache key tail + whether we had a hit. Lets the
+        // user / dev see in the session-log panel whether a re-fire on
+        // page-switch was a true miss (key changed, TTL expired, nothing
+        // ever cached) vs a false miss (key matches but lookup failed).
+        try {
+            const keyTail = cacheKey.length > 60 ? "…" + cacheKey.slice(-60) : cacheKey;
+            if (ttlMs <= 0) {
+                logSession("INFO", `AI Insights cache disabled (TTL=0); will run pipeline.`);
+            } else if (cached && cached.status === "COMPLETED") {
+                /* hit log fires below */
+            } else {
+                logSession("INFO", `AI Insights cache MISS (key=${keyTail}, ttl=${Math.round(ttlMs/60000)}m); running pipeline.`);
+            }
+        } catch { /* never block on logging */ }
         if (cached && cached.status === "COMPLETED") {
             setSpaceInsightsResult(activeSpaceKey, {
                 id: createLocalId("insights"),

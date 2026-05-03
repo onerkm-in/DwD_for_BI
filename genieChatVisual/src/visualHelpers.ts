@@ -951,6 +951,12 @@ export function buildHybridInsightsStagePrompts(
         "",
         "Produce EXACTLY two markdown sections in this order and nothing else.",
         "",
+        // L10 (Session 56 / IDEA-040 follow-up) — supervisor agents over-produce
+        // by stuffing 12+ lines under HEADLINE: metric bullets + commentary
+        // bullets + numbered recommendations. Adding an explicit upper-bound
+        // ban for everything that's NOT in HEADLINE/KPI SNAPSHOT.
+        "STRICT SCOPE BAN (load-bearing): you are FORBIDDEN from emitting any of the following inside this stage: numbered lists (1./2./3.), 'Short-term'/'Mid-term'/'Strategic' framings, 'Recommendations' / 'Implications' / 'Actions' subsections, 'Revenue:' / 'Profitability:' / 'Customer experience:' / 'Operations:' label-bullets, multi-paragraph commentary, or any third section beyond HEADLINE + KPI SNAPSHOT. Violating this means the visual rejects the response and re-runs the stage.",
+        "",
         "## HEADLINE",
         // L1 (post-50.B reinforcement) — the forbidden-patterns ban now sits
         // on the FIRST line under the heading, before the positive instruction.
@@ -962,7 +968,9 @@ export function buildHybridInsightsStagePrompts(
         "Few-shot HEADLINE shape to imitate (do not copy values): \"**$2.30M** total sales for 2017, ▲ +20.4% vs 2016 — on-track.\" The first content token after `## HEADLINE` must be the bold number, not a label.",
         "Example HEADLINE (good): \"**$2.30M** total sales for the bound scope, ▲ +20.4% vs prior — on-track.\"",
         "Example HEADLINE (bad — do not emit): \"SITUATION: Total sales is $2.30M ... IMPLICATION: Performance is strong.\"",
-        `One sentence (max 25 words) stating the single most important number from the current period for ${domainLabel}, its change vs the prior period, and whether overall performance is on-track, at-risk, or off-track. Use bold for the headline number. Use ▲/▼ to indicate direction.`,
+        // L11 — explicit length cap. Word count caps land harder than "max"
+        // hints in observed model behavior.
+        `One sentence (max 25 words) stating the single most important number from the current period for ${domainLabel}, its change vs the prior period, and whether overall performance is on-track, at-risk, or off-track. Use bold for the headline number. Use ▲/▼ to indicate direction. HARD CEILING: the HEADLINE block under \`## HEADLINE\` and before \`## KPI SNAPSHOT\` must be EXACTLY 1 sentence. Two sentences = rejected.`,
         "Rules: Never ask a clarifying question. Never offer alternatives. If data is ambiguous, pick the most prominent metric and state your assumption inline.",
         "",
         "## KPI SNAPSHOT",
@@ -1107,6 +1115,12 @@ export function buildHybridInsightsStagePrompts(
         // periods (2015 / 2016) to find a "growth" framing even when the
         // bound scope is 2017. Forbid that explicitly.
         "Period scoping (load-bearing): every action MUST reference numbers from the BOUND period only. Do NOT reach back to earlier periods (e.g. 2015 / 2016 baselines) to construct a narrative — if the action depends on historical context, frame it as a present-tense action (e.g. \"close the Furniture margin gap at current volume\") rather than a backward-looking observation.",
+        // L12 (Session 56) — direction-consistency rule. Live-test showed
+        // RECOMMENDED ACTIONS describing margin as "rising to 12.74%, up
+        // from 13.43%" — the SAME numbers that TRENDS correctly described
+        // as "declined by -0.69pp". Same data, contradictory direction.
+        // The model picks whichever framing fits its action template.
+        "Direction-consistency rule (load-bearing): when describing a metric's movement, the direction language MUST match the actual numbers. If current < prior, write \"declined\" / \"dropped\" / \"down\" — NEVER \"rose\" / \"up from\" / \"improved\". If current > prior, the inverse. Cross-check every direction word against the underlying numbers BEFORE emitting. Inverting the direction = response rejected.",
         "",
         noAsk,
         "Do not restate risks. Start directly with `## RECOMMENDED ACTIONS`."
