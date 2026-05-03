@@ -219,6 +219,66 @@ const SECTION_A: FieldMeta[] = [
         defaultValue: true,
         preview: d => d.insightsShowProvenanceFooter ? "Footer shown" : "Footer hidden",
     },
+    // IDEA-043 — universal-stage visibility flags (edited from the docked
+    // Universal Stages cards above the custom-sections list). Listed here
+    // so the Setup-tab metadata coverage test passes and the Diff modal
+    // can report them. Default true = stage visible.
+    {
+        name: "insightsShowHeadline", section: "A",
+        label: "Include HEADLINE + KPI SNAPSHOT stage",
+        hint: "When OFF, the AI Insights pipeline skips the HEADLINE + KPI SNAPSHOT stage. Edit from the Universal Stages cards.",
+        defaultValue: true,
+        preview: d => d.insightsShowHeadline ? "Stage on" : "Hidden",
+    },
+    {
+        name: "insightsShowTrends", section: "A",
+        label: "Include TRENDS stage",
+        hint: "When OFF, the AI Insights pipeline skips the TRENDS stage. Edit from the Universal Stages cards.",
+        defaultValue: true,
+        preview: d => d.insightsShowTrends ? "Stage on" : "Hidden",
+    },
+    {
+        name: "insightsShowRisks", section: "A",
+        label: "Include RISKS stage",
+        hint: "When OFF, the AI Insights pipeline skips the RISKS stage. Edit from the Universal Stages cards.",
+        defaultValue: true,
+        preview: d => d.insightsShowRisks ? "Stage on" : "Hidden",
+    },
+    {
+        name: "insightsShowActions", section: "A",
+        label: "Include RECOMMENDED ACTIONS stage",
+        hint: "When OFF, the AI Insights pipeline skips the RECOMMENDED ACTIONS stage. Edit from the Universal Stages cards.",
+        defaultValue: true,
+        preview: d => d.insightsShowActions ? "Stage on" : "Hidden",
+    },
+    {
+        name: "insightsHeadlineOverride", section: "A",
+        label: "HEADLINE custom instruction",
+        hint: "Optional. When non-empty, replaces the built-in HEADLINE+KPI instruction body with your own text. Heading-first contract still applies. Edit from the Universal Stages cards.",
+        defaultValue: "",
+        preview: d => (d.insightsHeadlineOverride || "").trim() ? "Custom override" : "Built-in default",
+    },
+    {
+        name: "insightsTrendsOverride", section: "A",
+        label: "TRENDS custom instruction",
+        hint: "Optional. When non-empty, replaces the built-in TRENDS instruction body with your own text. Edit from the Universal Stages cards.",
+        defaultValue: "",
+        preview: d => (d.insightsTrendsOverride || "").trim() ? "Custom override" : "Built-in default",
+    },
+    {
+        name: "insightsRisksOverride", section: "A",
+        label: "RISKS custom instruction",
+        hint: "Optional. When non-empty, replaces the built-in RISKS instruction body with your own text. Edit from the Universal Stages cards.",
+        defaultValue: "",
+        preview: d => (d.insightsRisksOverride || "").trim() ? "Custom override" : "Built-in default",
+    },
+    {
+        name: "insightsActionsOverride", section: "A",
+        label: "RECOMMENDED ACTIONS custom instruction",
+        hint: "Optional. When non-empty, replaces the built-in RECOMMENDED ACTIONS instruction body with your own text. Edit from the Universal Stages cards.",
+        defaultValue: "",
+        preview: d => (d.insightsActionsOverride || "").trim() ? "Custom override" : "Built-in default",
+    },
     {
         name: "insightsCacheTtlMinutes", section: "A",
         label: "AI Insights cache TTL",
@@ -839,6 +899,139 @@ export function MetricDirectionPresetPicker(props: {
                 Apply rules
             </button>
             {selected && <span className="gn-setup-preset-library-desc">{selected.description}</span>}
+        </div>
+    );
+}
+
+/**
+ * IDEA-043 (Session 56) — universal-stage editor.
+ *
+ * Renders 4 system-section cards (HEADLINE+KPI / TRENDS / RISKS / RECOMMENDED
+ * ACTIONS) above the user-defined custom sections. Each card supports:
+ *
+ *   • Show ⇢ Hide toggle  — when hidden, the pipeline skips that stage entirely
+ *   • Edit instruction    — opens an inline textarea; non-empty value overrides
+ *                           the built-in stage prompt body (the heading + scope
+ *                           contracts stay in place so the renderer still finds
+ *                           the section)
+ *   • Restore default     — clears the override (built-in prompt applies again)
+ *
+ * Lives in the same area as CustomSectionsEditor so authors see all sections —
+ * docked + custom — in one consistent Edit/Hide UI.
+ */
+type UniversalStageDef = {
+    title: string;
+    visibilityField: keyof SetupDraft & ("insightsShowHeadline" | "insightsShowTrends" | "insightsShowRisks" | "insightsShowActions");
+    overrideField: keyof SetupDraft & ("insightsHeadlineOverride" | "insightsTrendsOverride" | "insightsRisksOverride" | "insightsActionsOverride");
+    builtinSummary: string;
+};
+
+const UNIVERSAL_STAGES: UniversalStageDef[] = [
+    { title: "HEADLINE + KPI SNAPSHOT", visibilityField: "insightsShowHeadline", overrideField: "insightsHeadlineOverride", builtinSummary: "1-sentence headline with the most important number + change vs prior period, followed by a KPI pipe table covering each bound metric." },
+    { title: "TRENDS",                  visibilityField: "insightsShowTrends",   overrideField: "insightsTrendsOverride",   builtinSummary: "3–5 directional bullets for each bound metric, using the same period granularity as HEADLINE." },
+    { title: "RISKS",                   visibilityField: "insightsShowRisks",    overrideField: "insightsRisksOverride",    builtinSummary: "Top 3 risks / warning signs in the bound period — declining metrics, concentration risk, anomalies. Bold headers." },
+    { title: "RECOMMENDED ACTIONS",     visibilityField: "insightsShowActions",  overrideField: "insightsActionsOverride",  builtinSummary: "Exactly 3 numbered actions a domain owner can take this week. Imperative verb + specific target + expected impact." },
+];
+
+export function UniversalStagesEditor(props: {
+    draft: SetupDraft;
+    setField: (name: keyof SetupDraft, value: string) => void;
+    setBool: (name: keyof SetupDraft, value: boolean) => void;
+}) {
+    const [editingTitle, setEditingTitle] = React.useState<string | null>(null);
+    const [draftOverride, setDraftOverride] = React.useState<string>("");
+
+    const beginEdit = (def: UniversalStageDef) => {
+        setEditingTitle(def.title);
+        setDraftOverride(String(props.draft[def.overrideField] ?? ""));
+    };
+    const saveEdit = (def: UniversalStageDef) => {
+        props.setField(def.overrideField, draftOverride);
+        setEditingTitle(null);
+    };
+    const cancelEdit = () => { setEditingTitle(null); };
+    const restoreDefault = (def: UniversalStageDef) => {
+        props.setField(def.overrideField, "");
+    };
+
+    return (
+        <div className="gn-universal-stages" style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 8 }}>
+            {UNIVERSAL_STAGES.map(def => {
+                const visible = !!props.draft[def.visibilityField];
+                const override = String(props.draft[def.overrideField] ?? "").trim();
+                const isEditing = editingTitle === def.title;
+                return (
+                    <div
+                        key={def.title}
+                        className={`gn-section-card gn-section-card--system${visible ? "" : " gn-section-card--hidden"}`}
+                        style={{
+                            border: "1px solid var(--gn-border, #e0e0e0)",
+                            borderRadius: 8,
+                            padding: 10,
+                            background: visible ? "rgba(176, 124, 255, 0.04)" : "rgba(120, 130, 150, 0.06)",
+                            opacity: visible ? 1 : 0.7,
+                        }}
+                    >
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                            <strong style={{ color: "#7a4bd6" }}>## {def.title}</strong>
+                            <span
+                                className="gn-pill gn-pill--compact"
+                                style={{ fontSize: 11, padding: "2px 8px", borderRadius: 999 }}
+                                title={override ? "An author-supplied instruction is overriding the built-in default." : "The built-in stage prompt is in use."}
+                            >
+                                {override ? "Custom override" : "Built-in default"}
+                            </span>
+                            {!visible && (
+                                <span className="gn-pill gn-pill--compact" style={{ fontSize: 11, padding: "2px 8px", borderRadius: 999, background: "rgba(218, 54, 51, 0.1)", color: "#da3633" }}>
+                                    Hidden — skipped at runtime
+                                </span>
+                            )}
+                            <span style={{ marginLeft: "auto", display: "inline-flex", gap: 6 }}>
+                                <button type="button" className="gn-btn gn-btn--ghost" onClick={() => beginEdit(def)} disabled={isEditing}>Edit</button>
+                                {override && (
+                                    <button type="button" className="gn-btn gn-btn--ghost" onClick={() => restoreDefault(def)} title="Clear the override and use the built-in default again">Restore default</button>
+                                )}
+                                <button
+                                    type="button"
+                                    className="gn-btn gn-btn--ghost"
+                                    onClick={() => props.setBool(def.visibilityField, !visible)}
+                                    title={visible ? "Hide this stage from the AI Insights output" : "Show this stage in the AI Insights output"}
+                                >
+                                    {visible ? "Hide" : "Show"}
+                                </button>
+                            </span>
+                        </div>
+                        {!isEditing && (
+                            <p className="gn-setup-field-hint" style={{ margin: "6px 0 0", fontSize: 12, opacity: 0.85 }}>
+                                {override
+                                    ? <span><em>Override (active):</em> {override.length > 200 ? override.slice(0, 200) + "…" : override}</span>
+                                    : <span><em>Built-in:</em> {def.builtinSummary}</span>}
+                            </p>
+                        )}
+                        {isEditing && (
+                            <div style={{ marginTop: 8 }}>
+                                <textarea
+                                    rows={4}
+                                    value={draftOverride}
+                                    onChange={e => setDraftOverride(e.target.value)}
+                                    placeholder={def.builtinSummary}
+                                    style={{ width: "100%", fontSize: 12, padding: 6 }}
+                                />
+                                <p className="gn-setup-field-hint" style={{ margin: "4px 0 6px", fontSize: 11, opacity: 0.8 }}>
+                                    Replaces the built-in instruction body for the <strong>## {def.title}</strong> stage. Leave blank to use the default. The heading-first contract still applies.
+                                </p>
+                                <div style={{ display: "flex", gap: 6 }}>
+                                    <button type="button" className="gn-btn gn-btn--primary" onClick={() => saveEdit(def)}>Save</button>
+                                    <button type="button" className="gn-btn gn-btn--ghost" onClick={cancelEdit}>Cancel</button>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                );
+            })}
+            <p className="gn-setup-field-hint" style={{ margin: 0, fontSize: 11, opacity: 0.75 }}>
+                These are the <em>docked</em> universal stages — they wrap your custom sections (HEADLINE/TRENDS at the start, RISKS/RECOMMENDED ACTIONS at the end). Hide any you don't want in the output, or paste a custom instruction to override the default behavior.
+            </p>
         </div>
     );
 }
@@ -2250,6 +2443,16 @@ export function SetupStep5(props: SetupStep5Props) {
                                     currentDomain={draft.insightsDomain || ""}
                                     onApplyDomain={d => setField("insightsDomain", d)}
                                     onApplySections={j => setField("insightsCustomSections", j)}
+                                />
+                                {/* IDEA-043 — universal-stage cards (HEADLINE / TRENDS / RISKS /
+                                    RECOMMENDED ACTIONS) rendered above user customs. Each is
+                                    visible/hideable + has an editable instruction override. The
+                                    pipeline honors visibility and uses the override text when
+                                    non-empty (built-in default applies when blank). */}
+                                <UniversalStagesEditor
+                                    draft={draft}
+                                    setField={setField}
+                                    setBool={setBool}
                                 />
                                 <CustomSectionsEditor
                                     value={draft.insightsCustomSections || "[]"}

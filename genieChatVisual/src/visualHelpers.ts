@@ -846,7 +846,16 @@ export function buildHybridInsightsStagePrompts(
      *  Roman M/MM/B instead of K/M/B). When this is non-empty, the caller
      *  should pass `omitDomainGuidance: true` to `buildGenieRequest` so
      *  the same text doesn't appear twice in the assembled payload. */
-    authorGuidance?: string
+    authorGuidance?: string,
+    /** IDEA-043 (Session 56) — universal-stage visibility flags. When false,
+     *  the corresponding stage is skipped entirely (no Genie call, no card
+     *  rendered). Defaults to all true so callers that don't pass this
+     *  parameter behave identically to before. */
+    universalStages?: { headline?: boolean; trends?: boolean; risks?: boolean; actions?: boolean },
+    /** IDEA-043 — per-universal-stage instruction overrides. When non-empty,
+     *  the override text replaces the built-in stage prompt verbatim
+     *  (after the standard contract block). Empty / unset = use built-in. */
+    universalOverrides?: { headline?: string; trends?: string; risks?: string; actions?: string }
 ): InsightsStagePrompts {
     // IDEA-039 Codex Review #2 C3 — last-line redaction of author-supplied
     // free-text. Authors paste documentation and chat transcripts into these
@@ -1083,6 +1092,17 @@ export function buildHybridInsightsStagePrompts(
         // template was filled regardless of what the data said. Refuse this.
         "Template-vs-data consistency rule (load-bearing): the bullet's HEADER must match the direction of the evidence cited beneath it. Do NOT emit a `Declining ...` bullet whose values are ▲ up. Do NOT emit a `Concentration Risk` bullet without a real concentration percentage. If a templated risk doesn't match the data, REPLACE it with a risk that does (e.g. `Margin Compression`, `Prior-Period Underperformance`, `Inventory Drag`) — or omit and emit only 1-2 bullets if there are genuinely fewer than 3 risks. NEVER force-fit a template that contradicts the numbers.",
         "Period scoping (load-bearing): every risk MUST reference numbers from the BOUND period only. Do NOT reach back to earlier periods (e.g. 2015 / 2016 baselines) to construct a risk narrative — if the risk depends on historical context, frame it against the current-vs-prior period defined by Stage 1 / HEADLINE.",
+        // L14 (Session 56 — content-quality fix from live test) — the agent
+        // emitted bullets like "Binders: total profit -$15,800.57 on total
+        // sales of $13,599.44, profit margin -116.19%". A loss greater than
+        // sales is mathematically impossible at the bound aggregation level.
+        // Add a sanity-check rule the model must apply before emitting.
+        "Sanity-check rule (load-bearing): for every numeric bullet, before emitting verify that |profit| ≤ sales (a loss cannot exceed the revenue that produced it at this aggregation level). If your computed margin is outside ±100%, the underlying numbers are wrong — either re-derive them from the bound measures or drop the bullet entirely. NEVER emit a margin outside the range -100% to +100%.",
+        // L15 — cross-stage consistency. RISKS values must reconcile with
+        // RECOMMENDED ACTIONS values for the same item. Don't show Tables
+        // at -30% in RISKS and -8% in RECOMMENDED ACTIONS — same period,
+        // different numbers reads as a contradiction.
+        "Cross-stage consistency (load-bearing): when you cite a sub-category / region / segment value here, expect a later stage (RECOMMENDED ACTIONS) to reference the SAME item — keep the numbers reconcilable. Use the BOUND period's aggregated values, never a different period's slice.",
         "",
         noAsk,
         "Do not restate trends or drivers. Start directly with `## RISKS`. After the 3rd bullet, STOP — do not write a closing paragraph, scope summary, or \"Current period: …\" recap."
@@ -1128,10 +1148,78 @@ export function buildHybridInsightsStagePrompts(
 
     const customTitles = customSections.map(s => s.name.trim().toUpperCase());
 
-    return {
-        stages: [sHeadlineKpi, sTrends, ...customStages, sRisks, sActions],
-        titles: ["HEADLINE + KPI SNAPSHOT", "TRENDS", ...customTitles, "RISKS", "RECOMMENDED ACTIONS"]
-    };
+    // IDEA-043 — universal-stage visibility + override application.
+    // Defaults: all stages on, no overrides. Skipped stages drop out of
+    // both the stages[] and titles[] arrays so the visual's stage counter
+    // ("Step 3 of 7") reflects the actual pipeline length.
+    const showHeadline = universalStages?.headline !== false;
+    const showTrends   = universalStages?.trends   !== false;
+    const showRisks    = universalStages?.risks    !== false;
+    const showActions  = universalStages?.actions  !== false;
+    const ovHeadline = (universalOverrides?.headline || "").trim();
+    const ovTrends   = (universalOverrides?.trends   || "").trim();
+    const ovRisks    = (universalOverrides?.risks    || "").trim();
+    const ovActions  = (universalOverrides?.actions  || "").trim();
+
+    // When an override is set, replace the BODY of the stage prompt with
+    // the override text but keep the heading-first contract + closing
+    // "start directly with ## …" rule so the renderer still finds the
+    // section heading. Built-in defaults stay otherwise.
+    const headlineFinal = ovHeadline
+        ? [
+              `You are an analytics assistant for a ${domainLabel} report.`,
+              "RESPONSE STRUCTURE CHECK: your response MUST begin with `## HEADLINE` on a line by itself.",
+              "",
+              "## HEADLINE",
+              ovHeadline,
+              "",
+              "Start directly with `## HEADLINE` — no preamble, no questions."
+          ].join("\n")
+        : sHeadlineKpi;
+    const trendsFinal = ovTrends
+        ? [
+              `You are an analytics assistant for a ${domainLabel} report.`,
+              "RESPONSE STRUCTURE CHECK: your response MUST begin with `## TRENDS` on a line by itself.",
+              "",
+              "## TRENDS",
+              ovTrends,
+              "",
+              "Start directly with `## TRENDS` — no preamble."
+          ].join("\n")
+        : sTrends;
+    const risksFinal = ovRisks
+        ? [
+              `You are an analytics assistant for a ${domainLabel} report.`,
+              "RESPONSE STRUCTURE CHECK: your response MUST begin with `## RISKS` on a line by itself.",
+              "",
+              "## RISKS",
+              ovRisks,
+              "",
+              "Start directly with `## RISKS` — no preamble."
+          ].join("\n")
+        : sRisks;
+    const actionsFinal = ovActions
+        ? [
+              `You are an analytics assistant for a ${domainLabel} report.`,
+              "RESPONSE STRUCTURE CHECK: your response MUST begin with `## RECOMMENDED ACTIONS` on a line by itself.",
+              "",
+              "## RECOMMENDED ACTIONS",
+              ovActions,
+              "",
+              "Start directly with `## RECOMMENDED ACTIONS` — no preamble."
+          ].join("\n")
+        : sActions;
+
+    const stages: string[] = [];
+    const titles: string[] = [];
+    if (showHeadline) { stages.push(headlineFinal); titles.push("HEADLINE + KPI SNAPSHOT"); }
+    if (showTrends)   { stages.push(trendsFinal);   titles.push("TRENDS"); }
+    stages.push(...customStages);
+    titles.push(...customTitles);
+    if (showRisks)    { stages.push(risksFinal);    titles.push("RISKS"); }
+    if (showActions)  { stages.push(actionsFinal);  titles.push("RECOMMENDED ACTIONS"); }
+
+    return { stages, titles };
 }
 
 /**

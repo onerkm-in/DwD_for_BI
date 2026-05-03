@@ -49,6 +49,17 @@ export type SetupDraft = {
     insightsMetricDirections: string;
     /** Whether generated Insights sections show source/timestamp provenance. */
     insightsShowProvenanceFooter: boolean;
+    // IDEA-043 — universal-stage visibility + per-stage prompt overrides.
+    // Edited from the in-visual Setup tab via system-section cards in the
+    // same Edit/Hide UI as custom sections.
+    insightsShowHeadline: boolean;
+    insightsShowTrends: boolean;
+    insightsShowRisks: boolean;
+    insightsShowActions: boolean;
+    insightsHeadlineOverride: string;
+    insightsTrendsOverride: string;
+    insightsRisksOverride: string;
+    insightsActionsOverride: string;
     insightsCacheTtlMinutes: number;
     refreshInsights: boolean;
     // Step 5B — Knowledge Base
@@ -128,6 +139,14 @@ export function setupDraftFromSettings(s: GenieVisualSettings): SetupDraft {
         metricDirectionRules: s.metricDirectionRules ?? "",
         insightsMetricDirections: s.insightsMetricDirections ?? "",
         insightsShowProvenanceFooter: s.insightsShowProvenanceFooter ?? true,
+        insightsShowHeadline:    (s as any).insightsShowHeadline   ?? true,
+        insightsShowTrends:      (s as any).insightsShowTrends     ?? true,
+        insightsShowRisks:       (s as any).insightsShowRisks      ?? true,
+        insightsShowActions:     (s as any).insightsShowActions    ?? true,
+        insightsHeadlineOverride:(s as any).insightsHeadlineOverride ?? "",
+        insightsTrendsOverride:  (s as any).insightsTrendsOverride   ?? "",
+        insightsRisksOverride:   (s as any).insightsRisksOverride    ?? "",
+        insightsActionsOverride: (s as any).insightsActionsOverride  ?? "",
         insightsCacheTtlMinutes: s.insightsCacheTtlMinutes,
         refreshInsights: s.refreshInsights,
         kbEnabled: s.kbEnabled,

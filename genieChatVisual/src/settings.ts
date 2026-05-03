@@ -129,6 +129,17 @@ export interface GenieVisualSettings {
     insightsMetricDirections: string;
     /** Show muted provenance footers on generated Insights sections. */
     insightsShowProvenanceFooter: boolean;
+    // IDEA-043 (Session 56) — universal-stage visibility + per-stage prompt
+    // override. Lets authors hide a docked stage entirely, or replace its
+    // built-in prompt with a custom one. Defaults preserve current behaviour.
+    insightsShowHeadline: boolean;
+    insightsShowTrends: boolean;
+    insightsShowRisks: boolean;
+    insightsShowActions: boolean;
+    insightsHeadlineOverride: string;
+    insightsTrendsOverride: string;
+    insightsRisksOverride: string;
+    insightsActionsOverride: string;
     refreshInsights: boolean;
     /** IDEA-009: AI Insights cache TTL in minutes. 0 = disabled. */
     insightsCacheTtlMinutes: number;
@@ -529,6 +540,65 @@ class InsightsGroup extends FormattingSettingsGroup {
         value: true
     });
 
+    // IDEA-043 (Session 56) — universal-stage visibility + per-stage prompt
+    // override. Authors edit these from the in-visual Setup tab via the
+    // "## HEADLINE / ## TRENDS / ## RISKS / ## RECOMMENDED ACTIONS" cards
+    // (same Edit/Hide UI as custom sections). Persisted here so format-pane
+    // round-trip preserves the values. Defaults preserve current behaviour:
+    // all 4 stages visible, no prompt overrides.
+    insightsShowHeadline = new formattingSettings.ToggleSwitch({
+        name: "insightsShowHeadline",
+        displayName: "Include HEADLINE + KPI SNAPSHOT stage",
+        description: "When OFF, the AI Insights pipeline skips the HEADLINE + KPI SNAPSHOT stage. Edit from the Setup tab.",
+        value: true
+    });
+    insightsShowTrends = new formattingSettings.ToggleSwitch({
+        name: "insightsShowTrends",
+        displayName: "Include TRENDS stage",
+        description: "When OFF, the AI Insights pipeline skips the TRENDS stage. Edit from the Setup tab.",
+        value: true
+    });
+    insightsShowRisks = new formattingSettings.ToggleSwitch({
+        name: "insightsShowRisks",
+        displayName: "Include RISKS stage",
+        description: "When OFF, the AI Insights pipeline skips the RISKS stage. Edit from the Setup tab.",
+        value: true
+    });
+    insightsShowActions = new formattingSettings.ToggleSwitch({
+        name: "insightsShowActions",
+        displayName: "Include RECOMMENDED ACTIONS stage",
+        description: "When OFF, the AI Insights pipeline skips the RECOMMENDED ACTIONS stage. Edit from the Setup tab.",
+        value: true
+    });
+    insightsHeadlineOverride = new formattingSettings.TextArea({
+        name: "insightsHeadlineOverride",
+        displayName: "HEADLINE custom instruction (override)",
+        description: "Optional. When non-empty, replaces the built-in HEADLINE+KPI instruction with your own. Built-in default applies when blank.",
+        placeholder: "",
+        value: ""
+    });
+    insightsTrendsOverride = new formattingSettings.TextArea({
+        name: "insightsTrendsOverride",
+        displayName: "TRENDS custom instruction (override)",
+        description: "Optional. When non-empty, replaces the built-in TRENDS instruction with your own.",
+        placeholder: "",
+        value: ""
+    });
+    insightsRisksOverride = new formattingSettings.TextArea({
+        name: "insightsRisksOverride",
+        displayName: "RISKS custom instruction (override)",
+        description: "Optional. When non-empty, replaces the built-in RISKS instruction with your own.",
+        placeholder: "",
+        value: ""
+    });
+    insightsActionsOverride = new formattingSettings.TextArea({
+        name: "insightsActionsOverride",
+        displayName: "RECOMMENDED ACTIONS custom instruction (override)",
+        description: "Optional. When non-empty, replaces the built-in RECOMMENDED ACTIONS instruction with your own.",
+        placeholder: "",
+        value: ""
+    });
+
     // 49.19 / IDEA-037 phase 3 — Authoring mode radio. Drives which authoring
     // path the AI Insights pipeline takes: manual / preset / ai-assisted.
     insightsAuthoringMode = new formattingSettings.ItemDropdown({
@@ -587,7 +657,7 @@ class InsightsGroup extends FormattingSettingsGroup {
         value: { value: "both", displayName: "Both — AI Insights + Chat (default)" }
     });
 
-    slices = [this.insightsAuthoringMode, this.insightsDomain, this.insightsCustomSections, this.insightsPrompt, this.insightsDomainGuidance, this.metricDirectionRules, this.insightsMetricDirections, this.insightsShowProvenanceFooter, this.refreshInsights, this.insightsCacheTtlMinutes, this.enabledFeatures];
+    slices = [this.insightsAuthoringMode, this.insightsDomain, this.insightsCustomSections, this.insightsPrompt, this.insightsDomainGuidance, this.metricDirectionRules, this.insightsMetricDirections, this.insightsShowProvenanceFooter, this.insightsShowHeadline, this.insightsShowTrends, this.insightsShowRisks, this.insightsShowActions, this.insightsHeadlineOverride, this.insightsTrendsOverride, this.insightsRisksOverride, this.insightsActionsOverride, this.refreshInsights, this.insightsCacheTtlMinutes, this.enabledFeatures];
 }
 
 // ─── Group 5 · Appearance & Theme ────────────────────────────────────────────
@@ -1161,6 +1231,16 @@ export function toGenieVisualSettings(model: VisualFormattingSettingsModel): Gen
         metricDirectionRules:  g.aiInsights.metricDirectionRules.value,
         insightsMetricDirections: g.aiInsights.insightsMetricDirections.value,
         insightsShowProvenanceFooter: g.aiInsights.insightsShowProvenanceFooter.value,
+        // IDEA-043 universal-stage controls. Persisted in the format-pane
+        // backing slices but typically edited from the in-visual Setup tab.
+        insightsShowHeadline:  g.aiInsights.insightsShowHeadline.value,
+        insightsShowTrends:    g.aiInsights.insightsShowTrends.value,
+        insightsShowRisks:     g.aiInsights.insightsShowRisks.value,
+        insightsShowActions:   g.aiInsights.insightsShowActions.value,
+        insightsHeadlineOverride: g.aiInsights.insightsHeadlineOverride.value,
+        insightsTrendsOverride:   g.aiInsights.insightsTrendsOverride.value,
+        insightsRisksOverride:    g.aiInsights.insightsRisksOverride.value,
+        insightsActionsOverride:  g.aiInsights.insightsActionsOverride.value,
         refreshInsights:       g.aiInsights.refreshInsights.value,
         insightsCacheTtlMinutes: Math.max(0, parseInt(String(g.aiInsights.insightsCacheTtlMinutes.value?.value ?? "30"), 10) || 30),
         enabledFeatures:       (g.aiInsights.enabledFeatures.value?.value ?? "both") as EnabledFeatures,

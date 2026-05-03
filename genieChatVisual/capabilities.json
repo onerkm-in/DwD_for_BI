@@ -154,6 +154,46 @@
                     "description": "Show a compact AI-generated source/timestamp footer on each Insights section.",
                     "type": { "bool": true }
                 },
+                "insightsShowHeadline": {
+                    "displayName": "Include HEADLINE + KPI SNAPSHOT stage",
+                    "description": "When OFF, the AI Insights pipeline skips the HEADLINE + KPI SNAPSHOT stage. Edit from the Setup tab.",
+                    "type": { "bool": true }
+                },
+                "insightsShowTrends": {
+                    "displayName": "Include TRENDS stage",
+                    "description": "When OFF, the AI Insights pipeline skips the TRENDS stage. Edit from the Setup tab.",
+                    "type": { "bool": true }
+                },
+                "insightsShowRisks": {
+                    "displayName": "Include RISKS stage",
+                    "description": "When OFF, the AI Insights pipeline skips the RISKS stage. Edit from the Setup tab.",
+                    "type": { "bool": true }
+                },
+                "insightsShowActions": {
+                    "displayName": "Include RECOMMENDED ACTIONS stage",
+                    "description": "When OFF, the AI Insights pipeline skips the RECOMMENDED ACTIONS stage. Edit from the Setup tab.",
+                    "type": { "bool": true }
+                },
+                "insightsHeadlineOverride": {
+                    "displayName": "HEADLINE custom instruction (override)",
+                    "description": "Optional override for the HEADLINE+KPI stage instruction. Empty = use built-in default.",
+                    "type": { "text": true }
+                },
+                "insightsTrendsOverride": {
+                    "displayName": "TRENDS custom instruction (override)",
+                    "description": "Optional override for the TRENDS stage instruction. Empty = use built-in default.",
+                    "type": { "text": true }
+                },
+                "insightsRisksOverride": {
+                    "displayName": "RISKS custom instruction (override)",
+                    "description": "Optional override for the RISKS stage instruction. Empty = use built-in default.",
+                    "type": { "text": true }
+                },
+                "insightsActionsOverride": {
+                    "displayName": "RECOMMENDED ACTIONS custom instruction (override)",
+                    "description": "Optional override for the RECOMMENDED ACTIONS stage instruction. Empty = use built-in default.",
+                    "type": { "text": true }
+                },
                 "refreshInsights": {
                     "displayName": "Apply / Refresh AI Insights",
                     "description": "Manual refresh trigger for AI Insights. Flip the value after changing settings to re-run the Insights pipeline.",

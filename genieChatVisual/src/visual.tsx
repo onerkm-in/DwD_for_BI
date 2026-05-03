@@ -1619,7 +1619,21 @@ function App(props: AppProps) {
                 roleMode,
                 kbFlags,
                 props.settings.metricDirectionRules,
-                effectiveAuthorGuidance
+                effectiveAuthorGuidance,
+                // IDEA-043 — universal-stage visibility flags
+                {
+                    headline: props.settings.insightsShowHeadline,
+                    trends:   props.settings.insightsShowTrends,
+                    risks:    props.settings.insightsShowRisks,
+                    actions:  props.settings.insightsShowActions
+                },
+                // IDEA-043 — per-universal-stage instruction overrides
+                {
+                    headline: props.settings.insightsHeadlineOverride,
+                    trends:   props.settings.insightsTrendsOverride,
+                    risks:    props.settings.insightsRisksOverride,
+                    actions:  props.settings.insightsActionsOverride
+                }
             );
             prompts = hybrid.stages;
             titles = hybrid.titles;
