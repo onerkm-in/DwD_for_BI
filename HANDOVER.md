@@ -15,6 +15,40 @@
 
 ---
 
+### Session 54 — IDEA-040 connector registry + real Mosaic AI Supervisor Agent live + Stop button + cache hygiene
+
+**Summary:** Day-long session covering three major arcs:
+1. **Real Mosaic AI Supervisor Agent deployed end-to-end** — built `databricks-agents/supervisor/` (agent.py with manual LangGraph StateGraph + ChatAgent wrapper + GenieAgent tools, deploy notebook, log_and_deploy.py). Worked through five rounds of dependency/auth/registration/permission gotchas to get v10 live and serving 5/5 fusion-question smokes. Final v10 uses `databricks-gpt-oss-120b` (higher TPM than 405b for multi-tool agent loops). Auth: explicit user PAT injected via env vars (option 3) — Mosaic OBO auto-auth doesn't reliably propagate to Genie spaces in this workspace.
+2. **IDEA-040 connector registry** — closes G1-G7 from the first-final-build review. Single `ConnectorDescriptor` per backend declares label/noun/fields/health/factory/streaming. Setup form gains connector status panel + Test Connection button. Real BedrockBackend / OpenAIBackend implementations (subclass shared ProxyChatBackend). Proxy gains SUPERVISOR_TYPES strategy registry, real-supervisor SSE streaming branch (synthetic events), PAT security warning at startup.
+3. **Live-testing fixes** — content sanitizer (empty `****` strip, section dedup, stage-scope enforcement), proxy ChatAgentResponse unwrap + empty-content sentinel, font-rendering fix (`transform: translateZ(0)` removed from `.gn-shell` so Windows ClearType engages), cache prefix bumped v2→v3→v4, Stop button on Insights with cache-clear-on-stop, supervisor stage label pre-seed.
+
+Open follow-ups (next session):
+- **PBI Service-only font softness** — Desktop fix landed (commit `5cf8a8b`), Service still soft. Audit `transform`/`filter`/`backdrop-filter`/`will-change` on text-bearing containers below `.gn-shell`. Memory note saved at `memory/feedback_pbi_service_font_smoothness.md`.
+- **IDEA-041 backlog** — per-question Chat-vs-Agent Genie mode toggle (gated on Databricks API supporting request-level mode override).
+- **True per-stage token streaming for Insights supervisor** — first attempt caused 8-min hang; reverted to non-stream path. Future re-attempt needs careful XHR boundary handling + timeout safety.
+- **Prompt tightening** — HEADLINE arithmetic (saw `0.12 (12%)` redundancy), TRENDS pp delta math (showed `-0.01pp` instead of `-0.69pp`).
+
+Test counts at session close: vitest 752/752, jest (proxy) 112/112, pbiviz 294.1 KB.
+
+Files added (full diffs in commits below):
+- `[NEW]` `databricks-agents/supervisor/{agent.py, log_and_deploy.py, deploy.ipynb, requirements.txt, README.md, config.example.env}`
+- `[NEW]` `genieChatVisual/src/backend/connectorRegistry.ts`
+- `[NEW]` `genieChatVisual/src/backend/connectorUiHelpers.tsx`
+- `[NEW]` `genieChatVisual/src/backend/proxyChatBackend.ts`
+- `[REFACTORED]` `BackendFactory.ts`, `OpenAIBackend.ts`, `BedrockBackend.ts` (5-line subclasses now)
+- `[UPDATED]` `proxy/server.js` (strategy registry, SSE supervisor branch, PAT warning, ChatAgentResponse unwrap)
+- `[UPDATED]` `setupStep5.tsx` (connector status panel + Test Connection button)
+- `[UPDATED]` `visual.tsx` (Stop button, supervisor stage label pre-seed, label pass-through fix, scope enforcement wiring)
+- `[UPDATED]` `rendering/contentSanitizer.ts` (`stripEmptyEmphasis`, `dedupeSections`, `enforceStageScope`)
+- `[UPDATED]` `style/visual.less` (font-rendering fix)
+- `[UPDATED]` `insightsCache.ts` (v3→v4 prefix, `clearAllInsightsCache` helper)
+- `[UPDATED]` `proxy/config.json` (synthesis endpoint, type=supervisor profile)
+- `[UPDATED]` `docs/FEEDBACK_TRACKER.md` (IDEA-041)
+
+Last commit at session close: `1b62285` (cache cleared on Stop + v3→v4 bump).
+
+---
+
 ### Session 53.AA — IDEA-023 phase 3 close (BackendFactory dispatch — plug-and-play architecturally complete)
 
 **Summary:** Closes the 3-phase BackendAdapter migration. Visual no longer instantiates GenieClient directly; all 5 call sites now go through `createBackend(config)`. Adding a new connector (Bedrock, OpenAI, Fabric Copilot) is now: new file + new factory case. Zero visual.tsx changes. 1 commit.
