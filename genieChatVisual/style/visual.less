@@ -859,8 +859,10 @@
 }
 .gn-header-row--bottom {
     min-height: 32px;
-    padding-top: 2px;
-    border-top: 1px dashed @gn-border-subtle;
+    padding-top: 4px;
+    /* Wave 18 UX — sub-agent UX audit A1/A3: the dashed border-top stacked
+     * with the header's own bottom border, producing a visual stripe at
+     * the top of the visual. Spacing alone reads cleaner. */
 }
 .gn-header-spacer {
     flex: 1 1 auto;
@@ -2450,13 +2452,20 @@
     color: #36d97f;  /* brighter green that reads on dark + light surfaces */
     .gn-trend-icon path { fill: currentColor; }
 }
-.gn-shell--light .gn-trend-up { color: #1a8c3f; }
+/* Wave 18 a11y — sub-agent #10 finding C1 (CRITICAL): #1a8c3f on neutral
+ * pill background measured ~3.6:1, below the 4.5:1 WCAG 1.4.3 floor for
+ * normal text. Darkened to #147230 (~5.4:1) and bumped weight to 600
+ * for ≥ AA compliance regardless of pill background. Direction is also
+ * conveyed by ▲ glyph so the change is robust for color-blind users. */
+.gn-shell--light .gn-trend-up { color: #147230; font-weight: 600; }
 
 .gn-trend-down {
     color: #ff6b6b;  /* brighter red that reads on dark + light surfaces */
     .gn-trend-icon path { fill: currentColor; }
 }
-.gn-shell--light .gn-trend-down { color: #b22020; }
+/* C1 cont. — light-mode red darkened from #b22020 (~4.6:1, marginal) to
+ * #971a1a (~5.7:1) for safety margin across themed backgrounds. */
+.gn-shell--light .gn-trend-down { color: #971a1a; font-weight: 600; }
 
 /* L2 — neutral pill for "no change" markers (▪/■/●, "flat", "unchanged").
  * Mid-tone grey that reads on both dark and light surfaces without competing
