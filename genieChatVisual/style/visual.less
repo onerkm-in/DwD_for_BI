@@ -5049,7 +5049,7 @@
 .gn-setup-field-preview {
     display: inline-flex;
     align-items: center;
-    margin-left: auto;
+    flex-shrink: 0;
     padding: 2px 8px;
     background: @gn-surface;
     color: @gn-text-muted;
@@ -5066,6 +5066,7 @@
     .gn-setup-field-label-row {
         display: flex;
         align-items: center;
+        flex-wrap: wrap;
         gap: 4px;
         margin-bottom: 4px;
     }
@@ -5091,11 +5092,11 @@
     }
 
     // Toggle kind — checkbox + visible label inline, with (i) help and
-    // preview chip pushed to the right of the row.
+    // preview chip on the same row, left-aligned (not pushed right).
     &.gn-setup-field--toggle {
-        display: grid;
-        grid-template-columns: 1fr auto;
-        column-gap: 8px;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
 
         .gn-setup-field-toggle-label {
             display: inline-flex;
@@ -5116,11 +5117,7 @@
             display: inline-flex;
             align-items: center;
             gap: 6px;
-        }
-
-        .gn-setup-field-hint,
-        .gn-setup-field-hint-example {
-            grid-column: 1 / -1;
+            margin-left: 24px; // indent to align with label text (past checkbox width)
         }
     }
 }

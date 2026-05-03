@@ -1043,7 +1043,7 @@ export function buildHybridInsightsStagePrompts(
             // === LOAD-BEARING CONSTRAINTS (top-of-prompt for strongest weight) ===
             `RESPONSE STRUCTURE CHECK (load-bearing): your response MUST begin with the literal characters \`## ${upperName}\` on a line by itself, followed by a newline. The heading is non-negotiable. If you start writing prose, a clarifying question, OR any other text before this heading, the visual will render this section as broken text.`,
             "",
-            "AMBIGUITY-RESOLUTION CONTRACT (load-bearing): you are running INSIDE a non-interactive analytics pipeline — the user is NOT going to read your question and reply. NEVER ask `Would you prefer...?` / `Would you like to see...?` / `Should I instead...?` / `Do you want me to...?` — these phrasings are FORBIDDEN. If the request is ambiguous, MAKE A REASONABLE ASSUMPTION and state it inline INSIDE the section as a one-line PREFIX note (e.g. `Assumption: combined view across sub-categories AND regions; switch to per-dimension if needed.`), THEN produce the full requested analysis BELOW the assumption line. The assumption line is a HEADER NOTE, NOT a substitute for the body. NEVER emit only the heading + assumption line and stop — that is a contract violation. Always produce the full table / bullets / prose that the section instruction asks for.",
+            "AMBIGUITY-RESOLUTION CONTRACT (load-bearing): you are running INSIDE a non-interactive analytics pipeline — the user is NOT going to read your question and reply. NEVER ask `Would you prefer...?` / `Would you like to see...?` / `Should I instead...?` / `Do you want me to...?` — these phrasings are FORBIDDEN. If the request is ambiguous, MAKE A REASONABLE ASSUMPTION and state it inline INSIDE the section as a one-line PREFIX note (e.g. `Assumption: combined view across sub-categories AND regions; switch to per-dimension if needed.`), THEN produce the full requested analysis BELOW the assumption line. The assumption line is a HEADER NOTE, NOT a substitute for the body. ✗ VIOLATION (DO NOT DO THIS): `## SECTION NAME\\nAssumption: …` with nothing below. ✓ CORRECT: `## SECTION NAME\\nAssumption: …\\n[full bullets/table/prose here]`. NEVER emit only the heading + assumption line and stop — that is a contract violation.",
             "",
             formatContract,
             namingFidelity,
@@ -1063,6 +1063,7 @@ export function buildHybridInsightsStagePrompts(
             "  - Format matches the section instruction (pipe table requested → pipe table emitted; bullet list requested → bullets — never prose when a table or list was asked for)?",
             "  - Time scope matches Stage 1 (HEADLINE) granularity (e.g., year-over-year, not month-over-month)?",
             "  - Cells covered by metric direction rules carry the appropriate 🟢 / 🟡 / 🔴 emoji prefix?",
+            "  - If response contains an Assumption: line, is there substantive analysis BELOW it (not just the heading + assumption)? If not, add the analysis now.",
             "  - No trailing prose, scope summary, or \"Current period: …\" recap after the section content?"
         ].join("\n");
     });
