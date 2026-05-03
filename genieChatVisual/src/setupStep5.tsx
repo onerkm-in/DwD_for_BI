@@ -329,6 +329,26 @@ const SECTION_C: FieldMeta[] = [
         hint: "Declare column masks redact restricted columns. Same caveat — declaration, not enforcement.",
         defaultValue: false,
     },
+    {
+        name: "runtimeForbiddenColumns", section: "C",
+        label: "Forbidden columns (runtime injection)",
+        hint: "Comma-separated column names the AI must never query or expose. Injected as a mandatory instruction into every Genie prompt. Example: email, phone_number, ssn.",
+        example: "e.g. email, phone_number, ssn",
+        defaultValue: "",
+    },
+    {
+        name: "runtimeMandatoryRowFilter", section: "C",
+        label: "Mandatory row filter (runtime injection)",
+        hint: "SQL WHERE clause fragment the AI must always apply. Injected as a mandatory instruction. Works on both Chat and AI Insights. Example: region = 'APAC'.",
+        example: "e.g. region = 'APAC'",
+        defaultValue: "",
+    },
+    {
+        name: "runtimeReadOnlyEnforced", section: "C",
+        label: "Enforce read-only SQL (runtime injection)",
+        hint: "When ON, the AI is instructed to SELECT only. Any response containing INSERT/UPDATE/DELETE/DROP/CREATE/ALTER/TRUNCATE shows a warning banner in the visual.",
+        defaultValue: false,
+    },
 ];
 
 // Multi-space slot generator. Emits 5 entries per slot 2..10 (9 slots × 5 = 45).

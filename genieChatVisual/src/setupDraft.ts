@@ -71,6 +71,10 @@ export type SetupDraft = {
     authMode: GenieVisualSettings["authMode"];
     ucRowFiltersEnforced: boolean;
     ucColumnMasksEnforced: boolean;
+    // Wave 19 — runtime scope injection
+    runtimeForbiddenColumns: string;
+    runtimeMandatoryRowFilter: string;
+    runtimeReadOnlyEnforced: boolean;
     // Step 5D — Multi-space
     multiSpaceEnabled: boolean;
     multiSpaceCount: number;
@@ -156,6 +160,9 @@ export function setupDraftFromSettings(s: GenieVisualSettings): SetupDraft {
         authMode: s.authMode,
         ucRowFiltersEnforced: s.ucRowFiltersEnforced,
         ucColumnMasksEnforced: s.ucColumnMasksEnforced,
+        runtimeForbiddenColumns: s.runtimeForbiddenColumns,
+        runtimeMandatoryRowFilter: s.runtimeMandatoryRowFilter,
+        runtimeReadOnlyEnforced: s.runtimeReadOnlyEnforced,
         multiSpaceEnabled: s.multiSpaceEnabled,
         multiSpaceCount: s.multiSpaceCount,
         space2Label: s.space2Label, space2AssistantProfile: s.space2AssistantProfile, space2SpaceId: s.space2SpaceId, space2Host: s.space2Host, space2Token: s.space2Token,

@@ -52,6 +52,10 @@ export interface GenieConfig {
      * Ignored in direct mode.
      */
     proxyKey?: string;
+    // Wave 19 — runtime scope injection. Prepended to every Genie message.
+    runtimeForbiddenColumns?: string;
+    runtimeMandatoryRowFilter?: string;
+    runtimeReadOnlyEnforced?: boolean;
 }
 
 export interface AssistantAction {
@@ -207,6 +211,40 @@ interface SendOptions {
 // Note: The interfaces are imported via type-only import to avoid creating
 // a runtime dependency on the backend folder (which is otherwise pure types).
 import type { SingleSpaceBackend, SupervisorBackend, BackendExtras } from "./backend/BackendAdapter";
+
+// ── Wave 19: Runtime scope injection ─────────────────────────────────────────
+// Prepended to every Genie message when the author has configured any of the
+// three runtime-scope fields. Genie's own UC enforcement still applies on top.
+
+const DML_RE = /\b(INSERT|UPDATE|DELETE|DROP|CREATE|ALTER|TRUNCATE|MERGE|REPLACE)\b/i;
+
+export function buildRuntimeScopePrefix(config: Pick<GenieConfig, "runtimeForbiddenColumns" | "runtimeMandatoryRowFilter" | "runtimeReadOnlyEnforced">): string {
+    const parts: string[] = [];
+
+    const forbidden = (config.runtimeForbiddenColumns || "").trim();
+    if (forbidden) {
+        const cols = forbidden.split(",").map(c => c.trim()).filter(Boolean);
+        if (cols.length > 0) {
+            parts.push(`[MANDATORY] DO NOT query, reference, or expose the following columns in any SQL or answer: ${cols.join(", ")}.`);
+        }
+    }
+
+    const rowFilter = (config.runtimeMandatoryRowFilter || "").trim();
+    if (rowFilter) {
+        parts.push(`[MANDATORY] Every SQL query MUST include the filter: WHERE ${rowFilter} (or AND ${rowFilter} if there is already a WHERE clause).`);
+    }
+
+    if (config.runtimeReadOnlyEnforced) {
+        parts.push("[MANDATORY] Only SELECT statements are permitted. Do NOT generate INSERT, UPDATE, DELETE, DROP, CREATE, ALTER, TRUNCATE, or MERGE statements for any reason.");
+    }
+
+    if (parts.length === 0) return "";
+    return `[Governance rules enforced by this report — follow exactly]:\n${parts.map((p, i) => `${i + 1}. ${p}`).join("\n")}\n\n`;
+}
+
+export function containsDml(text: string): boolean {
+    return DML_RE.test(text);
+}
 
 export class GenieClient implements SingleSpaceBackend, SupervisorBackend, BackendExtras {
     private config: GenieConfig;
@@ -536,6 +574,11 @@ export class GenieClient implements SingleSpaceBackend, SupervisorBackend, Backe
     public async startConversation(request: any, options?: SendOptions): Promise<ConversationStartResult> {
         // request may be a plain string (from buildGenieRequest) or an object
         const base = typeof request === "string" ? { content: request } : { ...request };
+        // Wave 19: prepend runtime scope prefix when any governance rule is set
+        const scopePrefix = buildRuntimeScopePrefix(this.config);
+        if (scopePrefix && typeof base.content === "string") {
+            base.content = scopePrefix + base.content;
+        }
         if (this.isDirectMode()) {
             const content = (base.content || "").toString();
             const raw = await this.directRequest<any>(
@@ -565,6 +608,12 @@ export class GenieClient implements SingleSpaceBackend, SupervisorBackend, Backe
 
     public async sendMessage(conversationId: string, request: any, options?: SendOptions): Promise<ConversationStartResult> {
         const base = typeof request === "string" ? { content: request } : { ...request };
+        // Wave 19: follow-up messages also carry the scope prefix so Genie
+        // doesn't forget the rules across conversation turns.
+        const scopePrefix = buildRuntimeScopePrefix(this.config);
+        if (scopePrefix && typeof base.content === "string") {
+            base.content = scopePrefix + base.content;
+        }
         if (this.isDirectMode()) {
             const content = (base.content || "").toString();
             const raw = await this.directRequest<any>(

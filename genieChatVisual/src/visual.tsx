@@ -15,6 +15,7 @@ import {
     AssistantProfileMetadata,
     ConfidenceLevel,
     ConfidenceResult,
+    containsDml,
     GenieClient, // kept for backwards-compat type hint at one call site; new code uses createBackend()
     GenieConfig,
     GenieHistoryEntry,
@@ -205,7 +206,11 @@ function buildActiveSpaces(settings: OperationalSettingsModel, roleMode: UserMod
         warehouseId:      settings.warehouseId,
         proxyKey:         settings.proxyKey,
         userMode:         roleMode,
-        connectionMode:   settings.connectionMode
+        connectionMode:   settings.connectionMode,
+        // Wave 19 — runtime scope injection
+        runtimeForbiddenColumns:  settings.runtimeForbiddenColumns,
+        runtimeMandatoryRowFilter: settings.runtimeMandatoryRowFilter,
+        runtimeReadOnlyEnforced:  settings.runtimeReadOnlyEnforced,
     };
 
     if (settings.connectionMode === "supervisor") {
@@ -287,6 +292,9 @@ interface ChatMessageViewModel extends GenieMessage {
      * when the user retries. */
     failureMessage?: string;
     failedStageTitle?: string;
+    /** Wave 19 — set when runtimeReadOnlyEnforced is ON and the AI response
+     * contains a DML/DDL keyword. Renders a warning banner below the answer. */
+    dmlWarning?: boolean;
 }
 
 /**
@@ -1213,6 +1221,9 @@ function App(props: AppProps) {
                     ? intent.viewMode
                     : null;
                 const defaultView = getDefaultViewMode(response, canShowSql, canShowTrace);
+                // Wave 19: flag DML in response when read-only enforcement is on
+                const hasDml = props.settings.runtimeReadOnlyEnforced
+                    && containsDml((response.content ?? "") + (response.sqlQuery ?? ""));
                 return {
                     ...response,
                     id: response.id || pendingId,
@@ -1220,7 +1231,8 @@ function App(props: AppProps) {
                     viewMode: intentView ?? defaultView,
                     forcedChartType: intent.chartType,
                     sourceQuestion: trimmed,
-                    suggestedActions: enrichedActions.length ? enrichedActions : response.suggestedActions
+                    suggestedActions: enrichedActions.length ? enrichedActions : response.suggestedActions,
+                    dmlWarning: hasDml || undefined
                 };
             }));
             if (viewerUserKey) {
@@ -4510,6 +4522,11 @@ function renderMessageBody(
         <>
             {toggles}
             <div className="gn-msg-body">{renderNarrative(message.content || "No response returned.")}</div>
+            {message.dmlWarning && (
+                <div className="gn-dml-warning" role="alert" aria-live="assertive">
+                    ⚠ This response contains a data-modification statement (INSERT / UPDATE / DELETE / DROP or similar). Read-only enforcement is active — review the SQL before executing anything outside this visual.
+                </div>
+            )}
         </>
     );
 }

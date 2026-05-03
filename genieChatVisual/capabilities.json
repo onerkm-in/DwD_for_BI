@@ -250,6 +250,21 @@
                     "description": "Declare that Unity Catalog column masks redact or hide restricted columns for non-privileged users. Updates the header security badge and adds a governance hint to every Genie prompt. Does not enforce anything on its own.",
                     "type": { "bool": true }
                 },
+                "runtimeForbiddenColumns": {
+                    "displayName": "Forbidden Columns (runtime)",
+                    "description": "Comma-separated column names the AI must never query or expose. Injected as a mandatory instruction into every Genie prompt.",
+                    "type": { "text": true }
+                },
+                "runtimeMandatoryRowFilter": {
+                    "displayName": "Mandatory Row Filter (runtime)",
+                    "description": "SQL WHERE clause fragment the AI must always apply. Injected as a mandatory instruction into every Genie prompt.",
+                    "type": { "text": true }
+                },
+                "runtimeReadOnlyEnforced": {
+                    "displayName": "Enforce Read-Only SQL (runtime)",
+                    "description": "When ON, the AI is instructed to use SELECT only. Responses containing DML (INSERT/UPDATE/DELETE/DROP/CREATE/ALTER/TRUNCATE) show a warning banner.",
+                    "type": { "bool": true }
+                },
                 "authMode": {
                     "displayName": "Authentication Model",
                     "description": "Shared PAT: one Databricks identity for all report viewers (default). OAuth on-behalf-of: per-viewer identity via token exchange; requires proxy v2. Drives the header security badge.",

@@ -148,6 +148,10 @@ export interface GenieVisualSettings {
     ucRowFiltersEnforced: boolean;
     ucColumnMasksEnforced: boolean;
     authMode: AuthMode;
+    // Wave 19 — runtime scope injection (prompt-layer enforcement)
+    runtimeForbiddenColumns: string;
+    runtimeMandatoryRowFilter: string;
+    runtimeReadOnlyEnforced: boolean;
     // Theme
     useReportTheme: boolean;
     themeName: string;
@@ -419,7 +423,34 @@ class SecurityGroup extends FormattingSettingsGroup {
         value: false
     });
 
-    slices = [this.authMode, this.ucRowFiltersEnforced, this.ucColumnMasksEnforced];
+    // Wave 19 — runtime scope injection. These are ENFORCED at the prompt
+    // layer: the visual prepends mandatory instructions to every Genie
+    // request. Genie's own security still applies on top.
+    runtimeForbiddenColumns = new formattingSettings.TextInput({
+        name: "runtimeForbiddenColumns",
+        displayName: "Forbidden Columns (runtime)",
+        description: "Comma-separated column names the AI must never query or expose. Injected as a mandatory instruction into every Genie prompt. Example: email, phone_number, ssn.",
+        value: "",
+        placeholder: "e.g. email, phone_number, ssn"
+    });
+
+    runtimeMandatoryRowFilter = new formattingSettings.TextInput({
+        name: "runtimeMandatoryRowFilter",
+        displayName: "Mandatory Row Filter (runtime)",
+        description: "SQL WHERE clause fragment the AI must always apply. Injected as a mandatory instruction. Example: region = 'APAC' or status != 'draft'.",
+        value: "",
+        placeholder: "e.g. region = 'APAC'"
+    });
+
+    runtimeReadOnlyEnforced = new formattingSettings.ToggleSwitch({
+        name: "runtimeReadOnlyEnforced",
+        displayName: "Enforce Read-Only SQL (runtime)",
+        description: "When ON, the AI is instructed to use SELECT only. Any response containing INSERT/UPDATE/DELETE/DROP/CREATE/ALTER/TRUNCATE is flagged with a warning banner. Does not prevent Databricks from executing DML — it instructs the model not to generate it.",
+        value: false
+    });
+
+    slices = [this.authMode, this.ucRowFiltersEnforced, this.ucColumnMasksEnforced,
+              this.runtimeForbiddenColumns, this.runtimeMandatoryRowFilter, this.runtimeReadOnlyEnforced];
 }
 
 // ─── Group 3 · Genie Instructions & Context ──────────────────────────────────
@@ -1247,6 +1278,9 @@ export function toGenieVisualSettings(model: VisualFormattingSettingsModel): Gen
         ucRowFiltersEnforced:  g.securityPosture.ucRowFiltersEnforced.value,
         ucColumnMasksEnforced: g.securityPosture.ucColumnMasksEnforced.value,
         authMode:              authValue,
+        runtimeForbiddenColumns:  g.securityPosture.runtimeForbiddenColumns.value,
+        runtimeMandatoryRowFilter: g.securityPosture.runtimeMandatoryRowFilter.value,
+        runtimeReadOnlyEnforced:  g.securityPosture.runtimeReadOnlyEnforced.value,
         // Theme
         useReportTheme:        g.appearance.useReportTheme.value,
         themeName:             String(g.appearance.themeName.value?.value ?? "default"),
