@@ -221,7 +221,8 @@ export function normalizeStageHeading(content: string, expectedTitle: string): s
  * or `**  **` that the LLM sometimes emits as a separator line. They
  * render as raw asterisks in the visual because there's no content
  * between them. Real `**bold**` is preserved (something between the
- * markers); only standalone empty markers on their own line are removed.
+ * markers); only standalone empty markers on their own line — or as
+ * isolated tokens at the start/end of a paragraph — are removed.
  */
 export function stripEmptyEmphasis(content: string): string {
     if (!content) return content;
@@ -230,15 +231,62 @@ export function stripEmptyEmphasis(content: string): string {
         .replace(/^[ \t]*(?:\*{2,}|_{2,})[ \t]*$/gm, "")
         // **  ** or __  __ — paired markers with only whitespace between
         .replace(/^[ \t]*(\*{2,}|_{2,})\s*\1[ \t]*$/gm, "")
+        // Inline isolated bold/italic markers with no enclosed text: e.g.
+        // " **** " mid-line, or " ** ** " — strip the markers, keep the rest.
+        .replace(/(\s|^)(\*{2,}|_{2,})(\s|$)/g, "$1$3")
         // Collapse any newline run we introduced
         .replace(/\n{3,}/g, "\n\n");
 }
 
+/**
+ * Deduplicate repeated `## HEADING` sections. When the LLM emits the same
+ * top-level heading twice (e.g. supervisor agent re-asserts a HEADLINE
+ * section while answering a later stage), the renderer would otherwise
+ * draw two separate cards with the same title — visually confusing and
+ * usually contradictory. Strategy: keep the LAST occurrence (which tends
+ * to be the more refined / context-aware version) and drop earlier copies.
+ *
+ * Returns the content with duplicate `## TITLE` blocks pruned. Real
+ * different headings (HEADLINE vs TRENDS) are preserved. Case-insensitive
+ * comparison, normalized whitespace.
+ */
+export function dedupeSections(content: string): string {
+    if (!content) return content;
+    const sectionRegex = /^##\s+(.+)$/gm;
+    const titles: { title: string; offset: number }[] = [];
+    let m: RegExpExecArray | null;
+    while ((m = sectionRegex.exec(content)) !== null) {
+        titles.push({ title: m[1].trim().toUpperCase().replace(/\s+/g, " "), offset: m.index });
+    }
+    if (titles.length < 2) return content;
+    // Find which section starts to drop (any not the LAST occurrence of
+    // its normalized title).
+    const lastIdx = new Map<string, number>();
+    titles.forEach((t, i) => lastIdx.set(t.title, i));
+    const dropOffsets: { from: number; to: number }[] = [];
+    titles.forEach((t, i) => {
+        if (lastIdx.get(t.title) === i) return; // keep
+        const from = t.offset;
+        const to = i + 1 < titles.length ? titles[i + 1].offset : content.length;
+        dropOffsets.push({ from, to });
+    });
+    if (dropOffsets.length === 0) return content;
+    // Cut from end to start so offsets stay valid.
+    let out = content;
+    dropOffsets.sort((a, b) => b.from - a.from);
+    for (const r of dropOffsets) {
+        out = out.slice(0, r.from) + out.slice(r.to);
+    }
+    return out.replace(/\n{3,}/g, "\n\n").trim();
+}
+
 export function cleanInsightsContent(content: string): string {
     if (!content) return content;
-    const parts = content.split(/^(##\s+.+)$/m);
+    // Run section dedup FIRST so per-section cleanup runs on the survivors.
+    const deduped = dedupeSections(content);
+    const parts = deduped.split(/^(##\s+.+)$/m);
     if (parts.length <= 1) {
-        return stripEmptyEmphasis(stripTrailingProseKeywordsOnly(content));
+        return stripEmptyEmphasis(stripTrailingProseKeywordsOnly(deduped));
     }
     const out: string[] = [];
     if (parts[0]) out.push(stripEmptyEmphasis(stripTrailingProseKeywordsOnly(parts[0])));
@@ -254,4 +302,32 @@ export function cleanInsightsContent(content: string): string {
         i += 2;
     }
     return out.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+/**
+ * Per-stage hard guard — when a stage prompt asked for ONE specific
+ * section (e.g. `## HEADLINE`), and the agent over-produced multiple
+ * sections, keep only the requested section's content. Falls back to
+ * the input when no `## ${expectedTitle}` heading is present (in which
+ * case `normalizeStageHeading` will inject one upstream).
+ */
+export function enforceStageScope(content: string, expectedTitle: string): string {
+    if (!content || !expectedTitle) return content;
+    const normalizedExpected = expectedTitle.trim().toUpperCase().replace(/\s+/g, " ");
+    const sectionRegex = /^##\s+(.+)$/gm;
+    const matches: { title: string; offset: number }[] = [];
+    let m: RegExpExecArray | null;
+    while ((m = sectionRegex.exec(content)) !== null) {
+        matches.push({ title: m[1].trim().toUpperCase().replace(/\s+/g, " "), offset: m.index });
+    }
+    if (matches.length <= 1) return content;
+    const target = matches.find(x => x.title === normalizedExpected);
+    if (!target) return content; // nothing matches — let normalizeStageHeading handle it
+    const targetIdx = matches.indexOf(target);
+    const from = target.offset;
+    const to = targetIdx + 1 < matches.length ? matches[targetIdx + 1].offset : content.length;
+    // Preserve any pre-heading prose (uncommon but possible — usually empty)
+    const preHead = content.slice(0, from).trim();
+    const section = content.slice(from, to).trim();
+    return (preHead ? preHead + "\n\n" : "") + section;
 }

@@ -129,7 +129,7 @@ import {
     validateAssignedFields,
 } from "./visualHelpers";
 import { buildThemeFromHost, buildThemeStyle, mergeTheme, ThemeName } from "./themeConfig";
-import { cleanInsightsContent, stripTrailingProse, normalizeStageHeading } from "./rendering/contentSanitizer";
+import { cleanInsightsContent, stripTrailingProse, normalizeStageHeading, enforceStageScope } from "./rendering/contentSanitizer";
 import { createBackend } from "./backend/BackendFactory";
 import type { AnyBackend } from "./backend/BackendAdapter";
 
@@ -1881,9 +1881,21 @@ function App(props: AppProps) {
             // a `?`).
             {
                 const expectedTitle = (titles[index] ?? "").split(" + ")[0].trim();
+                // Two-step normalization:
+                //   1. enforceStageScope: when the agent over-produced
+                //      multiple sections in one stage response (e.g. the
+                //      supervisor agent dumping a full 5-section essay
+                //      under HEADLINE), keep ONLY the requested section.
+                //   2. normalizeStageHeading: ensure the section starts
+                //      with `## TITLE` even if the model dropped the
+                //      heading.
+                const trimmedResponseRaw = (response.content ?? "").trim();
+                const scoped = expectedTitle
+                    ? enforceStageScope(trimmedResponseRaw, expectedTitle)
+                    : trimmedResponseRaw;
                 const normalised = expectedTitle
-                    ? normalizeStageHeading((response.content ?? "").trim(), expectedTitle)
-                    : (response.content ?? "").trim();
+                    ? normalizeStageHeading(scoped, expectedTitle)
+                    : scoped;
                 const sc = extractAndStripClarifiers(normalised);
                 contentParts[index] = sc.cleaned;
                 if (sc.clarifiers.length > 0) {
