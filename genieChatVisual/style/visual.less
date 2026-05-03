@@ -91,8 +91,17 @@
     overflow: hidden;
     -webkit-user-select: text;
     user-select: text;
-    /* GPU-composite the whole shell for smooth animations */
-    transform: translateZ(0);
+    /* Crisp text rendering — match PBI's native UI (Segoe UI + ClearType
+     * on Windows, subpixel-antialiased on Mac). Earlier `transform:
+     * translateZ(0)` here forced the whole shell onto a GPU compositing
+     * layer, which disables Windows ClearType subpixel hinting and made
+     * body copy look softer than the surrounding PBI chrome. The GPU
+     * layer was over-broad anyway — only the elements that actually
+     * animate need will-change/transform; they opt in individually. */
+    -webkit-font-smoothing: subpixel-antialiased;
+    -moz-osx-font-smoothing: auto;
+    text-rendering: optimizeLegibility;
+    font-feature-settings: "kern" 1, "liga" 1;
 
     /* IDEA-039 theme-enforcement strict mode (light) — same safety nets
      * as the dark variant. Default theme is light, but explicitly setting
