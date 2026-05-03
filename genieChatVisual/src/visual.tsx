@@ -562,6 +562,33 @@ function App(props: AppProps) {
     const [busy, setBusy] = useState(false);
     const [devPanel, setDevPanel] = useState<"" | "diagnostics" | "session" | "setup">("");
     const [showDevModal, setShowDevModal] = useState(false);
+
+    // Wave 11 a11y — modal Esc + focus management + return-focus.
+    // Records the trigger element on open, focuses the close button on
+    // mount, and returns focus to the trigger on close. Esc anywhere
+    // inside (or on the overlay) closes the modal.
+    const devModalCloseRef = React.useRef<HTMLButtonElement>(null);
+    const devModalLastFocusRef = React.useRef<HTMLElement | null>(null);
+    React.useEffect(() => {
+        if (!showDevModal) return;
+        // Capture the element that opened the modal so we can restore focus on close.
+        devModalLastFocusRef.current = (document.activeElement as HTMLElement) || null;
+        // Focus the close button after mount so screen readers announce the dialog.
+        const t = window.setTimeout(() => devModalCloseRef.current?.focus(), 0);
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === "Escape") {
+                e.preventDefault();
+                setShowDevModal(false);
+            }
+        };
+        window.addEventListener("keydown", onKey);
+        return () => {
+            window.clearTimeout(t);
+            window.removeEventListener("keydown", onKey);
+            // Return focus to the trigger on close.
+            devModalLastFocusRef.current?.focus?.();
+        };
+    }, [showDevModal]);
     // IDEA-022: when only one feature is enabled, force activeTab to that
     // feature so the (now-hidden) tab strip can't leave us on a blank pane.
     // 'both' defaults to insights, matching previous behaviour.
@@ -3241,17 +3268,24 @@ function App(props: AppProps) {
 
             {showDevModal && (
                 <div className={`gn-modal-overlay gn-modal-overlay--drawer${setupPanelVisible ? " gn-modal-overlay--setup" : ""}`} onClick={() => setShowDevModal(false)}>
-                    <div className={`gn-modal gn-modal--drawer${setupPanelVisible ? " gn-modal--setup" : ""}`} onClick={e => e.stopPropagation()}>
+                    <div
+                        className={`gn-modal gn-modal--drawer${setupPanelVisible ? " gn-modal--setup" : ""}`}
+                        onClick={e => e.stopPropagation()}
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="gn-modal-title"
+                    >
                         <div className="gn-modal-header">
-                            <span className="gn-modal-title">Developer Tools</span>
+                            <span className="gn-modal-title" id="gn-modal-title">Developer Tools</span>
                             <div style={{ display: "flex", alignItems: "center", gap: 0 }}>
                                 <button
+                                    ref={devModalCloseRef}
                                     className="gn-modal-close"
                                     onClick={() => setShowDevModal(false)}
                                     title={setupPanelVisible ? "Close setup drawer" : "Close Developer Tools"}
                                     aria-label={setupPanelVisible ? "Close AI Insights setup drawer" : "Close Developer Tools"}
                                 >
-                                    ✕
+                                    <span aria-hidden="true">✕</span>
                                 </button>
                             </div>
                         </div>
