@@ -4980,6 +4980,21 @@
     box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
 }
 
+/* Session 56 — visually hidden but screen-reader-readable.
+ * Used to pair sighted "*" required markers with explicit "(required)"
+ * text the SR can announce. Standard a11y utility. */
+.gn-sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
 /* Session 56 — `position: fixed` variant set when FieldHelp uses
  * JS-measured viewport positioning. This escapes the visual's
  * overflow:hidden box so the popover never gets clipped at the

@@ -3960,28 +3960,37 @@ function SetupEditFlow(props: {
                         </div>
                     )}
 
-                    {fieldByName.has("spaceId") && (
+                    {fieldByName.has("spaceId") && (() => {
+                        const req = !!fieldByName.get("spaceId")!.required;
+                        return (
                         <div className="gn-setup-field">
-                            <label>AI Workspace ID{fieldByName.get("spaceId")!.required && <span className="gn-setup-required"> *</span>}</label>
+                            <label htmlFor="gn-conn-spaceId">AI Workspace ID{req && <><span className="gn-setup-required" aria-hidden="true"> *</span><span className="gn-sr-only"> (required)</span></>}</label>
                             <input
+                                id="gn-conn-spaceId"
                                 type="text"
                                 value={draft.spaceId}
                                 onChange={e => setField("spaceId", e.target.value)}
                                 placeholder="01f1••••••••••••••••••••••••••••"
+                                aria-required={req}
                             />
                         </div>
-                    )}
+                        );
+                    })()}
 
-                    {fieldByName.has("token") && (
+                    {fieldByName.has("token") && (() => {
+                        const req = !!fieldByName.get("token")!.required;
+                        return (
                         <div className="gn-setup-field">
-                            <label>Databricks Access Token (PAT){fieldByName.get("token")!.required && <span className="gn-setup-required"> *</span>}</label>
+                            <label htmlFor="gn-conn-token">Databricks Access Token (PAT){req && <><span className="gn-setup-required" aria-hidden="true"> *</span><span className="gn-sr-only"> (required)</span></>}</label>
                             <div style={{ display: "flex", gap: "8px" }}>
                                 <input
+                                    id="gn-conn-token"
                                     type={revealToken ? "text" : "password"}
                                     value={draft.token}
                                     onChange={e => setField("token", e.target.value)}
                                     style={{ flex: 1 }}
                                     placeholder="dapi••••••••••••••••••••••••••••"
+                                    aria-required={req}
                                 />
                                 <button
                                     type="button"
@@ -3995,33 +4004,44 @@ function SetupEditFlow(props: {
                             </div>
                             <span className="gn-setup-field-hint">⚠ The PAT is stored in the .pbix file in this transport. Use Proxy for production.</span>
                         </div>
-                    )}
+                        );
+                    })()}
 
-                    {fieldByName.has("warehouseId") && (
+                    {fieldByName.has("warehouseId") && (() => {
+                        const req = !!fieldByName.get("warehouseId")!.required;
+                        return (
                         <div className="gn-setup-field">
-                            <label>SQL Warehouse ID{fieldByName.get("warehouseId")!.required && <span className="gn-setup-required"> *</span>}</label>
+                            <label htmlFor="gn-conn-warehouseId">SQL Warehouse ID{req && <><span className="gn-setup-required" aria-hidden="true"> *</span><span className="gn-sr-only"> (required)</span></>}</label>
                             <input
+                                id="gn-conn-warehouseId"
                                 type="text"
                                 value={draft.warehouseId}
                                 onChange={e => setField("warehouseId", e.target.value)}
                                 placeholder="6510da50329f1e85"
+                                aria-required={req}
                             />
                             <span className="gn-setup-field-hint">Optional. Pre-warms your SQL warehouse so first questions don't pay cold-start latency.</span>
                         </div>
-                    )}
+                        );
+                    })()}
 
-                    {fieldByName.has("proxyKey") && (
+                    {fieldByName.has("proxyKey") && (() => {
+                        const req = !!fieldByName.get("proxyKey")!.required;
+                        return (
                         <div className="gn-setup-field">
-                            <label>Proxy Shared Secret{fieldByName.get("proxyKey")!.required && <span className="gn-setup-required"> *</span>}</label>
+                            <label htmlFor="gn-conn-proxyKey">Proxy Shared Secret{req && <><span className="gn-setup-required" aria-hidden="true"> *</span><span className="gn-sr-only"> (required)</span></>}</label>
                             <input
+                                id="gn-conn-proxyKey"
                                 type={revealToken ? "text" : "password"}
                                 value={draft.proxyKey}
                                 onChange={e => setField("proxyKey", e.target.value)}
                                 placeholder="(leave blank for local proxy)"
+                                aria-required={req}
                             />
                             <span className="gn-setup-field-hint">Optional. Sent as <code>X-Genie-Key</code> when the proxy enforces an API key.</span>
                         </div>
-                    )}
+                        );
+                    })()}
                 </div>
             </section>
 
