@@ -25,7 +25,7 @@ export type FieldValidation = {
 };
 
 export type SectionValidation = {
-    section: "0" | "A" | "B" | "C" | "D" | "E" | "F" | "G";
+    section: "0" | "A" | "B" | "C" | "H" | "D" | "E" | "F" | "G";
     overall: ValidationSeverity;
     fields: FieldValidation[];
 };
@@ -241,6 +241,7 @@ const VALIDATORS: Record<SectionValidation["section"], (d: SetupDraft) => FieldV
     "A": validateSectionA,
     "B": validateSectionB,
     "C": validateSectionC,
+    "H": () => [],  // Section H: SQL config — no mandatory fields, validation is advisory only
     "D": validateSectionD,
     "E": validateSectionE,
     "F": validateSectionF,

@@ -3948,6 +3948,40 @@
     }
 }
 
+// Utility input/textarea classes for use inside FieldRow (gn-setup-field-row)
+// where the outer gn-setup-field wrapper doesn't apply.
+.gn-setup-input,
+.gn-setup-textarea {
+    width: 100%;
+    padding: 8px 12px;
+    border: 1px solid @gn-border;
+    border-radius: @gn-radius-sm;
+    background: @gn-surface;
+    color: @gn-text;
+    font-family: inherit;
+    font-size: 13px;
+    outline: none;
+    box-sizing: border-box;
+    transition: border-color 120ms, box-shadow 120ms;
+
+    &:focus {
+        border-color: @gn-accent;
+        box-shadow: 0 0 0 3px @gn-accent-subtle;
+    }
+}
+
+.gn-setup-textarea {
+    resize: vertical;
+    min-height: 64px;
+    line-height: 1.45;
+
+    &.gn-setup-textarea--code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 12px;
+        min-height: 100px;
+    }
+}
+
 .gn-setup-field-hint {
     font-size: 11px;
     color: @gn-text-muted;

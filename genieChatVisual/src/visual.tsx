@@ -211,6 +211,10 @@ function buildActiveSpaces(settings: OperationalSettingsModel, roleMode: UserMod
         runtimeForbiddenColumns:  settings.runtimeForbiddenColumns,
         runtimeMandatoryRowFilter: settings.runtimeMandatoryRowFilter,
         runtimeReadOnlyEnforced:  settings.runtimeReadOnlyEnforced,
+        // Wave 21 — SQL configuration
+        sqlCtePreamble:    settings.sqlCtePreamble,
+        sqlForbiddenTables: settings.sqlForbiddenTables,
+        sqlRlsHintEnabled: settings.sqlRlsHintEnabled,
     };
 
     if (settings.connectionMode === "supervisor") {

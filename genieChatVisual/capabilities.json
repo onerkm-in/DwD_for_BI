@@ -265,6 +265,21 @@
                     "description": "When ON, the AI is instructed to use SELECT only. Responses containing DML (INSERT/UPDATE/DELETE/DROP/CREATE/ALTER/TRUNCATE) show a warning banner.",
                     "type": { "bool": true }
                 },
+                "sqlCtePreamble": {
+                    "displayName": "Base CTE / WITH clause",
+                    "description": "Full SQL WITH clause the AI must use as its base dataset. Supports {{role}}, {{currentDate}}, {{year}} template variables.",
+                    "type": { "text": true }
+                },
+                "sqlForbiddenTables": {
+                    "displayName": "Forbidden Tables",
+                    "description": "Comma-separated table/view names the AI must never reference in SQL.",
+                    "type": { "text": true }
+                },
+                "sqlRlsHintEnabled": {
+                    "displayName": "Inject Viewer Role into Prompt",
+                    "description": "When ON, the active viewer role is sent to the AI as a context hint for role-based row scoping.",
+                    "type": { "bool": true }
+                },
                 "authMode": {
                     "displayName": "Authentication Model",
                     "description": "Shared PAT: one Databricks identity for all report viewers (default). OAuth on-behalf-of: per-viewer identity via token exchange; requires proxy v2. Drives the header security badge.",

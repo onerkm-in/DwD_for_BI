@@ -75,6 +75,10 @@ export type SetupDraft = {
     runtimeForbiddenColumns: string;
     runtimeMandatoryRowFilter: string;
     runtimeReadOnlyEnforced: boolean;
+    // Wave 21 — SQL configuration (Section H)
+    sqlCtePreamble: string;
+    sqlForbiddenTables: string;
+    sqlRlsHintEnabled: boolean;
     // Step 5D — Multi-space
     multiSpaceEnabled: boolean;
     multiSpaceCount: number;
@@ -163,6 +167,9 @@ export function setupDraftFromSettings(s: GenieVisualSettings): SetupDraft {
         runtimeForbiddenColumns: s.runtimeForbiddenColumns,
         runtimeMandatoryRowFilter: s.runtimeMandatoryRowFilter,
         runtimeReadOnlyEnforced: s.runtimeReadOnlyEnforced,
+        sqlCtePreamble: s.sqlCtePreamble,
+        sqlForbiddenTables: s.sqlForbiddenTables,
+        sqlRlsHintEnabled: s.sqlRlsHintEnabled,
         multiSpaceEnabled: s.multiSpaceEnabled,
         multiSpaceCount: s.multiSpaceCount,
         space2Label: s.space2Label, space2AssistantProfile: s.space2AssistantProfile, space2SpaceId: s.space2SpaceId, space2Host: s.space2Host, space2Token: s.space2Token,

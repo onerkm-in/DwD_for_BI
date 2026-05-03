@@ -56,6 +56,10 @@ export interface GenieConfig {
     runtimeForbiddenColumns?: string;
     runtimeMandatoryRowFilter?: string;
     runtimeReadOnlyEnforced?: boolean;
+    // Wave 21 — SQL configuration. Full CTE + forbidden tables + RLS hint.
+    sqlCtePreamble?: string;
+    sqlForbiddenTables?: string;
+    sqlRlsHintEnabled?: boolean;
 }
 
 export interface AssistantAction {
@@ -212,15 +216,35 @@ interface SendOptions {
 // a runtime dependency on the backend folder (which is otherwise pure types).
 import type { SingleSpaceBackend, SupervisorBackend, BackendExtras } from "./backend/BackendAdapter";
 
-// ── Wave 19: Runtime scope injection ─────────────────────────────────────────
+// ── Wave 19 + 21: Runtime scope injection ────────────────────────────────────
 // Prepended to every Genie message when the author has configured any of the
-// three runtime-scope fields. Genie's own UC enforcement still applies on top.
+// scope/SQL config fields. Genie's own UC enforcement still applies on top.
+//
+// Template variables supported in sqlCtePreamble and runtimeMandatoryRowFilter:
+//   {{role}}        → config.userMode (the active viewer role)
+//   {{currentDate}} → YYYY-MM-DD
+//   {{year}}        → YYYY
 
 const DML_RE = /\b(INSERT|UPDATE|DELETE|DROP|CREATE|ALTER|TRUNCATE|MERGE|REPLACE)\b/i;
 
-export function buildRuntimeScopePrefix(config: Pick<GenieConfig, "runtimeForbiddenColumns" | "runtimeMandatoryRowFilter" | "runtimeReadOnlyEnforced">): string {
+function applyTemplateVars(text: string, config: GenieConfig): string {
+    const today = new Date();
+    const yyyy = today.getFullYear().toString();
+    const mm = String(today.getMonth() + 1).padStart(2, "0");
+    const dd = String(today.getDate()).padStart(2, "0");
+    return text
+        .replace(/\{\{role\}\}/gi, config.userMode || "viewer")
+        .replace(/\{\{currentDate\}\}/gi, `${yyyy}-${mm}-${dd}`)
+        .replace(/\{\{year\}\}/gi, yyyy);
+}
+
+export function buildRuntimeScopePrefix(config: Pick<GenieConfig,
+    "runtimeForbiddenColumns" | "runtimeMandatoryRowFilter" | "runtimeReadOnlyEnforced" |
+    "sqlCtePreamble" | "sqlForbiddenTables" | "sqlRlsHintEnabled" | "userMode">
+): string {
     const parts: string[] = [];
 
+    // ── Section C governance rules ──────────────────────────────────────────
     const forbidden = (config.runtimeForbiddenColumns || "").trim();
     if (forbidden) {
         const cols = forbidden.split(",").map(c => c.trim()).filter(Boolean);
@@ -229,13 +253,35 @@ export function buildRuntimeScopePrefix(config: Pick<GenieConfig, "runtimeForbid
         }
     }
 
-    const rowFilter = (config.runtimeMandatoryRowFilter || "").trim();
+    const rowFilter = applyTemplateVars((config.runtimeMandatoryRowFilter || "").trim(), config as GenieConfig);
     if (rowFilter) {
         parts.push(`[MANDATORY] Every SQL query MUST include the filter: WHERE ${rowFilter} (or AND ${rowFilter} if there is already a WHERE clause).`);
     }
 
     if (config.runtimeReadOnlyEnforced) {
         parts.push("[MANDATORY] Only SELECT statements are permitted. Do NOT generate INSERT, UPDATE, DELETE, DROP, CREATE, ALTER, TRUNCATE, or MERGE statements for any reason.");
+    }
+
+    // ── Section H SQL configuration ─────────────────────────────────────────
+    const ctePreamble = applyTemplateVars((config.sqlCtePreamble || "").trim(), config as GenieConfig);
+    if (ctePreamble) {
+        parts.push(
+            `[MANDATORY] You MUST use the following CTE preamble in every SQL query you write. ` +
+            `Build all analysis exclusively on top of this pre-filtered dataset — do NOT query the ` +
+            `underlying base tables directly:\n\`\`\`sql\n${ctePreamble}\n\`\`\``
+        );
+    }
+
+    const forbidTables = (config.sqlForbiddenTables || "").trim();
+    if (forbidTables) {
+        const tables = forbidTables.split(",").map(t => t.trim()).filter(Boolean);
+        if (tables.length > 0) {
+            parts.push(`[MANDATORY] DO NOT reference or query the following tables/views in any SQL: ${tables.join(", ")}.`);
+        }
+    }
+
+    if (config.sqlRlsHintEnabled && config.userMode) {
+        parts.push(`[Context] Current viewer role: "${config.userMode}". Apply role-appropriate row scoping in every SQL query.`);
     }
 
     if (parts.length === 0) return "";

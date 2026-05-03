@@ -152,6 +152,10 @@ export interface GenieVisualSettings {
     runtimeForbiddenColumns: string;
     runtimeMandatoryRowFilter: string;
     runtimeReadOnlyEnforced: boolean;
+    // Wave 21 — SQL configuration (CTE preamble + forbidden tables + RLS template)
+    sqlCtePreamble: string;
+    sqlForbiddenTables: string;
+    sqlRlsHintEnabled: boolean;
     // Theme
     useReportTheme: boolean;
     themeName: string;
@@ -1186,6 +1190,42 @@ class MultiSpaceGroup extends FormattingSettingsGroup {
     ];
 }
 
+// ─── Group H · SQL Configuration ─────────────────────────────────────────────
+// Prompt-layer SQL scoping: CTE preamble, forbidden tables, RLS hints.
+// All fields support {{role}}, {{currentDate}}, {{year}} template variables
+// which are substituted at runtime from the active viewer role / date.
+class SqlConfigGroup extends FormattingSettingsGroup {
+    name = "sqlConfig";
+    displayName = "🗄 H · SQL Configuration";
+    description = "Inject parameterized SQL into every Genie request. Use to scope data to a region, role, or time window without modifying the Databricks space itself.";
+    visible = false;
+
+    sqlCtePreamble = new formattingSettings.TextArea({
+        name: "sqlCtePreamble",
+        displayName: "Base CTE / WITH clause",
+        description: "A full SQL WITH clause the AI must prepend to every query. Genie will build all analysis on top of this pre-filtered dataset. Supports template variables: {{role}}, {{currentDate}}, {{year}}.",
+        value: "",
+        placeholder: "e.g. WITH scoped AS (SELECT * FROM sales WHERE region = '{{role}}')"
+    });
+
+    sqlForbiddenTables = new formattingSettings.TextInput({
+        name: "sqlForbiddenTables",
+        displayName: "Forbidden Tables",
+        description: "Comma-separated table or view names the AI must never reference in SQL. Complements Forbidden Columns in Section C.",
+        value: "",
+        placeholder: "e.g. raw_pii, staging_customers"
+    });
+
+    sqlRlsHintEnabled = new formattingSettings.ToggleSwitch({
+        name: "sqlRlsHintEnabled",
+        displayName: "Inject Viewer Role into Prompt",
+        description: "When ON, the active viewer role (from the Setup Section A role selector) is included in the governance hint so the AI knows which data scope it is working within. Pair with {{role}} in your CTE or WHERE filter.",
+        value: false
+    });
+
+    slices = [this.sqlCtePreamble, this.sqlForbiddenTables, this.sqlRlsHintEnabled];
+}
+
 // ─── Composite card ───────────────────────────────────────────────────────────
 // The card name "genieSettings" must stay stable — changing it would break
 // existing .pbix / .pbip files whose format-pane values are keyed to it.
@@ -1200,6 +1240,7 @@ class GenieSettingsCard extends FormattingSettingsCompositeCard {
     multiSpace      = new MultiSpaceGroup({} as any);
     supervisor      = new SupervisorGroup({} as any);
     securityPosture = new SecurityGroup({} as any);
+    sqlConfig       = new SqlConfigGroup({} as any);
     instructions    = new InstructionsGroup({} as any);
     aiInsights      = new InsightsGroup({} as any);
     appearance      = new AppearanceGroup({} as any);
@@ -1217,6 +1258,7 @@ class GenieSettingsCard extends FormattingSettingsCompositeCard {
         this.multiSpace,
         this.supervisor,
         this.securityPosture,
+        this.sqlConfig,
         this.instructions,
         this.aiInsights,
         this.appearance,
@@ -1281,6 +1323,10 @@ export function toGenieVisualSettings(model: VisualFormattingSettingsModel): Gen
         runtimeForbiddenColumns:  g.securityPosture.runtimeForbiddenColumns.value,
         runtimeMandatoryRowFilter: g.securityPosture.runtimeMandatoryRowFilter.value,
         runtimeReadOnlyEnforced:  g.securityPosture.runtimeReadOnlyEnforced.value,
+        // Wave 21 — SQL configuration
+        sqlCtePreamble:    g.sqlConfig.sqlCtePreamble.value,
+        sqlForbiddenTables: g.sqlConfig.sqlForbiddenTables.value,
+        sqlRlsHintEnabled: g.sqlConfig.sqlRlsHintEnabled.value,
         // Theme
         useReportTheme:        g.appearance.useReportTheme.value,
         themeName:             String(g.appearance.themeName.value?.value ?? "default"),

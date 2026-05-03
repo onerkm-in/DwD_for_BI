@@ -62,7 +62,7 @@ export const DOMAIN_PRESETS: string[] = [
 // Public types
 // ────────────────────────────────────────────────────────────────────────
 
-export type Step5Section = "0" | "A" | "B" | "C" | "D" | "E" | "F" | "G";
+export type Step5Section = "0" | "A" | "B" | "C" | "H" | "D" | "E" | "F" | "G";
 
 /**
  * Metadata entry for a single editable field. The metadata table powers
@@ -469,11 +469,35 @@ const SECTION_G: FieldMeta[] = [
     { name: "lastSpaceSyncAt",           section: "G", label: "Last space sync (epoch ms)", hint: "Timestamp of the last Push-to-AI write. 0 = never synced. Read-only; updated automatically when you click Push.",                                                                  defaultValue: 0 },
 ];
 
+const SECTION_H: FieldMeta[] = [
+    {
+        name: "sqlCtePreamble", section: "H",
+        label: "Base CTE / WITH clause",
+        hint: "A full SQL WITH clause the AI must prepend to every query it writes. Build all analysis on top of this pre-filtered dataset. Supports template variables: {{role}}, {{currentDate}}, {{year}}.",
+        example: "WITH scoped AS (SELECT * FROM sales WHERE region = '{{role}}')",
+        defaultValue: "",
+    },
+    {
+        name: "sqlForbiddenTables", section: "H",
+        label: "Forbidden tables / views",
+        hint: "Comma-separated table or view names the AI must never reference in SQL. Applied on top of Forbidden Columns in Section C.",
+        example: "e.g. raw_pii, staging_customers",
+        defaultValue: "",
+    },
+    {
+        name: "sqlRlsHintEnabled", section: "H",
+        label: "Inject viewer role into prompt",
+        hint: "When ON, the active viewer role is sent to the AI as a context hint (e.g. 'Current viewer role: APAC'). Pair with {{role}} in your CTE or WHERE filter for role-based row scoping.",
+        defaultValue: false,
+    },
+];
+
 export const STEP5_FIELDS: FieldMeta[] = [
     ...SECTION_0,
     ...SECTION_A,
     ...SECTION_B,
     ...SECTION_C,
+    ...SECTION_H,
     ...SECTION_D,
     ...SECTION_E,
     ...SECTION_F,
@@ -554,7 +578,7 @@ export function SectionToolbar(props: { children: ReactNode }) {
  * the preset's partial draft via the parent's setField/setBool/setNum.
  */
 export function SectionPresetsMenu(props: {
-    section: "0" | "A" | "B" | "C" | "D" | "E" | "F" | "G";
+    section: "0" | "A" | "B" | "C" | "H" | "D" | "E" | "F" | "G";
     onApply: (preset: Preset) => void;
 }) {
     const [open, setOpen] = React.useState(false);
@@ -1931,7 +1955,7 @@ export function SetupStep5(props: SetupStep5Props) {
     const [pasteResult, setPasteResult] = React.useState<{ kind: "ok" | "err"; msg: string } | null>(null);
     const [confirmReset, setConfirmReset] = React.useState(false);
     const [openSections, setOpenSections] = React.useState<Record<Step5Section, boolean>>({
-        "0": true, "A": true, "B": false, "C": false, "D": false, "E": false, "F": false, "G": false,
+        "0": true, "A": true, "B": false, "C": false, "H": false, "D": false, "E": false, "F": false, "G": false,
     });
 
     // Filter logic — case-insensitive substring on label, hint, or name.
@@ -3023,6 +3047,77 @@ export function SetupStep5(props: SetupStep5Props) {
                                 />
                             </FieldRow>
 
+                        </div>
+                    </details>
+                );
+            })()}
+
+            {/* Section H — SQL Configuration. CTE preamble, forbidden tables,
+                viewer-role injection. Supports {{role}}, {{currentDate}},
+                {{year}} template variables for role-based row scoping without
+                requiring real SSO. Unity Catalog still enforces OLS on top. */}
+            {(q ? matchingSections.has("H") : true) && (() => {
+                const sectionH_state = sectionState("H");
+                const fCtePreamble    = STEP5_FIELDS.find(f => f.name === "sqlCtePreamble")!;
+                const fForbidTables   = STEP5_FIELDS.find(f => f.name === "sqlForbiddenTables")!;
+                const fRlsHint        = STEP5_FIELDS.find(f => f.name === "sqlRlsHintEnabled")!;
+                return (
+                    <details key="H" className="gn-setup-section" open={!q}>
+                        <summary className="gn-setup-section-header">
+                            <span className="gn-setup-section-label">H · SQL Configuration</span>
+                            <SectionStatus state={sectionH_state} />
+                        </summary>
+                        <SectionIntro audience="Data engineer / report author who needs to scope every Genie query to a region, role, or pre-filtered dataset.">
+                            Inject parameterized SQL into every AI request — primary AND multi-space. Use a CTE to build a pre-filtered view, restrict which tables the AI can touch, and optionally inject the viewer role for role-based row filtering. Unity Catalog still enforces OLS on top.
+                        </SectionIntro>
+
+                        <div className="gn-setup-fields">
+                            <FieldRow
+                                name={fCtePreamble.name as string}
+                                label={fCtePreamble.label}
+                                hint={<>Full SQL <code>WITH</code> clause the AI must use as its base dataset. Template variables: <code>{"{{role}}"}</code> (active viewer role), <code>{"{{currentDate}}"}</code> (YYYY-MM-DD), <code>{"{{year}}"}</code> (YYYY).</>}
+                                example={fCtePreamble.example}
+                                preview={draft.sqlCtePreamble.trim() ? "CTE active" : null}
+                            >
+                                <textarea
+                                    className="gn-setup-textarea gn-setup-textarea--code"
+                                    rows={5}
+                                    value={draft.sqlCtePreamble}
+                                    onChange={e => setField("sqlCtePreamble", e.target.value)}
+                                    placeholder={fCtePreamble.example}
+                                    spellCheck={false}
+                                />
+                            </FieldRow>
+
+                            <FieldRow
+                                name={fForbidTables.name as string}
+                                label={fForbidTables.label}
+                                hint={<>Comma-separated table or view names the AI must never reference. Applied in addition to Forbidden Columns in Section C.</>}
+                                example={fForbidTables.example}
+                                preview={(draft.sqlForbiddenTables || "").trim() ? `${(draft.sqlForbiddenTables || "").split(",").filter(Boolean).length} table(s) blocked` : null}
+                            >
+                                <input
+                                    type="text"
+                                    className="gn-setup-input"
+                                    value={draft.sqlForbiddenTables}
+                                    onChange={e => setField("sqlForbiddenTables", e.target.value)}
+                                    placeholder={fForbidTables.example}
+                                />
+                            </FieldRow>
+
+                            <FieldRow
+                                name={fRlsHint.name as string}
+                                label={fRlsHint.label}
+                                kind="toggle"
+                                hint={<>When ON, sends <code>{"Current viewer role: \"<role>\""}</code> as a context hint. Pair with <code>{"{{role}}"}</code> in your CTE or WHERE filter. The visual cannot read the viewer's actual login identity — use the role selector in Section A as the proxy.</>}
+                                preview={draft.sqlRlsHintEnabled ? "Role hint active" : null}
+                            >
+                                <input
+                                    type="checkbox"
+                                    checked={draft.sqlRlsHintEnabled}
+                                    onChange={e => setBool("sqlRlsHintEnabled", e.target.checked)}
+                                />
+                            </FieldRow>
                         </div>
                     </details>
                 );
