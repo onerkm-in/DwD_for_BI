@@ -67,26 +67,44 @@ SUPERVISOR_LLM_ENDPOINT = os.environ.get(
     "SUPERVISOR_LLM_ENDPOINT", "databricks-meta-llama-3.1-405b-instruct"
 )
 
-_sales_genie = GenieAgent(
-    genie_space_id=SALES_SPACE_ID,
-    genie_agent_name="SalesAgent",
-    description="Sales performance Genie space",
-)
-_customer_genie = GenieAgent(
-    genie_space_id=CUSTOMER_SPACE_ID,
-    genie_agent_name="CustomerAgent",
-    description="Customer experience Genie space",
-)
-_ops_genie = GenieAgent(
-    genie_space_id=OPS_SPACE_ID,
-    genie_agent_name="OperationsAgent",
-    description="Operations & targets Genie space",
-)
-_hse_genie = GenieAgent(
-    genie_space_id=HSE_SPACE_ID,
-    genie_agent_name="HSEAgent",
-    description="Health, safety & fulfilment Genie space",
-)
+# Build a WorkspaceClient with explicit creds when the endpoint env supplies
+# them. Defaults to the auto-injected serving-endpoint OBO token if not set.
+# Pinning explicit creds (Option 3 in our deploy decision) gives a working
+# demo without needing CAN_RUN grants propagated through Databricks's
+# managed-identity flow, which doesn't always auto-wire for Genie spaces.
+def _make_genie_client():
+    host = os.environ.get("DATABRICKS_HOST")
+    token = os.environ.get("DATABRICKS_TOKEN")
+    if host and token:
+        from databricks.sdk import WorkspaceClient
+        return WorkspaceClient(host=host, token=token)
+    return None  # fall through to default auto-auth
+
+
+_explicit_client = _make_genie_client()
+
+
+def _build_genie(space_id: str, name: str, description: str):
+    """GenieAgent accepts a `client=` kwarg in databricks-langchain >= 0.4.
+    Older versions only take genie_space_id/name/description; in that case
+    we just rely on whatever default auth the runtime injects."""
+    kwargs = dict(
+        genie_space_id=space_id,
+        genie_agent_name=name,
+        description=description,
+    )
+    if _explicit_client is not None:
+        try:
+            return GenieAgent(**kwargs, client=_explicit_client)
+        except TypeError:
+            pass  # older signature — fall through
+    return GenieAgent(**kwargs)
+
+
+_sales_genie    = _build_genie(SALES_SPACE_ID,    "SalesAgent",       "Sales performance Genie space")
+_customer_genie = _build_genie(CUSTOMER_SPACE_ID, "CustomerAgent",    "Customer experience Genie space")
+_ops_genie      = _build_genie(OPS_SPACE_ID,      "OperationsAgent",  "Operations & targets Genie space")
+_hse_genie      = _build_genie(HSE_SPACE_ID,      "HSEAgent",         "Health, safety & fulfilment Genie space")
 
 
 def _ask_genie(genie_agent, question: str) -> str:
