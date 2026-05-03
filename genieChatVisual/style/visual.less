@@ -1246,6 +1246,18 @@
     cursor: not-allowed;
 }
 
+/* Wave 16 a11y — keyboard focus ring for the tab + space-tab pills.
+ * Sub-agent #10 finding E3: the global :focus-visible rule excluded
+ * .gn-header-tab + .gn-space-tab so keyboard users had no visible
+ * focus indicator when tabbing between them. 2px solid + 2px offset
+ * gives WCAG 2.4.7 compliance against any background. */
+.gn-header-tab:focus-visible,
+.gn-space-tab:focus-visible {
+    outline: 2px solid var(--gn-accent, #1a6fd4);
+    outline-offset: 2px;
+    border-radius: 6px;
+}
+
 // 49.8 — Adjust pill peers with the tab group on the same row. Visually
 // separated by a small left margin so it reads as a distinct control over
 // the active tab, not a third tab.
