@@ -1,8 +1,23 @@
 import { formattingSettings, FormattingSettingsService } from "powerbi-visuals-utils-formattingmodel";
+import { listModes } from "./backend/connectorRegistry";
 
 import FormattingSettingsModel = formattingSettings.Model;
 import FormattingSettingsCompositeCard = formattingSettings.CompositeCard;
 import FormattingSettingsGroup = formattingSettings.Group;
+
+/**
+ * Dropdown items derived from the connector registry. The format-pane
+ * dropdown and the Setup tab pick from the same source — to add a new
+ * connector mode, declare it in connectorRegistry.ts and it appears in
+ * both UIs automatically.
+ */
+const CONNECTOR_DROPDOWN_ITEMS = listModes().map(m => ({
+    value: m.value,
+    displayName: m.status === "preview" ? `${m.label} (preview)` :
+                 m.status === "stub"    ? `${m.label} (coming soon)` :
+                                          m.label,
+}));
+const CONNECTOR_DROPDOWN_DEFAULT = CONNECTOR_DROPDOWN_ITEMS[0];
 
 /**
  * How the visual reaches its AI backend.
@@ -218,20 +233,16 @@ class ConnectionGroup extends FormattingSettingsGroup {
     description = "Choose how this visual reaches its AI backend. Start with Connection Mode — the fields that matter will depend on your choice. Proxy is recommended for production deployments.";
     visible = false; // Operational settings live in the in-visual Setup tab — kept in the model so values still persist + load.
 
+    // Dropdown items are derived from the connector registry so the format
+    // pane and the Setup tab share a single source of truth. To add a new
+    // connector, declare it in connectorRegistry.ts — it shows up here
+    // automatically. (No connector-specific strings hardcoded in this file.)
     connectionMode = new formattingSettings.ItemDropdown({
         name: "connectionMode",
         displayName: "Connection Mode",
-        description: "Auto: uses Proxy when API Base URL is set, otherwise falls back to Direct. — Proxy: routes through your DwD proxy server (recommended; token never stored in the report). — Direct: browser calls Databricks Genie REST API (dev/demo). — Genie Supervisor Agent: proxy-hosted multi-space supervisor. — Databricks AI Gateway: experimental MCP/Gateway route. — Azure OpenAI / AWS Bedrock: proxy-hosted cloud AI backends.",
-        items: [
-            { value: "auto",         displayName: "Auto — use Proxy if configured, otherwise Direct" },
-            { value: "proxy",        displayName: "Databricks Genie via UniBridge AI Proxy (recommended)" },
-            { value: "direct",       displayName: "Databricks Genie Direct (dev/demo)" },
-            { value: "supervisor",   displayName: "Genie Supervisor Agent (multi-space) via UniBridge AI Proxy" },
-            { value: "gateway",      displayName: "Databricks AI Gateway (experimental)" },
-            { value: "azure-openai", displayName: "Azure OpenAI via UniBridge AI Proxy" },
-            { value: "bedrock",      displayName: "AWS Bedrock via UniBridge AI Proxy" }
-        ],
-        value: { value: "auto", displayName: "Auto — use Proxy if configured, otherwise Direct" }
+        description: "Connector type. Auto picks Proxy when an API Base URL is configured, otherwise Direct. See the Setup tab for per-connector configuration and Test Connection.",
+        items: CONNECTOR_DROPDOWN_ITEMS,
+        value: CONNECTOR_DROPDOWN_DEFAULT,
     });
 
     host = new formattingSettings.TextInput({

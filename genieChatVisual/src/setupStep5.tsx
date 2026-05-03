@@ -30,9 +30,15 @@ import { SectionGEditor } from "./setupStep5SectionG";
 import { fetchSpace, computeDiff } from "./genieSpaceSync";
 import { parseSerializedSpace, stringifySerializedSpace, SerializedSpace } from "./genieSpaceTypes";
 import { parseCustomSections, HybridCustomSection, buildHybridInsightsStagePrompts } from "./visualHelpers";
-import { InsightsConfigSuggestion } from "./genie";
+import { InsightsConfigSuggestion, GenieConfig } from "./genie";
 import { CUSTOM_SECTION_PRESETS, CustomSectionPreset, METRIC_DIRECTION_PRESETS, MetricDirectionPreset } from "./insightsPresetLibrary";
 import { composeMetricDirectionsJsonFromLegacy, parseMetricDirectionsJson } from "./rendering/metricDirections";
+import {
+    nounFor,
+    isConnectorReady,
+    TestConnectionButton,
+} from "./backend/connectorUiHelpers";
+import { getDescriptor } from "./backend/connectorRegistry";
 
 // 49.18 / IDEA-037 phase 2 — Common analytics domains the visual offers as a
 // dropdown in Section A so authors can pick a preset instead of typing free
@@ -1998,6 +2004,63 @@ export function SetupStep5(props: SetupStep5Props) {
                     </span>
                 </div>
             )}
+
+            {/* Connector status + Test Connection panel. Renders between the
+                feature-tab strip and Section A so the active backend's
+                identity, status, and reachability are always one click away.
+                Closes G1+G2+G3: noun-aware label, registry-driven status
+                pill, and a uniform health probe per descriptor.
+                IDEA-040: connector registry. */}
+            {(() => {
+                const desc = getDescriptor(draft.connectionMode);
+                const noun = desc.noun;
+                const cfg: GenieConfig = {
+                    connectionMode: draft.connectionMode,
+                    host: draft.host,
+                    apiBaseUrl: draft.apiBaseUrl,
+                    assistantProfile: draft.assistantProfile,
+                    token: draft.token,
+                    spaceId: draft.spaceId,
+                    warehouseId: draft.warehouseId,
+                    proxyKey: draft.proxyKey,
+                };
+                const statusLabel = desc.status === "ready"   ? "Ready"
+                                  : desc.status === "preview" ? "Preview"
+                                                              : "Coming soon";
+                const statusClass = desc.status === "ready"   ? "gn-conn-status gn-conn-status--ok"
+                                  : desc.status === "preview" ? "gn-conn-status gn-conn-status--warn"
+                                                              : "gn-conn-status gn-conn-status--info";
+                return (
+                    <div className="gn-conn-panel" role="region" aria-label="Active connector">
+                        <div className="gn-conn-panel-row">
+                            <span className="gn-conn-panel-label">Connector:</span>
+                            <strong className="gn-conn-panel-name">{desc.label}</strong>
+                            <span className={statusClass} title={`status=${desc.status}`}>{statusLabel}</span>
+                            <span className="gn-conn-panel-noun" title="The vocabulary this connector uses in labels and help text">
+                                noun: <em>{noun.single}</em>
+                            </span>
+                            {desc.kind === "supervisor" && (
+                                <span className="gn-conn-panel-kind" title="This connector orchestrates multiple data sources internally">
+                                    multi-source supervisor
+                                </span>
+                            )}
+                            {!desc.streaming && (
+                                <span className="gn-conn-panel-streaming" title="This connector returns one final answer; no per-step progress events">
+                                    no streaming
+                                </span>
+                            )}
+                            <TestConnectionButton config={cfg} className="gn-conn-panel-test" />
+                        </div>
+                        {!isConnectorReady(draft.connectionMode) && (
+                            <p className="gn-conn-panel-note">
+                                {desc.status === "stub"
+                                    ? <>This connector isn't fully wired yet — calls will succeed only after backend implementation lands. Pick another connector for now.</>
+                                    : <>This connector is in preview. Some fields and behaviors may change.</>}
+                            </p>
+                        )}
+                    </div>
+                );
+            })()}
 
             {/* Section A — AI behaviour. Migrated to <FieldRow> in 48.2: rich
                 popovers, live preview chips, status badge, intro callout, and

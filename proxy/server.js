@@ -53,6 +53,30 @@ try {
 
 const CONFIG_PATH = path.join(__dirname, 'config.json');
 
+// ── Supervisor strategy registry ─────────────────────────────────────────────
+// All supervisor-flavour profile `type` values live in one place so adding a
+// new variant doesn't require finding every conditional. Add to
+// SUPERVISOR_TYPES to make a new type recognised everywhere; add to
+// STREAMING_SUPERVISOR_TYPES if it can stream incremental progress.
+//
+//   - "supervisor"        : Real Databricks Mosaic AI agent (serving endpoint).
+//                           No native fan-out telemetry; the proxy emits
+//                           coarse "thinking…" events around a non-stream call.
+//   - "supervisor-local"  : Proxy-side fan-out + synthesis. Emits per-helper
+//                           events natively as it walks each Genie space.
+const SUPERVISOR_TYPES = ['supervisor', 'supervisor-local'];
+const STREAMING_SUPERVISOR_TYPES = ['supervisor', 'supervisor-local'];
+
+/** @param {string | undefined} type */
+function isSupervisorType(type) {
+    return SUPERVISOR_TYPES.includes(String(type || ''));
+}
+
+/** @param {string | undefined} type */
+function supportsStreamingFor(type) {
+    return STREAMING_SUPERVISOR_TYPES.includes(String(type || ''));
+}
+
 // Returns the keys of every profile that can act as a supervisor helper —
 // i.e. configured profiles that are not themselves supervisor-local. Used
 // as the default for `supervisor.spaces` when the deployer has not pinned
@@ -61,7 +85,7 @@ const CONFIG_PATH = path.join(__dirname, 'config.json');
 // SUPERVISOR_SPACES.
 function defaultSupervisorSpaces(profiles) {
     return Object.entries(profiles || {})
-        .filter(([name, p]) => p && p.type !== 'supervisor-local' && !name.startsWith('_'))
+        .filter(([name, p]) => p && !SUPERVISOR_TYPES.includes(p.type) && !name.startsWith('_'))
         .map(([name]) => name);
 }
 
@@ -1773,10 +1797,10 @@ function resolveSupervisorProfile(body, headers) {
     const name = body?.assistantProfile || headers?.['x-assistant-profile'] || 'supervisor';
     const c = cfg();
     const p = c.profiles?.[name];
-    if (p && (p.type === 'supervisor' || p.type === 'supervisor-local')) return { profile: p, name };
+    if (p && isSupervisorType(p.type)) return { profile: p, name };
     // fallback: scan all profiles for type=supervisor
     for (const [k, v] of Object.entries(c.profiles ?? {})) {
-        if (v.type === 'supervisor' || v.type === 'supervisor-local') return { profile: v, name: k };
+        if (isSupervisorType(v.type)) return { profile: v, name: k };
     }
     return null;
 }
@@ -2385,8 +2409,8 @@ app.post('/supervisor/conversations/start-stream', async (req, res) => {
         res.status(400).json({ error: 'No supervisor profile configured.' });
         return;
     }
-    if (resolved.profile.type !== 'supervisor-local') {
-        res.status(400).json({ error: 'Streaming is only supported for supervisor-local profiles.' });
+    if (!supportsStreamingFor(resolved.profile.type)) {
+        res.status(400).json({ error: `Streaming not supported for profile type "${resolved.profile.type}".` });
         return;
     }
 
@@ -2429,12 +2453,88 @@ app.post('/supervisor/conversations/start-stream', async (req, res) => {
     }, STREAM_DEADLINE_MS);
 
     try {
-        const supervisor = await runLocalSupervisor(resolved.profile, fullContent, writeEvent);
-        if (timedOut) return; // deadline already fired and closed res
-        const convId = `sv-${Date.now()}`;
-        const msgId = `sv-msg-${Date.now()}`;
-        storeConversation(convId, 'supervisor-local', resolved.name);
-        console.log(`[supervisor/stream] profile=${resolved.name} conv=${convId} helpers=${supervisor.results.length}`);
+        let convId, msgId, answer, spaceResults;
+
+        if (resolved.profile.type === 'supervisor-local') {
+            // Local proxy-side fan-out — emits per-helper events natively
+            // as it walks each Genie space.
+            const supervisor = await runLocalSupervisor(resolved.profile, fullContent, writeEvent);
+            if (timedOut) return;
+            convId = `sv-${Date.now()}`;
+            msgId = `sv-msg-${Date.now()}`;
+            answer = supervisor.answer;
+            spaceResults = supervisor.results.map(r => ({
+                profileName: r.profileName,
+                ok: r.ok,
+                status: r.status || (r.ok ? 'COMPLETED' : 'ERROR'),
+            }));
+            storeConversation(convId, 'supervisor-local', resolved.name);
+            console.log(`[supervisor/stream] local profile=${resolved.name} conv=${convId} helpers=${supervisor.results.length}`);
+        } else {
+            // Real Mosaic AI agent endpoint (type === 'supervisor'). The agent
+            // is opaque — we can't see which helpers it picks. Emit coarse
+            // "thinking…" events so the visual still shows activity, then
+            // forward the agent's final answer as the result.
+            writeEvent({ type: 'fanout.start', helpers: [{ profileName: resolved.name, displayName: resolved.profile.agentName || 'Supervisor Agent', dataDomain: resolved.profile.dataDomain || 'all sources' }] });
+            writeEvent({ type: 'helper.start', helper: { profileName: resolved.name, displayName: resolved.profile.agentName || 'Supervisor Agent' } });
+            const synthStart = Date.now();
+            // Re-use the non-stream supervisor handler's invocation logic by
+            // calling it through the same code path. Here we inline because
+            // the non-stream handler writes to res directly.
+            const host = resolved.profile.host?.replace(/\/$/, '');
+            const ep = resolved.profile.endpoint;
+            const token = resolved.profile.token;
+            if (!host || !ep) throw new Error('Real-supervisor profile requires host and endpoint.');
+            const data = await new Promise((resolve, reject) => {
+                const url = new URL(`${host}${ep}`);
+                const body = JSON.stringify({ messages: [{ role: 'user', content: fullContent }], stream: false });
+                const opts = {
+                    hostname: url.hostname,
+                    path: url.pathname + url.search,
+                    method: 'POST',
+                    headers: {
+                        'Authorization': `Bearer ${token}`,
+                        'Content-Type': 'application/json',
+                        'Content-Length': Buffer.byteLength(body),
+                    },
+                };
+                const proto = url.protocol === 'https:' ? https : http;
+                const request = proto.request(opts, r => {
+                    let raw = '';
+                    r.on('data', d => raw += d);
+                    r.on('end', () => {
+                        try { resolve(JSON.parse(raw)); }
+                        catch { reject(new Error(`Non-JSON response: ${raw.slice(0, 200)}`)); }
+                    });
+                });
+                request.on('error', reject);
+                request.write(body);
+                request.end();
+            });
+            const elapsedMs = Date.now() - synthStart;
+            writeEvent({ type: 'helper.done', helper: { profileName: resolved.name, displayName: resolved.profile.agentName || 'Supervisor Agent' }, ok: true, status: 'COMPLETED', elapsedMs });
+            writeEvent({ type: 'synthesis.start', helperCount: 1 });
+            writeEvent({ type: 'synthesis.done', elapsedMs: 0, totalElapsedMs: elapsedMs });
+            if (timedOut) return;
+            // Same unwrap logic as the non-stream path — supports
+            // ChatCompletionResponse and ChatAgentResponse shapes.
+            answer = data.choices?.[0]?.message?.content
+                  || data.output?.content
+                  || data.content;
+            if (!answer && Array.isArray(data.messages) && data.messages.length) {
+                const lastAssistant = [...data.messages].reverse().find(
+                    m => m && (m.role === 'assistant' || !m.role)
+                );
+                answer = lastAssistant?.content;
+            }
+            if (!answer) answer = JSON.stringify(data);
+            convId = data.conversation_id || `sv-${Date.now()}`;
+            msgId = data.message_id || `sv-msg-${Date.now()}`;
+            spaceResults = [{ profileName: resolved.name, ok: true, status: 'COMPLETED' }];
+            storeConversation(convId, resolved.profile.endpoint, resolved.name);
+            console.log(`[supervisor/stream] agent profile=${resolved.name} conv=${convId}`);
+        }
+
         writeEvent({
             type: 'result',
             conversation_id: convId,
@@ -2442,16 +2542,12 @@ app.post('/supervisor/conversations/start-stream', async (req, res) => {
             message_id: msgId,
             messageId: msgId,
             status: 'COMPLETED',
-            content: supervisor.answer,
-            attachments: [{ text: { content: supervisor.answer } }],
+            content: answer,
+            attachments: [{ text: { content: answer } }],
             route: {
                 assistantProfile: resolved.name,
                 routeLabel: resolved.profile.agentName || 'Supervisor',
-                spaceResults: supervisor.results.map(r => ({
-                    profileName: r.profileName,
-                    ok: r.ok,
-                    status: r.status || (r.ok ? 'COMPLETED' : 'ERROR'),
-                })),
+                spaceResults,
             },
         });
     } catch (err) {
@@ -2634,6 +2730,21 @@ if (require.main === module) {
             console.log(`Auth         →  ${azureIdentity ? 'PAT + Azure Identity fallback' : 'PAT only (install @azure/identity for managed identity)'}`);
             console.log(`Health check →  http://127.0.0.1:${port}/health`);
             console.log(`Visual URL   →  set apiBaseUrl = http://127.0.0.1:${port} (NOT localhost)\n`);
+            // G7 — security posture warning. Detect user-PAT pattern (dapi*)
+            // in any profile token and warn that a service-principal token in
+            // a Databricks secret scope is preferred for production. Won't
+            // fire for OAuth client_id/client_secret or empty tokens.
+            try {
+                const dapiProfiles = Object.entries(config.profiles ?? {})
+                    .filter(([_, p]) => typeof p?.token === 'string' && /^dapi[a-z0-9]{20,}$/i.test(p.token))
+                    .map(([name]) => name);
+                if (dapiProfiles.length > 0) {
+                    console.log(`⚠  Security: ${dapiProfiles.length} profile(s) using user PAT (dapi*): ${dapiProfiles.join(', ')}`);
+                    console.log(`   PATs rotate with the user's TTL (~14 days) and inherit the user's permissions.`);
+                    console.log(`   For production, switch to a service-principal token stored in a Databricks secret scope.`);
+                    console.log(`   See databricks-agents/supervisor/README.md for the SP setup pattern.\n`);
+                }
+            } catch { /* never block startup on this */ }
         });
 
         // Also bind IPv6 loopback so clients using "localhost" (which resolves to ::1

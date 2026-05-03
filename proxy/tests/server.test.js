@@ -909,13 +909,19 @@ describe('POST /supervisor/conversations/start-stream — input validation (IDEA
         expect(res.body.error).toMatch(/required/i);
     });
 
-    it('rejects streaming when the resolved profile is a serving-endpoint supervisor (not supervisor-local)', async () => {
+    it('permits streaming for real-supervisor (type=supervisor) and routes to the Mosaic endpoint', async () => {
+        // IDEA-040 / G6: streaming is now supported for both supervisor-local
+        // and real Mosaic AI supervisor agents. When the resolved profile is
+        // type=supervisor, the proxy emits synthetic "thinking..." events
+        // around a non-stream call to the agent's serving endpoint. Since
+        // this test mocks a host that won't actually answer, the stream
+        // succeeds (HTTP 200, SSE) and emits an error event partway through.
         fs.readFileSync.mockReturnValue(JSON.stringify({
             ...MOCK_CONFIG_BASE,
             profiles: {
                 ...MOCK_CONFIG_BASE.profiles,
                 supervisor: {
-                    type: 'supervisor', // not "supervisor-local"
+                    type: 'supervisor',
                     host: 'https://x.azuredatabricks.net',
                     token: 'dapi-x',
                     endpoint: '/serving-endpoints/foo/invocations',
@@ -925,8 +931,12 @@ describe('POST /supervisor/conversations/start-stream — input validation (IDEA
         const res = await request(app)
             .post('/supervisor/conversations/start-stream')
             .send({ content: 'hi' });
-        expect(res.status).toBe(400);
-        expect(res.body.error).toMatch(/supervisor-local/i);
+        // 200 = streaming accepted (was 400 previously when type=supervisor
+        // was rejected outright). The body is NDJSON; the first event is
+        // fanout.start, then helper.start, then an upstream error since the
+        // mock host won't answer.
+        expect(res.status).toBe(200);
+        expect(res.text).toMatch(/"type":"fanout\.start"/);
     });
 });
 

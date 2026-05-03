@@ -1,48 +1,21 @@
 /**
- * OpenAIBackend — STUB for IDEA-019 + IDEA-023.
+ * OpenAIBackend — SingleSpaceBackend that proxies to Azure OpenAI Chat
+ * Completions via the proxy's `/openai/*` routes. Wired against the
+ * shared ProxyChatBackend so the only OpenAI-specific bit is the route
+ * prefix and label.
  *
- * Future SingleSpaceBackend implementation that talks to Azure OpenAI
- * Chat Completions (via the proxy's `/openai/*` routes).
- *
- * **Status:** not implemented. Calling any method throws. See BedrockBackend
- * for the same pattern + gating list.
+ * Profile fields the proxy expects (set in proxy/config.json):
+ *   azureOpenAiEndpoint     — e.g. https://<resource>.openai.azure.com
+ *   azureOpenAiKey          — Azure subscription key
+ *   azureOpenAiDeployment   — model deployment name (e.g. gpt-4o)
+ *   azureOpenAiApiVersion   — API version (default: 2024-08-01-preview)
  */
 
-import {
-    AssistantHomePayload,
-    GenieConfig,
-    GenieMessage,
-} from "../genie";
-import {
-    ConversationOptions,
-    ConversationResult,
-    ProgressCallback,
-    SingleSpaceBackend,
-} from "./BackendAdapter";
+import { GenieConfig } from "../genie";
+import { ProxyChatBackend } from "./proxyChatBackend";
 
-const NOT_IMPLEMENTED = "OpenAIBackend is not yet implemented. See IDEA-019 in docs/FEEDBACK_TRACKER.md for the gating requirements.";
-
-export class OpenAIBackend implements SingleSpaceBackend {
-    constructor(_config: GenieConfig) {
-        throw new Error(NOT_IMPLEMENTED);
-    }
-    startConversation(_request: any, _options?: ConversationOptions): Promise<ConversationResult> {
-        return Promise.reject(new Error(NOT_IMPLEMENTED));
-    }
-    sendMessage(_conversationId: string, _request: any, _options?: ConversationOptions): Promise<ConversationResult> {
-        return Promise.reject(new Error(NOT_IMPLEMENTED));
-    }
-    waitForMessageWithProgress(_conversationId: string, _messageId: string, _onProgress?: ProgressCallback): Promise<GenieMessage> {
-        return Promise.reject(new Error(NOT_IMPLEMENTED));
-    }
-    cancel(): void { /* no-op until implemented */ }
-    testConnection(): Promise<{ ok: boolean; detail: string }> {
-        return Promise.resolve({ ok: false, detail: NOT_IMPLEMENTED });
-    }
-    testQuestion(_question?: string): Promise<{ ok: boolean; detail: string }> {
-        return Promise.resolve({ ok: false, detail: NOT_IMPLEMENTED });
-    }
-    getHome(_context: any): Promise<AssistantHomePayload> {
-        return Promise.resolve({ cards: [], suggestedQuestions: [], landingMessage: "" } as unknown as AssistantHomePayload);
+export class OpenAIBackend extends ProxyChatBackend {
+    constructor(config: GenieConfig) {
+        super(config, "openai", "Azure OpenAI");
     }
 }
