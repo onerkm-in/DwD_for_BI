@@ -688,6 +688,12 @@ function App(props: AppProps) {
     const [insightsElapsedMap, setInsightsElapsedMap] = useState<Record<string, number>>({});
     const insightsElapsed = insightsElapsedMap[activeSpaceKey] ?? 0;
     const insightsStartTimeRef = useRef<Record<string, number>>({});
+    // Stop-request ref — set by the user's "Stop" button. runStage checks
+    // this BEFORE each stage call and bails out cleanly if true. Using a
+    // ref (not state) so the check sees the latest value without depending
+    // on React batching. Keyed per spaceKey so a stop in one space doesn't
+    // affect a parallel run in another.
+    const insightsStopRef = useRef<Record<string, boolean>>({});
     useEffect(() => {
         if (!insightsBusy) {
             // 49.14 — DO NOT reset to 0 on completion. The post-completion
@@ -1550,6 +1556,9 @@ function App(props: AppProps) {
         const spaceKey = activeSpaceKey;
         if (!client || !isConfigured) return;
 
+        // Reset stop flag for this run so a stale earlier-stop doesn't
+        // immediately cancel a fresh run.
+        insightsStopRef.current[spaceKey] = false;
         setInsightsBusyMap(previous => ({ ...previous, [spaceKey]: true }));
         setSpaceInsightsResult(spaceKey, {
             id: createLocalId("insights"),
@@ -1679,6 +1688,15 @@ function App(props: AppProps) {
         }));
 
         const runStage = async (index: number): Promise<void> => {
+            // Honor user-initiated stop. Check BEFORE each stage so we
+            // never start a new upstream call after the user pressed Stop.
+            // Throws a sentinel error that the runInsights catch detects
+            // and treats as a clean cancel (not a true failure).
+            if (insightsStopRef.current[spaceKey]) {
+                const e: any = new Error("__STOP_REQUESTED__");
+                e.isStopRequest = true;
+                throw e;
+            }
             updateStatus(index, "running");
             const stageStartMs = Date.now();
             // For supervisor mode the upstream call is synchronous (returns
@@ -2018,6 +2036,24 @@ function App(props: AppProps) {
                     } catch { /* cache write best-effort */ }
                 }
             } catch (error: any) {
+                // User-initiated stop — distinguish from real failures so the
+                // UI shows "Stopped at stage N" instead of a red error card.
+                // Completed stages keep their rendered content (partial run).
+                if (error?.isStopRequest || error?.message === "__STOP_REQUESTED__") {
+                    statusesRef.forEach((s, i) => { if (s === "running" || s === "pending") updateStatus(i, "error"); });
+                    setSpaceInsightsResult(spaceKey, prev => prev && prev.content
+                        ? { ...prev, status: "COMPLETED", currentStatus: "Stopped by user", failureMessage: undefined }
+                        : {
+                            id: prev?.id ?? createLocalId("insights"),
+                            role: "system",
+                            status: "FAILED",
+                            content: "_(Run stopped by user before any stage completed.)_",
+                            currentStatus: "Stopped by user",
+                            failureMessage: undefined,
+                        });
+                    logSession("INFO", "AI Insights stopped by user");
+                    return;
+                }
                 // Mark any still-running stage as errored; completed stages
                 // keep their content visible so the user sees partial results.
                 statusesRef.forEach((s, i) => { if (s === "running") updateStatus(i, "error"); });
@@ -2060,6 +2096,21 @@ function App(props: AppProps) {
             }
         })();
     }, [activeClient, activeSpaceKey, isConfigured, props.context, props.settings, selectedFilters, roleMode, canShowSql, canShowTrace, setSpaceInsightsResult, setSpaceStageStatuses, kbFlags, computeInsightsCacheKey, logSession]);
+
+    // User-initiated stop for the in-flight Insights run. Sets the stop
+    // flag (next runStage check bails) AND aborts any in-flight XHRs via
+    // the backend's cancel() so the user doesn't have to wait for the
+    // current upstream call to return on its own.
+    const stopInsights = useCallback(() => {
+        const spaceKey = activeSpaceKey;
+        insightsStopRef.current[spaceKey] = true;
+        try { activeClient?.cancel?.(); } catch { /* best-effort */ }
+        setSpaceInsightsResult(spaceKey, prev => prev ? {
+            ...prev,
+            currentStatus: "Stopping…",
+        } : prev);
+        logSession("INFO", "AI Insights stop requested by user");
+    }, [activeClient, activeSpaceKey, setSpaceInsightsResult, logSession]);
 
     // ── AI Insights auto-fire ─────────────────────────────────────────────────
     // PBI re-mounts the visual on page-switch and theme-apply, blowing away
@@ -2378,6 +2429,21 @@ function App(props: AppProps) {
                                 >
                                     ↻
                                 </button>
+                                {/* Stop button — only visible mid-run. Cancels the
+                                    in-flight pipeline and any partial XHRs. Completed
+                                    stages keep their rendered content; remaining
+                                    stages are marked errored. */}
+                                {insightsBusy && (
+                                    <button
+                                        type="button"
+                                        className="gn-pill gn-pill--compact gn-pill--stop"
+                                        title="Stop the in-flight AI Insights run"
+                                        aria-label="Stop the current AI Insights run"
+                                        onClick={() => stopInsights()}
+                                    >
+                                        ■ Stop
+                                    </button>
+                                )}
                                 {/* IDEA-039 step 1.3 — the standalone Configure pill
                                     here was redundant with the existing top-right
                                     "Connected | Managed" status capsule, which also
