@@ -2051,19 +2051,24 @@ function App(props: AppProps) {
     }, [activeClient, activeSpaceKey, isConfigured, props.context, props.settings, selectedFilters, roleMode, canShowSql, canShowTrace, setSpaceInsightsResult, setSpaceStageStatuses, kbFlags, computeInsightsCacheKey, logSession]);
 
     // User-initiated stop for the in-flight Insights run. Sets the stop
-    // flag (next runStage check bails) AND aborts any in-flight XHRs via
-    // the backend's cancel() so the user doesn't have to wait for the
-    // current upstream call to return on its own.
+    // flag (next runStage check bails), aborts any in-flight XHRs via
+    // the backend's cancel(), AND clears the cache for the active space
+    // so the next click on Refresh starts truly fresh (instead of
+    // serving any partially-cached state from before the stop).
     const stopInsights = useCallback(() => {
         const spaceKey = activeSpaceKey;
         insightsStopRef.current[spaceKey] = true;
         try { activeClient?.cancel?.(); } catch { /* best-effort */ }
+        // Clear the cache entry for this space — both the in-memory tier
+        // and the localStorage tier — so a stuck/partial result from the
+        // stopped run never gets served on the next refresh.
+        try { clearInsightsCache(computeInsightsCacheKey(spaceKey)); } catch { /* best-effort */ }
         setSpaceInsightsResult(spaceKey, prev => prev ? {
             ...prev,
             currentStatus: "Stopping…",
         } : prev);
-        logSession("INFO", "AI Insights stop requested by user");
-    }, [activeClient, activeSpaceKey, setSpaceInsightsResult, logSession]);
+        logSession("INFO", "AI Insights stop requested by user (cache cleared)");
+    }, [activeClient, activeSpaceKey, setSpaceInsightsResult, logSession, computeInsightsCacheKey]);
 
     // ── AI Insights auto-fire ─────────────────────────────────────────────────
     // PBI re-mounts the visual on page-switch and theme-apply, blowing away

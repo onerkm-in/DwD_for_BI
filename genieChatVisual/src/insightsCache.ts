@@ -14,9 +14,11 @@
 //
 // v2 → v3 bump: triggered on user request after a real-supervisor session
 // where cached single-space output was being served against newly-deployed
-// supervisor code. Invalidates every existing entry instantly because the
-// new prefix doesn't match any old key.
-const CACHE_PREFIX = "dwd-ai-insights:v3:";
+// supervisor code.
+// v3 → v4 bump: user closed PBI Desktop and asked for a guaranteed fresh
+// cache state after the streaming-hang debug session. Invalidates every
+// v3 entry (what was just written during the most recent test session).
+const CACHE_PREFIX = "dwd-ai-insights:v4:";
 /** Default TTL when the caller doesn't pass an override (IDEA-009). */
 const DEFAULT_CACHE_TTL_MS = 30 * 60 * 1000;
 
