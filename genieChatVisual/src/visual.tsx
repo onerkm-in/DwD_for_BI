@@ -637,7 +637,10 @@ function App(props: AppProps) {
     // persistProperties round-trip propagates back through props. Watching the
     // entire settings object would re-run on every unrelated theme/header
     // tweak, so we explicitly depend on the snapshot signature instead.
-    const settingsSignature = JSON.stringify(opSettings);
+    // Wave 17 perf — sub-agent #9 finding A2: this stringify ran on EVERY
+    // App render (15s nowTick + 1s busy tick). Memoised on opSettings
+    // identity so the cost is paid only when opSettings actually changes.
+    const settingsSignature = React.useMemo(() => JSON.stringify(opSettings), [opSettings]);
     useEffect(() => {
         if (setupIsEditing) return;
         setSetupDraft(setupDraftFromSettings(opSettings));
