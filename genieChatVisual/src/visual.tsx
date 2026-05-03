@@ -2583,6 +2583,22 @@ function App(props: AppProps) {
                             </div>
                             {(stageStatuses.length > 0 || insightsBusy) && (
                                 <div className="gn-insights-progress-wrap gn-insights-progress-wrap--header">
+                                    {/* Wave 15 a11y — dedicated SR-only live region for stage
+                                       transitions. The ProgressIndicator wrapper carries
+                                       role=status but its text is layered (steps + label) so
+                                       SRs may not re-announce on label-only changes. This
+                                       sibling announces the latest stage label whenever it
+                                       shifts. aria-atomic so the FULL phrase is read each time. */}
+                                    <span
+                                        className="gn-sr-only"
+                                        role="status"
+                                        aria-live="polite"
+                                        aria-atomic="true"
+                                    >
+                                        {insightsResult?.currentStatus
+                                            ? `AI Insights: ${insightsResult.currentStatus}`
+                                            : ""}
+                                    </span>
                                     <ProgressIndicator
                                         className="gn-insights-progress"
                                         steps={stageStatuses.length > 0
