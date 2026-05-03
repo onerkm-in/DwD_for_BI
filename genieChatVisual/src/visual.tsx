@@ -1719,36 +1719,93 @@ function App(props: AppProps) {
             // it leaves the boundary. Once Genie has it, we can't reconstruct
             // it later (settings/context may have moved on).
             stageTraces[index].prompt = req;
-            const start = await client.startConversation(req, { intent: "summary", contextText: "" });
+            // IDEA-040 follow-up — for supervisor mode, switch each Insights
+            // stage to use the streaming start-stream endpoint so the visual
+            // gets live "agent thinking" events (synthetic helper.start /
+            // helper.done with the stage label baked in) while the agent
+            // works. Without this the stage sits silent on a generic label
+            // because supervisor returns COMPLETED inline (no Genie progress
+            // events fire). Falls through to the standard non-stream path
+            // for any other connector mode.
+            const stageTitleForStream = (titles[index] ?? "").split(" + ")[0].trim();
+            let response: any;
+            let convIdFromStart: string | undefined;
+            if (props.settings.connectionMode === "supervisor" && (client as any).startSupervisorStream) {
+                try {
+                    const streamResult = await (client as any).startSupervisorStream(
+                        typeof req === "string" ? req : ((req as any)?.content ?? ""),
+                        {
+                            onHelperStart: (helper: any) => {
+                                const label = `Supervisor — ${stageTitleForStream}: ${helper.displayName ?? "thinking…"}`;
+                                setInsightsStageLiveStatus(prev => ({ ...prev, [`${spaceKey}:${index}`]: label }));
+                                setSpaceInsightsResult(spaceKey, prev => prev ? { ...prev, currentStatus: label } : prev);
+                            },
+                            onHelperDone: (_h: any, ok: boolean, elapsedMs: number) => {
+                                const label = ok ? `Supervisor — ${stageTitleForStream}: synthesising… (${Math.round(elapsedMs / 1000)}s)`
+                                                 : `Supervisor — ${stageTitleForStream}: helper failed`;
+                                setSpaceInsightsResult(spaceKey, prev => prev ? { ...prev, currentStatus: label } : prev);
+                            },
+                            onSynthesisStart: () => {
+                                const label = `Supervisor — ${stageTitleForStream}: drafting answer…`;
+                                setSpaceInsightsResult(spaceKey, prev => prev ? { ...prev, currentStatus: label } : prev);
+                            },
+                            onSynthesisDone: () => { /* result event below carries the content */ },
+                        },
+                        undefined,            // contextText (already in req)
+                        stageTitleForStream,  // stageLabel — proxy bakes into helper.displayName
+                    );
+                    convIdFromStart = streamResult.conversation_id || streamResult.conversationId;
+                    response = {
+                        status: streamResult.status || "COMPLETED",
+                        content: streamResult.content || "",
+                        attachments: streamResult.attachments || [{ text: { content: streamResult.content || "" } }],
+                        sqlQuery: undefined,
+                    };
+                } catch (streamErr: any) {
+                    logSession("WARN", `Insights stage ${index + 1} supervisor stream failed, falling back to start: ${streamErr?.message || streamErr}`);
+                    const start = await client.startConversation(req, { intent: "summary", contextText: "" });
+                    convIdFromStart = start.conversationId;
+                    response = await client.waitForMessageWithProgress(
+                        start.conversationId, start.messageId,
+                        (progress) => {
+                            const label = formatGenieStatus(progress);
+                            setInsightsStageLiveStatus(prev => ({ ...prev, [`${spaceKey}:${index}`]: label }));
+                        }
+                    );
+                }
+            } else {
+                const start = await client.startConversation(req, { intent: "summary", contextText: "" });
+                convIdFromStart = start.conversationId;
+                response = await client.waitForMessageWithProgress(
+                    start.conversationId,
+                    start.messageId,
+                    (progress) => {
+                        const label = formatGenieStatus(progress);
+                        // Capture the live Genie sub-status for this stage so
+                        // <ProgressIndicator> can render it in parens after the
+                        // polished stage verb (e.g. "Spotting trends (Pulling
+                        // the data…)").
+                        setInsightsStageLiveStatus(prev => ({ ...prev, [`${spaceKey}:${index}`]: label }));
+                        setSpaceInsightsResult(spaceKey, prev => {
+                            if (!prev) return prev;
+                            const elapsed = Math.floor((Date.now() - (insightsStartTimeRef.current[spaceKey] ?? Date.now())) / 1000);
+                            const stageLabel = prompts.length > 1 ? `Stage ${index + 1} — ${elapsed}s: ${label}` : label;
+                            const steps = prev.statusSteps ?? [];
+                            if (!steps.includes(stageLabel)) {
+                                return { ...prev, currentStatus: stageLabel, statusSteps: [...steps, stageLabel] };
+                            }
+                            return { ...prev, currentStatus: stageLabel };
+                        });
+                    }
+                );
+            }
             // BUG-017: capture stage-1 conversationId so a later Chat-tab
             // follow-up click can continue this conversation rather than
             // starting fresh. Stored per space so multi-space switches don't
             // clobber each other's continuation point.
-            if (index === 0 && start.conversationId) {
-                setInsightsStage1ConvId(prev => ({ ...prev, [spaceKey]: start.conversationId }));
+            if (index === 0 && convIdFromStart) {
+                setInsightsStage1ConvId(prev => ({ ...prev, [spaceKey]: convIdFromStart! }));
             }
-            let response = await client.waitForMessageWithProgress(
-                start.conversationId,
-                start.messageId,
-                (progress) => {
-                    const label = formatGenieStatus(progress);
-                    // Capture the live Genie sub-status for this stage so
-                    // <ProgressIndicator> can render it in parens after the
-                    // polished stage verb (e.g. "Spotting trends (Pulling
-                    // the data…)").
-                    setInsightsStageLiveStatus(prev => ({ ...prev, [`${spaceKey}:${index}`]: label }));
-                    setSpaceInsightsResult(spaceKey, prev => {
-                        if (!prev) return prev;
-                        const elapsed = Math.floor((Date.now() - (insightsStartTimeRef.current[spaceKey] ?? Date.now())) / 1000);
-                        const stageLabel = prompts.length > 1 ? `Stage ${index + 1} — ${elapsed}s: ${label}` : label;
-                        const steps = prev.statusSteps ?? [];
-                        if (!steps.includes(stageLabel)) {
-                            return { ...prev, currentStatus: stageLabel, statusSteps: [...steps, stageLabel] };
-                        }
-                        return { ...prev, currentStatus: stageLabel };
-                    });
-                }
-            );
 
             // Session 53.X — auto-retry on hard FAILED with a SIMPLIFIED
             // prompt. Iterative validation showed ~5-8% of hybrid-pipeline
@@ -2326,7 +2383,21 @@ function App(props: AppProps) {
                                         isComplete={insightsAllDone}
                                         isFailed={insightsAnyError}
                                         collapseEarly={!!(insightsResult?.content && insightsResult.content.trim())}
-                                        activeOverride={!insightsAllDone && insightsResult?.currentStatus ? describeGenieStatus(insightsResult.currentStatus).label : undefined}
+                                        activeOverride={(() => {
+                                            // currentStatus may be either:
+                                            //  (a) a raw Genie status token (PENDING_WAREHOUSE, EXECUTING_QUERY, etc.)
+                                            //      — these get translated via describeGenieStatus() into friendly verbs.
+                                            //  (b) a polished sentence we wrote ourselves (e.g. supervisor's
+                                            //      "Asking supervisor for HEADLINE…") — pass through verbatim.
+                                            // Detect (a) by "first word is ALL_CAPS_WITH_UNDERSCORES"; everything
+                                            // else is treated as (b). This stops the supervisor's per-stage label
+                                            // being swallowed by the catch-all "Working on it…" fallback.
+                                            if (insightsAllDone || !insightsResult?.currentStatus) return undefined;
+                                            const s = insightsResult.currentStatus;
+                                            const firstWord = s.split(/\s/)[0] || "";
+                                            const looksLikeRawToken = /^[A-Z][A-Z0-9_]*$/.test(firstWord);
+                                            return looksLikeRawToken ? describeGenieStatus(s).label : s;
+                                        })()}
                                     />
                                 </div>
                             )}
