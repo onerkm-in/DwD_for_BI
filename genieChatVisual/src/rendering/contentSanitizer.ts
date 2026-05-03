@@ -216,21 +216,39 @@ export function normalizeStageHeading(content: string, expectedTitle: string): s
     return `## ${upper}\n\n${content.trim()}`;
 }
 
+/**
+ * Strip "empty markdown emphasis" markers — strings like `****` or `__`
+ * or `**  **` that the LLM sometimes emits as a separator line. They
+ * render as raw asterisks in the visual because there's no content
+ * between them. Real `**bold**` is preserved (something between the
+ * markers); only standalone empty markers on their own line are removed.
+ */
+export function stripEmptyEmphasis(content: string): string {
+    if (!content) return content;
+    return content
+        // ****  / **** / __ on their own line (with optional whitespace)
+        .replace(/^[ \t]*(?:\*{2,}|_{2,})[ \t]*$/gm, "")
+        // **  ** or __  __ — paired markers with only whitespace between
+        .replace(/^[ \t]*(\*{2,}|_{2,})\s*\1[ \t]*$/gm, "")
+        // Collapse any newline run we introduced
+        .replace(/\n{3,}/g, "\n\n");
+}
+
 export function cleanInsightsContent(content: string): string {
     if (!content) return content;
     const parts = content.split(/^(##\s+.+)$/m);
     if (parts.length <= 1) {
-        return stripTrailingProseKeywordsOnly(content);
+        return stripEmptyEmphasis(stripTrailingProseKeywordsOnly(content));
     }
     const out: string[] = [];
-    if (parts[0]) out.push(stripTrailingProseKeywordsOnly(parts[0]));
+    if (parts[0]) out.push(stripEmptyEmphasis(stripTrailingProseKeywordsOnly(parts[0])));
     let i = 1;
     while (i < parts.length) {
         const headingLine = parts[i] ?? "";
         const body = parts[i + 1] ?? "";
         const titleMatch = /^##\s+(.+)$/.exec(headingLine.trim());
         const title = titleMatch?.[1]?.trim();
-        const cleaned = stripTrailingProse(body, title);
+        const cleaned = stripEmptyEmphasis(stripTrailingProse(body, title));
         out.push(headingLine);
         if (cleaned) out.push(cleaned);
         i += 2;

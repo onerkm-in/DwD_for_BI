@@ -2642,20 +2642,41 @@ app.post('/supervisor/conversations/start', async (req, res) => {
         //   2. ChatAgentResponse        → data.messages[<last assistant>].content
         //   3. Mosaic legacy output     → data.output.content
         //   4. Bare content string      → data.content
-        // Falls back to stringifying the whole payload as a debug aid.
+        // When the agent returns an empty assistant message (which happens
+        // on intermediate stage hits where the LLM punted), surface a
+        // friendly "no content" sentinel rather than dumping raw JSON to
+        // the visual — that JSON used to surface inside RISKS / etc.
         const convId  = data.conversation_id || `sv-${Date.now()}`;
         const msgId   = data.message_id      || `sv-msg-${Date.now()}`;
         let answer = data.choices?.[0]?.message?.content
                   || data.output?.content
                   || data.content;
+        let agentReturnedEmpty = false;
         if (!answer && Array.isArray(data.messages) && data.messages.length) {
             // ChatAgentResponse — take the last assistant message
             const lastAssistant = [...data.messages].reverse().find(
                 m => m && (m.role === 'assistant' || !m.role)
             );
-            answer = lastAssistant?.content;
+            const candidate = lastAssistant?.content;
+            if (typeof candidate === 'string' && candidate.trim().length > 0) {
+                answer = candidate;
+            } else if (candidate !== undefined) {
+                // Assistant message present but content is empty / whitespace.
+                agentReturnedEmpty = true;
+            }
         }
-        if (!answer) answer = JSON.stringify(data);
+        if (!answer) {
+            if (agentReturnedEmpty || (Array.isArray(data.messages) && data.messages.length)) {
+                // Don't leak the raw upstream payload into the visual.
+                // Log it here so engineers can still debug from proxy.out.log.
+                console.warn(`[supervisor/start] empty assistant content from agent — payload sample:`, JSON.stringify(data).slice(0, 500));
+                answer = `_(The supervisor agent returned no content for this stage. Try simplifying the question, or re-run the stage.)_`;
+            } else {
+                // Truly unknown shape — fall back to stringifying as a debug aid.
+                console.warn(`[supervisor/start] unrecognised response shape — stringifying:`, JSON.stringify(data).slice(0, 500));
+                answer = JSON.stringify(data);
+            }
+        }
 
         storeConversation(convId, resolved.profile.endpoint, resolved.name);
         console.log(`[supervisor/start] profile=${resolved.name} conv=${convId}`);
