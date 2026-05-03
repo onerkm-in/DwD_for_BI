@@ -259,7 +259,7 @@ class ConnectionGroup extends FormattingSettingsGroup {
     host = new formattingSettings.TextInput({
         name: "host",
         displayName: "Databricks Workspace URL",
-        description: "Required for Databricks Genie via Proxy, Direct, and Databricks AI Gateway modes. Full HTTPS URL of your Databricks workspace, e.g. https://dbc-abc123.cloud.databricks.com  (no trailing slash). Not needed for Azure OpenAI or AWS Bedrock.",
+        description: "Required for the Databricks AI backend via Proxy, Direct, and Databricks AI Gateway modes. Full HTTPS URL of your Databricks workspace, e.g. https://dbc-abc123.cloud.databricks.com  (no trailing slash). Not needed for Azure OpenAI or AWS Bedrock.",
         placeholder: "https://dbc-<id>.cloud.databricks.com",
         value: ""
     });
@@ -267,7 +267,7 @@ class ConnectionGroup extends FormattingSettingsGroup {
     apiBaseUrl = new formattingSettings.TextInput({
         name: "apiBaseUrl",
         displayName: "Proxy URL",
-        description: "Required for Proxy, Genie Supervisor Agent, Azure OpenAI, and AWS Bedrock modes. Local UniBridge AI Proxy: 127.0.0.1:8787 (use http in browser, https for hosted). Leave blank for Direct mode. Databricks AI Gateway uses the Workspace URL instead.",
+        description: "Required for Proxy, AI Supervisor Agent, Azure OpenAI, and AWS Bedrock modes. Local UniBridge AI Proxy: 127.0.0.1:8787 (use http in browser, https for hosted). Leave blank for Direct mode. Databricks AI Gateway uses the Workspace URL instead.",
         placeholder: "https://your-proxy-host",
         value: ""
     });
@@ -275,15 +275,15 @@ class ConnectionGroup extends FormattingSettingsGroup {
     assistantProfile = new formattingSettings.TextInput({
         name: "assistantProfile",
         displayName: "Proxy Profile Name",
-        description: "Proxy mode only · Optional. Name of a specific profile in the proxy's config.json — used when one proxy serves multiple workspaces or Genie Spaces. Leave blank to use the default profile.",
+        description: "Proxy mode only · Optional. Name of a specific profile in the proxy's config.json — used when one proxy serves multiple workspaces or AI workspaces. Leave blank to use the default profile.",
         placeholder: "default",
         value: ""
     });
 
     spaceId = new formattingSettings.TextInput({
         name: "spaceId",
-        displayName: "Genie Space ID",
-        description: "Required for Databricks Genie Direct and Databricks AI Gateway modes. The Genie Space identifier from your Databricks workspace — looks like 01f1xxxxxxxxxxxxxxxxxxxxxxxx. In Proxy mode the profile provides this automatically.",
+        displayName: "AI Workspace ID",
+        description: "Required for Databricks Direct and Databricks AI Gateway modes. The AI workspace identifier from your Databricks workspace — looks like 01f1xxxxxxxxxxxxxxxxxxxxxxxx. In Proxy mode the profile provides this automatically.",
         placeholder: "01f1••••••••••••••••••••••••••••",
         value: ""
     });
@@ -331,14 +331,14 @@ class ConnectionGroup extends FormattingSettingsGroup {
 // Connection Mode, this points to a server-side AI supervisor orchestrator.
 class SupervisorGroup extends FormattingSettingsGroup {
     name = "supervisor";
-    displayName = "🧠 1c · Genie Supervisor Agent";
-    description = "Configure the supervisor logic. The supervisor synthesises answers from multiple Genie spaces into a single unified response (Fusion). You can customize the synthesis prompt and pick which space/profile performs the synthesis.";
+    displayName = "🧠 1c · AI Supervisor Agent";
+    description = "Configure the supervisor logic. The supervisor synthesises answers from multiple AI workspaces into a single unified response (Fusion). You can customize the synthesis prompt and pick which space/profile performs the synthesis.";
     visible = false;
 
     supervisorEndpoint = new formattingSettings.TextInput({
         name: "supervisorEndpoint",
-        displayName: "Genie Supervisor Agent Endpoint",
-        description: "Supervisor mode only. URL of the Databricks Mosaic AI serving endpoint that acts as the supervisor orchestrator. The proxy forwards questions here; the supervisor queries the appropriate Genie spaces and returns a unified answer.",
+        displayName: "AI Supervisor Agent Endpoint",
+        description: "Supervisor mode only. URL of the Databricks Mosaic AI serving endpoint that acts as the supervisor orchestrator. The proxy forwards questions here; the supervisor queries the appropriate AI workspaces and returns a unified answer.",
         placeholder: "https://dbc-xxx.cloud.databricks.com/serving-endpoints/dwd-supervisor/invocations",
         value: ""
     });
@@ -354,7 +354,7 @@ class SupervisorGroup extends FormattingSettingsGroup {
     supervisorSynthesisProfile = new formattingSettings.TextInput({
         name: "supervisorSynthesisProfile",
         displayName: "Synthesis Profile / Space ID",
-        description: "The proxy profile or Genie space ID used to perform the synthesis call. Defaults to the primary space ('space1'). Using a more capable model for synthesis can improve fusion quality.",
+        description: "The proxy profile or AI workspace ID used to perform the synthesis call. Defaults to the primary space ('space1'). Using a more capable model for synthesis can improve fusion quality.",
         placeholder: "space1",
         value: ""
     });
@@ -391,7 +391,7 @@ class SupervisorGroup extends FormattingSettingsGroup {
 class SecurityGroup extends FormattingSettingsGroup {
     name = "securityPosture";
     displayName = "🔒 2 · Security & Auth";
-    description = "Declare the authentication model and Unity Catalog governance in place downstream of Genie. These controls update the header security badge and add governance hints to every Genie prompt — they do not enforce access control on their own.";
+    description = "Declare the authentication model and Unity Catalog governance in place downstream of the AI. These controls update the header security badge and add governance hints to every AI prompt — they do not enforce access control on their own.";
     visible = false;
 
     authMode = new formattingSettings.ItemDropdown({
@@ -408,14 +408,14 @@ class SecurityGroup extends FormattingSettingsGroup {
     ucRowFiltersEnforced = new formattingSettings.ToggleSwitch({
         name: "ucRowFiltersEnforced",
         displayName: "Unity Catalog Row Filters Active",
-        description: "Turn ON when the Unity Catalog tables Genie reads have ROW FILTER functions applied (e.g. keyed on current_user()). This updates the header badge from 'Scope-only' to 'Row-filtered' and adds a per-user data access hint to every Genie prompt.",
+        description: "Turn ON when the Unity Catalog tables the AI reads have ROW FILTER functions applied (e.g. keyed on current_user()). This updates the header badge from 'Scope-only' to 'Row-filtered' and adds a per-user data access hint to every AI prompt.",
         value: false
     });
 
     ucColumnMasksEnforced = new formattingSettings.ToggleSwitch({
         name: "ucColumnMasksEnforced",
         displayName: "Unity Catalog Column Masks Active",
-        description: "Turn ON when Unity Catalog column masks hide or redact restricted columns for non-privileged users. Updates the header badge and adds a column-governance hint to Genie prompts.",
+        description: "Turn ON when Unity Catalog column masks hide or redact restricted columns for non-privileged users. Updates the header badge and adds a column-governance hint to AI prompts.",
         value: false
     });
 
@@ -429,21 +429,21 @@ class SecurityGroup extends FormattingSettingsGroup {
 // control — only the typed question and your instructions are sent.
 class InstructionsGroup extends FormattingSettingsGroup {
     name = "instructions";
-    displayName = "📋 3 · Genie Instructions";
-    description = "Control what Genie sees alongside each question: field schema hints, business rules, and whether Power BI filter context (dimensions, measures, active filters) is included in the prompt.";
+    displayName = "📋 3 · AI Instructions";
+    description = "Control what the AI sees alongside each question: field schema hints, business rules, and whether Power BI filter context (dimensions, measures, active filters) is included in the prompt.";
     visible = false;
 
     sendContextToGenie = new formattingSettings.ToggleSwitch({
         name: "sendContextToGenie",
-        displayName: "Send Report Context to Genie",
-        description: "ON (default): Power BI dimensions, measures, and active filter values are included in every Genie prompt — enables scope-aware answers. OFF: only the typed question and the Domain Instructions below are sent. Turn OFF for stricter data privacy or when context is not relevant.",
+        displayName: "Send Report Context to AI",
+        description: "ON (default): Power BI dimensions, measures, and active filter values are included in every AI prompt — enables scope-aware answers. OFF: only the typed question and the Domain Instructions below are sent. Turn OFF for stricter data privacy or when context is not relevant.",
         value: true
     });
 
     genieFields = new formattingSettings.TextArea({
         name: "genieFields",
-        displayName: "Genie Space Fields  (optional override)",
-        description: "Optional. Comma- or line-separated field names from your Genie metric view. When filled, the visual checks whether the fields bound in Power BI match this list and shows an amber warning badge if they diverge. Aggregation prefixes like 'Sum of' are ignored, so 'Sum of Sales' matches 'sales'. Leave blank to skip validation.",
+        displayName: "AI4PBI Fields  (optional override)",
+        description: "Optional. Comma- or line-separated field names from your AI metric view. When filled, the visual checks whether the fields bound in Power BI match this list and shows an amber warning badge if they diverge. Aggregation prefixes like 'Sum of' are ignored, so 'Sum of Sales' matches 'sales'. Leave blank to skip validation.",
         placeholder: "Country, Region, Sales, Profit, Quantity",
         value: ""
     });
@@ -451,7 +451,7 @@ class InstructionsGroup extends FormattingSettingsGroup {
     domainGuidance = new formattingSettings.TextArea({
         name: "domainGuidance",
         displayName: "Domain-Specific Instructions  (optional)",
-        description: "Business rules, KPI definitions, and query hints sent to Genie on the first turn of each session. Supports a '## Formatting Standards' markdown table to control how numbers appear in charts and tables. Cap ~8 000 characters (~3 pages). For longer, persistent guidance use the Genie Space's own General Instructions in Databricks — it persists across reports and does not cost tokens per turn.",
+        description: "Business rules, KPI definitions, and query hints sent to the AI on the first turn of each session. Supports a '## Formatting Standards' markdown table to control how numbers appear in charts and tables. Cap ~8 000 characters (~3 pages). For longer, persistent guidance use the upstream AI workspace's own General Instructions in Databricks — it persists across reports and does not cost tokens per turn.",
         placeholder: "## Business Rules\n- Revenue = Net Sales after returns\n- Use FISCAL_YEAR not CALENDAR_YEAR\n\n## Formatting Standards\n| Range      | Format   | Example  |\n|------------|----------|----------|\n| < 1 000    | #,###.## | 567.89   |\n| ≥ 1 000    | #,###    | 12 345   |\n| ≥ 1 000 000 | #.#M    | 3.2M     |",
         value: ""
     });
@@ -628,7 +628,7 @@ class InsightsGroup extends FormattingSettingsGroup {
     insightsCacheTtlMinutes = new formattingSettings.ItemDropdown({
         name: "insightsCacheTtlMinutes",
         displayName: "AI Insights cache TTL",
-        description: "How long a generated AI Insights run is cached in memory + browser localStorage so PBI page-switches don't re-trigger the 5-stage Genie pipeline. Default 30 minutes — set to 0 to disable caching for fast-moving data, or extend for stable scopes.",
+        description: "How long a generated AI Insights run is cached in memory + browser localStorage so PBI page-switches don't re-trigger the 5-stage AI pipeline. Default 30 minutes — set to 0 to disable caching for fast-moving data, or extend for stable scopes.",
         items: [
             { value: "0",   displayName: "Disabled (always re-run)" },
             { value: "5",   displayName: "5 minutes" },
@@ -810,20 +810,20 @@ class HeaderGroup extends FormattingSettingsGroup {
 class KnowledgeBaseGroup extends FormattingSettingsGroup {
     name = "knowledgeBase";
     displayName = "🧠 6 · Analytics Knowledge Base";
-    description = "Built-in analytics intelligence injected into every Genie prompt. Helps Genie choose the right chart type, apply statistical best practices, and structure responses following reporting standards. Toggle off sections to reduce prompt size if needed.";
+    description = "Built-in analytics intelligence injected into every AI prompt. Helps the AI choose the right chart type, apply statistical best practices, and structure responses following reporting standards. Toggle off sections to reduce prompt size if needed.";
     visible = false;
 
     kbEnabled = new formattingSettings.ToggleSwitch({
         name: "kbEnabled",
         displayName: "Enable Analytics Intelligence",
-        description: "When ON, the visual injects analytics best-practice rules into Genie prompts — improving chart recommendations, statistical accuracy, and response structure. Turn OFF to send only your domain guidance and report context.",
+        description: "When ON, the visual injects analytics best-practice rules into AI prompts — improving chart recommendations, statistical accuracy, and response structure. Turn OFF to send only your domain guidance and report context.",
         value: true
     });
 
     kbChartRules = new formattingSettings.ToggleSwitch({
         name: "kbChartRules",
         displayName: "Chart Selection Rules",
-        description: "Inject chart-type decision rules: which chart to use for comparison, composition, distribution, correlation, flow. Helps Genie recommend the right visualisation when asked.",
+        description: "Inject chart-type decision rules: which chart to use for comparison, composition, distribution, correlation, flow. Helps the AI recommend the right visualisation when asked.",
         value: true
     });
 
@@ -864,7 +864,7 @@ class DeveloperGroup extends FormattingSettingsGroup {
     showSql = new formattingSettings.ToggleSwitch({
         name: "showSql",
         displayName: "Show Generated SQL",
-        description: "Displays the SQL query Genie generated for each answer beneath the response. Useful for analysts and developers verifying query accuracy. Has no effect when Connection Mode is Azure OpenAI or AWS Bedrock.",
+        description: "Displays the SQL query the AI generated for each answer beneath the response. Useful for analysts and developers verifying query accuracy. Has no effect when Connection Mode is Azure OpenAI or AWS Bedrock.",
         value: false
     });
 
@@ -885,7 +885,7 @@ class DeveloperGroup extends FormattingSettingsGroup {
     allowReportActions = new formattingSettings.ToggleSwitch({
         name: "allowReportActions",
         displayName: "Allow Visual to Apply Report Filters",
-        description: "When ON, guided filter selections inside the visual can push filters to the surrounding Power BI report page. When OFF, filters affect only the Genie context — the report page stays unchanged.",
+        description: "When ON, guided filter selections inside the visual can push filters to the surrounding Power BI report page. When OFF, filters affect only the AI context — the report page stays unchanged.",
         value: true
     });
 
@@ -905,13 +905,13 @@ class DeveloperGroup extends FormattingSettingsGroup {
 // Setup tab Section G; never shown in the format pane (visible: false).
 class GenieSpaceSyncGroup extends FormattingSettingsGroup {
     name = "genieSpaceSync";
-    displayName = "🔁 8 · Genie Space Sync";
-    description = "Local edits to the upstream Genie space (text instructions, sample questions, trusted SQL examples). Edited from the Setup tab Section G. Stored as JSON strings.";
+    displayName = "🔁 8 · AI Workspace Sync";
+    description = "Local edits to the upstream AI workspace (text instructions, sample questions, trusted SQL examples). Edited from the Setup tab Section G. Stored as JSON strings.";
     visible = false;
 
     genieTextInstructionsJson = new formattingSettings.TextInput({
         name: "genieTextInstructionsJson",
-        displayName: "Genie text instructions (JSON)",
+        displayName: "AI text instructions (JSON)",
         description: "JSON-stringified array of {id, content[]} entries. Edited via Setup tab Section G.1.",
         placeholder: "[]",
         value: ""
@@ -936,7 +936,7 @@ class GenieSpaceSyncGroup extends FormattingSettingsGroup {
     lastSpaceSyncAt = new formattingSettings.NumUpDown({
         name: "lastSpaceSyncAt",
         displayName: "Last space sync (epoch ms)",
-        description: "Timestamp of the last write-through to the upstream Genie space. 0 = never written.",
+        description: "Timestamp of the last write-through to the upstream AI workspace. 0 = never written.",
         value: 0
     });
 
@@ -955,7 +955,7 @@ class GenieSpaceSyncGroup extends FormattingSettingsGroup {
 class MultiSpaceGroup extends FormattingSettingsGroup {
     name = "multiSpace";
     displayName = "🔗 1b · Additional Spaces";
-    description = "Connect to up to 9 additional Genie Spaces (10 total counting the primary). Set a Label to activate each space — it appears as a tab in the visual header. All spaces share the same Connection Mode and Proxy URL. Leave Host and Token blank to inherit from the primary connection.";
+    description = "Connect to up to 9 additional AI workspaces (10 total counting the primary). Set a Label to activate each space — it appears as a tab in the visual header. All spaces share the same Connection Mode and Proxy URL. Leave Host and Token blank to inherit from the primary connection.";
     visible = false;
 
     multiSpaceEnabled = new formattingSettings.ToggleSwitch({
@@ -973,7 +973,7 @@ class MultiSpaceGroup extends FormattingSettingsGroup {
     multiSpaceCount = new formattingSettings.ItemDropdown({
         name: "multiSpaceCount",
         displayName: "Additional Spaces (count)",
-        description: "How many additional Genie Spaces to expose (1-9, primary excluded). The Setup form reveals only the matching number of slots so authors aren't overwhelmed with empty fields. Defaults to 3 for compatibility with existing reports.",
+        description: "How many additional AI workspaces to expose (1-9, primary excluded). The Setup form reveals only the matching number of slots so authors aren't overwhelmed with empty fields. Defaults to 3 for compatibility with existing reports.",
         items: [
             { value: "1", displayName: "1 additional" },
             { value: "2", displayName: "2 additional" },
@@ -1005,8 +1005,8 @@ class MultiSpaceGroup extends FormattingSettingsGroup {
     });
     space2SpaceId = new formattingSettings.TextInput({
         name: "space2SpaceId",
-        displayName: "Space 2 · Genie Space ID",
-        description: "Genie Space identifier for Direct or Gateway mode. In Proxy mode the profile carries this — leave blank.",
+        displayName: "Space 2 · AI Workspace ID",
+        description: "AI workspace identifier for Direct or Gateway mode. In Proxy mode the profile carries this — leave blank.",
         placeholder: "01f1••••••••••••••••••••••••••••",
         value: ""
     });
@@ -1042,8 +1042,8 @@ class MultiSpaceGroup extends FormattingSettingsGroup {
     });
     space3SpaceId = new formattingSettings.TextInput({
         name: "space3SpaceId",
-        displayName: "Space 3 · Genie Space ID",
-        description: "Genie Space identifier for Direct or Gateway mode. Leave blank in Proxy mode.",
+        displayName: "Space 3 · AI Workspace ID",
+        description: "AI workspace identifier for Direct or Gateway mode. Leave blank in Proxy mode.",
         placeholder: "01f1••••••••••••••••••••••••••••",
         value: ""
     });
@@ -1079,8 +1079,8 @@ class MultiSpaceGroup extends FormattingSettingsGroup {
     });
     space4SpaceId = new formattingSettings.TextInput({
         name: "space4SpaceId",
-        displayName: "Space 4 · Genie Space ID",
-        description: "Genie Space identifier for Direct or Gateway mode. Leave blank in Proxy mode.",
+        displayName: "Space 4 · AI Workspace ID",
+        description: "AI workspace identifier for Direct or Gateway mode. Leave blank in Proxy mode.",
         placeholder: "01f1••••••••••••••••••••••••••••",
         value: ""
     });
@@ -1106,37 +1106,37 @@ class MultiSpaceGroup extends FormattingSettingsGroup {
     // the format pane (operational settings live in Setup).
     space5Label = new formattingSettings.TextInput({ name: "space5Label", displayName: "Space 5 · Label", description: "Short display name. Leave blank to disable Space 5.", placeholder: "e.g. Compliance", value: "" });
     space5AssistantProfile = new formattingSettings.TextInput({ name: "space5AssistantProfile", displayName: "Space 5 · Proxy Profile", description: "Proxy profile name. Leave blank for the default.", placeholder: "default", value: "" });
-    space5SpaceId = new formattingSettings.TextInput({ name: "space5SpaceId", displayName: "Space 5 · Genie Space ID", description: "Direct/Gateway only.", placeholder: "01f1••••••••••••••••••••••••••••", value: "" });
+    space5SpaceId = new formattingSettings.TextInput({ name: "space5SpaceId", displayName: "Space 5 · AI Workspace ID", description: "Direct/Gateway only.", placeholder: "01f1••••••••••••••••••••••••••••", value: "" });
     space5Host = new formattingSettings.TextInput({ name: "space5Host", displayName: "Space 5 · Workspace URL  (optional)", description: "Inherits primary if blank.", placeholder: "(inherits primary)", value: "" });
     space5Token = new formattingSettings.TextInput({ name: "space5Token", displayName: "Space 5 · Access Token  (optional)", description: "Inherits primary if blank. Direct mode only.", placeholder: "(inherits primary)", value: "" });
 
     space6Label = new formattingSettings.TextInput({ name: "space6Label", displayName: "Space 6 · Label", description: "Short display name. Leave blank to disable Space 6.", placeholder: "e.g. Marketing", value: "" });
     space6AssistantProfile = new formattingSettings.TextInput({ name: "space6AssistantProfile", displayName: "Space 6 · Proxy Profile", description: "Proxy profile name. Leave blank for the default.", placeholder: "default", value: "" });
-    space6SpaceId = new formattingSettings.TextInput({ name: "space6SpaceId", displayName: "Space 6 · Genie Space ID", description: "Direct/Gateway only.", placeholder: "01f1••••••••••••••••••••••••••••", value: "" });
+    space6SpaceId = new formattingSettings.TextInput({ name: "space6SpaceId", displayName: "Space 6 · AI Workspace ID", description: "Direct/Gateway only.", placeholder: "01f1••••••••••••••••••••••••••••", value: "" });
     space6Host = new formattingSettings.TextInput({ name: "space6Host", displayName: "Space 6 · Workspace URL  (optional)", description: "Inherits primary if blank.", placeholder: "(inherits primary)", value: "" });
     space6Token = new formattingSettings.TextInput({ name: "space6Token", displayName: "Space 6 · Access Token  (optional)", description: "Inherits primary if blank. Direct mode only.", placeholder: "(inherits primary)", value: "" });
 
     space7Label = new formattingSettings.TextInput({ name: "space7Label", displayName: "Space 7 · Label", description: "Short display name. Leave blank to disable Space 7.", placeholder: "e.g. Logistics", value: "" });
     space7AssistantProfile = new formattingSettings.TextInput({ name: "space7AssistantProfile", displayName: "Space 7 · Proxy Profile", description: "Proxy profile name. Leave blank for the default.", placeholder: "default", value: "" });
-    space7SpaceId = new formattingSettings.TextInput({ name: "space7SpaceId", displayName: "Space 7 · Genie Space ID", description: "Direct/Gateway only.", placeholder: "01f1••••••••••••••••••••••••••••", value: "" });
+    space7SpaceId = new formattingSettings.TextInput({ name: "space7SpaceId", displayName: "Space 7 · AI Workspace ID", description: "Direct/Gateway only.", placeholder: "01f1••••••••••••••••••••••••••••", value: "" });
     space7Host = new formattingSettings.TextInput({ name: "space7Host", displayName: "Space 7 · Workspace URL  (optional)", description: "Inherits primary if blank.", placeholder: "(inherits primary)", value: "" });
     space7Token = new formattingSettings.TextInput({ name: "space7Token", displayName: "Space 7 · Access Token  (optional)", description: "Inherits primary if blank. Direct mode only.", placeholder: "(inherits primary)", value: "" });
 
     space8Label = new formattingSettings.TextInput({ name: "space8Label", displayName: "Space 8 · Label", description: "Short display name. Leave blank to disable Space 8.", placeholder: "e.g. Quality", value: "" });
     space8AssistantProfile = new formattingSettings.TextInput({ name: "space8AssistantProfile", displayName: "Space 8 · Proxy Profile", description: "Proxy profile name. Leave blank for the default.", placeholder: "default", value: "" });
-    space8SpaceId = new formattingSettings.TextInput({ name: "space8SpaceId", displayName: "Space 8 · Genie Space ID", description: "Direct/Gateway only.", placeholder: "01f1••••••••••••••••••••••••••••", value: "" });
+    space8SpaceId = new formattingSettings.TextInput({ name: "space8SpaceId", displayName: "Space 8 · AI Workspace ID", description: "Direct/Gateway only.", placeholder: "01f1••••••••••••••••••••••••••••", value: "" });
     space8Host = new formattingSettings.TextInput({ name: "space8Host", displayName: "Space 8 · Workspace URL  (optional)", description: "Inherits primary if blank.", placeholder: "(inherits primary)", value: "" });
     space8Token = new formattingSettings.TextInput({ name: "space8Token", displayName: "Space 8 · Access Token  (optional)", description: "Inherits primary if blank. Direct mode only.", placeholder: "(inherits primary)", value: "" });
 
     space9Label = new formattingSettings.TextInput({ name: "space9Label", displayName: "Space 9 · Label", description: "Short display name. Leave blank to disable Space 9.", placeholder: "e.g. R&D", value: "" });
     space9AssistantProfile = new formattingSettings.TextInput({ name: "space9AssistantProfile", displayName: "Space 9 · Proxy Profile", description: "Proxy profile name. Leave blank for the default.", placeholder: "default", value: "" });
-    space9SpaceId = new formattingSettings.TextInput({ name: "space9SpaceId", displayName: "Space 9 · Genie Space ID", description: "Direct/Gateway only.", placeholder: "01f1••••••••••••••••••••••••••••", value: "" });
+    space9SpaceId = new formattingSettings.TextInput({ name: "space9SpaceId", displayName: "Space 9 · AI Workspace ID", description: "Direct/Gateway only.", placeholder: "01f1••••••••••••••••••••••••••••", value: "" });
     space9Host = new formattingSettings.TextInput({ name: "space9Host", displayName: "Space 9 · Workspace URL  (optional)", description: "Inherits primary if blank.", placeholder: "(inherits primary)", value: "" });
     space9Token = new formattingSettings.TextInput({ name: "space9Token", displayName: "Space 9 · Access Token  (optional)", description: "Inherits primary if blank. Direct mode only.", placeholder: "(inherits primary)", value: "" });
 
     space10Label = new formattingSettings.TextInput({ name: "space10Label", displayName: "Space 10 · Label", description: "Short display name. Leave blank to disable Space 10.", placeholder: "e.g. Strategy", value: "" });
     space10AssistantProfile = new formattingSettings.TextInput({ name: "space10AssistantProfile", displayName: "Space 10 · Proxy Profile", description: "Proxy profile name. Leave blank for the default.", placeholder: "default", value: "" });
-    space10SpaceId = new formattingSettings.TextInput({ name: "space10SpaceId", displayName: "Space 10 · Genie Space ID", description: "Direct/Gateway only.", placeholder: "01f1••••••••••••••••••••••••••••", value: "" });
+    space10SpaceId = new formattingSettings.TextInput({ name: "space10SpaceId", displayName: "Space 10 · AI Workspace ID", description: "Direct/Gateway only.", placeholder: "01f1••••••••••••••••••••••••••••", value: "" });
     space10Host = new formattingSettings.TextInput({ name: "space10Host", displayName: "Space 10 · Workspace URL  (optional)", description: "Inherits primary if blank.", placeholder: "(inherits primary)", value: "" });
     space10Token = new formattingSettings.TextInput({ name: "space10Token", displayName: "Space 10 · Access Token  (optional)", description: "Inherits primary if blank. Direct mode only.", placeholder: "(inherits primary)", value: "" });
 

@@ -1568,7 +1568,7 @@ function App(props: AppProps) {
     const handleSpaceSwitch = useCallback((key: SpaceKey) => {
         if (key === activeSpaceKey) return;
         setActiveSpaceKey(key);
-        logSession("INFO", `Switched Genie Space: ${key}`);
+        logSession("INFO", `Switched AI workspace: ${key}`);
     }, [activeSpaceKey, logSession]);
 
     // ── AI Insights runner ────────────────────────────────────────────────────
@@ -1599,8 +1599,8 @@ function App(props: AppProps) {
             status: "RUNNING",
             content: "",
             viewMode: "narrative",
-            currentStatus: "Connecting to Genie…",
-            statusSteps: ["Connecting to Genie…"]
+            currentStatus: "Connecting to AI…",
+            statusSteps: ["Connecting to AI…"]
         });
 
         // 49.19 / IDEA-037 phase 3 — mode-driven priority chain for AI Insights:
@@ -2372,13 +2372,13 @@ function App(props: AppProps) {
                     );
                 })()}
                 {props.settings.multiSpaceEnabled && activeSpaces.length > 1 && (
-                    <div className="gn-space-tabs" role="group" aria-label="Genie Space">
+                    <div className="gn-space-tabs" role="group" aria-label="AI workspace">
                         {compact ? (
                             <select
                                 className="gn-space-select"
                                 value={activeSpaceKey}
                                 onChange={e => handleSpaceSwitch(e.target.value as SpaceKey)}
-                                aria-label="Select Genie Space"
+                                aria-label="Select AI workspace"
                             >
                                 {activeSpaces.map(space => (
                                     <option key={space.key} value={space.key}>{space.label}</option>
@@ -3076,7 +3076,7 @@ function App(props: AppProps) {
                                             key={`fu-${i}`}
                                             className="gn-pill gn-pill--from-insights"
                                             disabled={!isConfigured || busy}
-                                            title={`${q}\n\n✨ Carried over from AI Insights — will continue the same Genie conversation`}
+                                            title={`${q}\n\n✨ Carried over from AI Insights — will continue the same AI conversation`}
                                             onClick={() => {
                                                 // BUG-017: continue the Insights stage-1 conversation
                                                 // rather than starting fresh. Pre-seed conversationMap
@@ -3557,7 +3557,7 @@ function SetupPanel(props: {
                 <div>
                     <span className="gn-setup-kicker">Author setup</span>
                     <h3>Connection Summary</h3>
-                    <p>Operational Genie settings have moved from the Power BI format pane into this setup flow. Click Edit to update the connection configuration.</p>
+                    <p>Operational AI settings have moved from the Power BI format pane into this setup flow. Click Edit to update the connection configuration.</p>
                 </div>
                 <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "8px" }}>
                     <span className={`gn-setup-status gn-setup-status--${props.status.level}`}>{props.status.label}</span>
@@ -3658,7 +3658,7 @@ function ProxyStatusBanner(props: {
                 <span className="gn-proxy-banner-dot gn-proxy-banner-dot--neutral" aria-hidden="true" />
                 <div className="gn-proxy-banner-text">
                     <strong>Direct mode (dev/demo)</strong>
-                    <span>No proxy in the loop — the visual calls Databricks Genie directly with the configured PAT.</span>
+                    <span>No proxy in the loop — the visual calls the Databricks AI backend directly with the configured PAT.</span>
                 </div>
             </div>
         );
@@ -3882,39 +3882,51 @@ function SetupEditFlow(props: {
                     </div>
                 </header>
                 <div className="gn-setup-form">
-                    {fieldByName.has("apiBaseUrl") && (
+                    {fieldByName.has("apiBaseUrl") && (() => {
+                        const req = !!fieldByName.get("apiBaseUrl")!.required;
+                        return (
                         <div className="gn-setup-field">
-                            <label>Proxy URL{fieldByName.get("apiBaseUrl")!.required && <span className="gn-setup-required"> *</span>}</label>
+                            <label htmlFor="gn-conn-apiBaseUrl">Proxy URL{req && <><span className="gn-setup-required" aria-hidden="true"> *</span><span className="gn-sr-only"> (required)</span></>}</label>
                             <input
+                                id="gn-conn-apiBaseUrl"
                                 type="text"
                                 value={draft.apiBaseUrl}
                                 onChange={e => setField("apiBaseUrl", e.target.value)}
                                 placeholder={"http" + "://127.0.0.1:8787"}
+                                aria-required={req}
                             />
                             <span className="gn-setup-field-hint">Where the UniBridge AI Proxy is listening. Local default is <code>127.0.0.1:8787</code>.</span>
                         </div>
-                    )}
+                        );
+                    })()}
 
-                    {fieldByName.has("host") && (
+                    {fieldByName.has("host") && (() => {
+                        const req = !!fieldByName.get("host")!.required;
+                        return (
                         <div className="gn-setup-field">
-                            <label>Databricks Workspace URL{fieldByName.get("host")!.required && <span className="gn-setup-required"> *</span>}</label>
+                            <label htmlFor="gn-conn-host">Databricks Workspace URL{req && <><span className="gn-setup-required" aria-hidden="true"> *</span><span className="gn-sr-only"> (required)</span></>}</label>
                             <input
+                                id="gn-conn-host"
                                 type="text"
                                 value={draft.host}
                                 onChange={e => setField("host", e.target.value)}
                                 placeholder="https://adb-123.4.azuredatabricks.net"
+                                aria-required={req}
                             />
                             <span className="gn-setup-field-hint">Full HTTPS URL of your Databricks workspace, no trailing slash.</span>
                         </div>
-                    )}
+                        );
+                    })()}
 
                     {fieldByName.has("assistantProfile") && (
                         <div className="gn-setup-field">
-                            <label>Assistant Profile{fieldByName.get("assistantProfile")!.required && <span className="gn-setup-required"> *</span>}</label>
+                            <label htmlFor="gn-conn-assistantProfile">Assistant Profile{fieldByName.get("assistantProfile")!.required && <><span className="gn-setup-required" aria-hidden="true"> *</span><span className="gn-sr-only"> (required)</span></>}</label>
                             {profiles.length > 0 ? (
                                 <select
+                                    id="gn-conn-assistantProfile"
                                     value={draft.assistantProfile}
                                     onChange={e => setField("assistantProfile", e.target.value)}
+                                    aria-required={!!fieldByName.get("assistantProfile")!.required}
                                 >
                                     <option value="">Select a profile…</option>
                                     {profiles.map(p => {
@@ -3929,10 +3941,12 @@ function SetupEditFlow(props: {
                                 </select>
                             ) : (
                                 <input
+                                    id="gn-conn-assistantProfile"
                                     type="text"
                                     value={draft.assistantProfile}
                                     onChange={e => setField("assistantProfile", e.target.value)}
                                     placeholder="default"
+                                    aria-required={!!fieldByName.get("assistantProfile")!.required}
                                 />
                             )}
                             {isFetchingProfiles && <span className="gn-setup-field-hint">Discovering profiles from the proxy…</span>}
@@ -3948,7 +3962,7 @@ function SetupEditFlow(props: {
 
                     {fieldByName.has("spaceId") && (
                         <div className="gn-setup-field">
-                            <label>Genie Space ID{fieldByName.get("spaceId")!.required && <span className="gn-setup-required"> *</span>}</label>
+                            <label>AI Workspace ID{fieldByName.get("spaceId")!.required && <span className="gn-setup-required"> *</span>}</label>
                             <input
                                 type="text"
                                 value={draft.spaceId}

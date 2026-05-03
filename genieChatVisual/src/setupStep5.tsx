@@ -111,8 +111,8 @@ const SECTION_0: FieldMeta[] = [
 const SECTION_A: FieldMeta[] = [
     {
         name: "genieFields", section: "A",
-        label: "Genie Space Fields",
-        hint: "Shared field allowlist used by BOTH AI Insights and Chat. Comma- or line-separated field names from your Genie metric view. Visual checks PBI bindings against this list and surfaces missing-binding warnings.",
+        label: "AI4PBI Fields",
+        hint: "Shared field allowlist used by BOTH AI Insights and Chat. Comma- or line-separated field names from your AI metric view. Visual checks PBI bindings against this list and surfaces missing-binding warnings.",
         example: "Country, Region, Sales, Profit, Quantity",
         defaultValue: "",
         preview: d => {
@@ -136,7 +136,7 @@ const SECTION_A: FieldMeta[] = [
     },
     {
         name: "sendContextToGenie", section: "A",
-        label: "Send report context to Genie",
+        label: "Send report context to AI",
         hint: "Applies to BOTH AI Insights stage prompts and Chat. ON: Power BI dimensions, measures, and active filters are appended to every prompt so the AI knows the bound scope. OFF: only the typed question + your instructions are sent.",
         defaultValue: true,
     },
@@ -353,7 +353,7 @@ function buildMultiSpaceSlots(): FieldMeta[] {
         });
         out.push({
             name: `space${n}SpaceId` as keyof SetupDraft, section: "D",
-            label: `Space ${n} · Genie Space ID`,
+            label: `Space ${n} · AI Workspace ID`,
             hint: "Required for Direct/Gateway transports. In Proxy mode the profile resolves this server-side.",
             example: "01f1••••••••••••••••••••••••••••",
             defaultValue: "",
@@ -415,7 +415,7 @@ const SECTION_E: FieldMeta[] = [
     {
         name: "supervisorSynthesisProfile", section: "E",
         label: "Synthesis profile / space ID",
-        hint: "For the proxy-side local supervisor (Chat fan-out + fusion). Profile or Genie space ID that performs the synthesis call. (Chat-tab only.)",
+        hint: "For the proxy-side local supervisor (Chat fan-out + fusion). Profile or AI workspace ID that performs the synthesis call. (Chat-tab only.)",
         example: "space1 (default)",
         defaultValue: "",
     },
@@ -436,16 +436,16 @@ const SECTION_E: FieldMeta[] = [
 
 const SECTION_F: FieldMeta[] = [
     { name: "devMode",            section: "F", label: "Developer mode",                       hint: "Shows the on-canvas diagnostics panel. Turn OFF before publishing.",               defaultValue: false },
-    { name: "showSql",            section: "F", label: "Show generated SQL",                   hint: "Display the SQL Genie generated. No effect for Azure OpenAI / Bedrock modes.",     noOp: ["azure-openai", "bedrock"], defaultValue: false },
+    { name: "showSql",            section: "F", label: "Show generated SQL",                   hint: "Display the SQL the AI generated. No effect for Azure OpenAI / Bedrock modes.",     noOp: ["azure-openai", "bedrock"], defaultValue: false },
     { name: "showTrace",          section: "F", label: "Show routing trace",                   hint: "Surface proxy routing details. Only meaningful in Proxy mode — ignored in Direct.", noOp: ["direct"], defaultValue: false },
     { name: "showGuidedFilters",  section: "F", label: "Show guided filter bar",               hint: "Filter selector below the chat area. Intended for authoring + testing.",            defaultValue: false },
     { name: "allowReportActions", section: "F", label: "Allow visual to apply report filters", hint: "When ON, guided filters can push to the surrounding PBI page.",                     defaultValue: true  },
 ];
 
 const SECTION_G: FieldMeta[] = [
-    { name: "genieTextInstructionsJson", section: "G", label: "Genie text instructions",  hint: "Pushed to the upstream Genie space. Affects BOTH AI Insights and Chat (the space's instructions are used wherever it answers). JSON-stringified array of {id, content[]}.",  defaultValue: "" },
+    { name: "genieTextInstructionsJson", section: "G", label: "AI text instructions",  hint: "Pushed to the upstream AI workspace. Affects BOTH AI Insights and Chat (the workspace's instructions are used wherever it answers). JSON-stringified array of {id, content[]}.",  defaultValue: "" },
     { name: "genieSampleQuestionsJson",  section: "G", label: "AI sample questions",      hint: "Curated suggestions surfaced in the Chat tab's prompt picker AND used by AI Insights as candidate framings. JSON-stringified array of {id, question[]}.",                       defaultValue: "" },
-    { name: "genieExampleSqlsJson",      section: "G", label: "AI trusted SQL examples",  hint: "Few-shot SQL examples pushed to the upstream Genie space. Improves SQL accuracy for BOTH AI Insights stage queries AND Chat. JSON-stringified array of {id, question, sql, parameters[]}.", defaultValue: "" },
+    { name: "genieExampleSqlsJson",      section: "G", label: "AI trusted SQL examples",  hint: "Few-shot SQL examples pushed to the upstream AI workspace. Improves SQL accuracy for BOTH AI Insights stage queries AND Chat. JSON-stringified array of {id, question, sql, parameters[]}.", defaultValue: "" },
     { name: "lastSpaceSyncAt",           section: "G", label: "Last space sync (epoch ms)", hint: "Timestamp of the last Push-to-AI write. 0 = never synced. Read-only; updated automatically when you click Push.",                                                                  defaultValue: 0 },
 ];
 
@@ -1731,7 +1731,7 @@ export function SetupStep5(props: SetupStep5Props) {
 
     const onLoadFromGenie = async () => {
         setSyncBusy(true);
-        setSyncResult({ kind: "info", msg: "Fetching upstream Genie space…" });
+        setSyncResult({ kind: "info", msg: "Fetching upstream AI workspace…" });
         const res = await fetchSpace({
             connectionMode: draft.connectionMode,
             host: draft.host,
@@ -1757,14 +1757,14 @@ export function SetupStep5(props: SetupStep5Props) {
         setField("genieExampleSqlsJson", ex.length === 0 ? "" : JSON.stringify(ex));
         setSyncResult({
             kind: "ok",
-            msg: `Loaded from "${res.envelope?.title ?? "Genie space"}": ${ti.length} text instruction(s), ${sq.length} sample question(s), ${ex.length} SQL example(s).`,
+            msg: `Loaded from "${res.envelope?.title ?? "AI workspace"}": ${ti.length} text instruction(s), ${sq.length} sample question(s), ${ex.length} SQL example(s).`,
         });
         setTimeout(() => setSyncResult(null), 6000);
     };
 
     const onShowSpaceDiff = () => {
         if (!upstreamSpace) {
-            setSyncResult({ kind: "err", msg: "Load from Genie space first to enable diff." });
+            setSyncResult({ kind: "err", msg: "Load from AI workspace first to enable diff." });
             return;
         }
         setShowSpaceDiff(true);
@@ -1794,7 +1794,7 @@ export function SetupStep5(props: SetupStep5Props) {
         // posture is compatible with shared write access.
         setPushConfirm(false);
         setSyncBusy(true);
-        setSyncResult({ kind: "info", msg: "Pushing to upstream Genie space…" });
+        setSyncResult({ kind: "info", msg: "Pushing to upstream AI workspace…" });
         try {
             const draftSpace = buildDraftSpace();
             const serialized = stringifySerializedSpace(draftSpace);
@@ -1836,7 +1836,7 @@ export function SetupStep5(props: SetupStep5Props) {
             // Update audit timestamp
             setNum("lastSpaceSyncAt", Date.now());
             setUpstreamSpace(draftSpace);
-            setSyncResult({ kind: "ok", msg: `Pushed to upstream Genie space at ${new Date().toLocaleTimeString()}.` });
+            setSyncResult({ kind: "ok", msg: `Pushed to upstream AI workspace at ${new Date().toLocaleTimeString()}.` });
             setTimeout(() => setSyncResult(null), 6000);
         } catch (e) {
             setSyncResult({ kind: "err", msg: `Push failed: ${(e as Error).message}` });
@@ -2235,7 +2235,7 @@ export function SetupStep5(props: SetupStep5Props) {
                             onChange={() => setField("enabledFeatures", "chatOnly")}
                         />
                         <span className="gn-setup-features-gate-title">Chat only</span>
-                        <span className="gn-setup-features-gate-desc">Conversational Q&amp;A only. Auto-insights effect is skipped — no Genie calls are made on visual load.</span>
+                        <span className="gn-setup-features-gate-desc">Conversational Q&amp;A only. Auto-insights effect is skipped — no AI calls are made on visual load.</span>
                     </label>
                 </div>
                 <span className="gn-setup-features-gate-preview" aria-live="polite">
@@ -2369,7 +2369,7 @@ export function SetupStep5(props: SetupStep5Props) {
 
                             <SectionIntro audience="Data steward / lead analyst — anyone who knows the report's KPIs, definitions, and join paths.">
                                 Teach the AI about your data. Field-name hints catch binding drift; domain instructions
-                                shape every Genie answer; the AI Insights prompt steers the auto-analytics view.
+                                shape every AI answer; the AI Insights prompt steers the auto-analytics view.
                                 These are the highest-leverage settings in Step 5 — small edits here often outweigh
                                 everything in Sections B–F.
                             </SectionIntro>
@@ -2380,14 +2380,14 @@ export function SetupStep5(props: SetupStep5Props) {
                                 name={fGenieFields.name as string}
                                 label={fGenieFields.label}
                                 optional
-                                hint={<>Comma- or line-separated field names from your Genie metric view. The visual checks Power BI bindings against this list and shows an amber badge if they diverge. Leave blank to skip validation.</>}
+                                hint={<>Comma- or line-separated field names from your AI metric view. The visual checks Power BI bindings against this list and shows an amber badge if they diverge. Leave blank to skip validation.</>}
                                 example={fGenieFields.example}
                                 preview={fGenieFields.preview?.(draft)}
                                 helpBody={
                                     <>
-                                        <p><strong>What it does:</strong> declares the canonical field names of your Genie space so the visual can warn when an author binds a Power BI measure that doesn't exist upstream.</p>
+                                        <p><strong>What it does:</strong> declares the canonical field names of your AI workspace so the visual can warn when an author binds a Power BI measure that doesn't exist upstream.</p>
                                         <p><strong>Match logic:</strong> case-insensitive; aggregation prefixes like <code>Sum of</code> are stripped. So <code>Sum of Sales</code> matches <code>sales</code>.</p>
-                                        <p><strong>Honoured by:</strong> all Genie-backed connection modes that send context to Genie. No effect when <em>Send report context</em> is OFF.</p>
+                                        <p><strong>Honoured by:</strong> all AI-backed connection modes that send context to the AI. No effect when <em>Send report context</em> is OFF.</p>
                                         <p><strong>Skip when:</strong> you trust report authors to bind correctly, or your space accepts free-form column names.</p>
                                     </>
                                 }
@@ -2404,15 +2404,15 @@ export function SetupStep5(props: SetupStep5Props) {
                                 name={fDomainGuidance.name as string}
                                 label={fDomainGuidance.label}
                                 optional
-                                hint={<>Business rules, KPI definitions, and query hints sent to Genie on the first turn of each session. Supports a <code>## Formatting Standards</code> markdown table.</>}
+                                hint={<>Business rules, KPI definitions, and query hints sent to the AI on the first turn of each session. Supports a <code>## Formatting Standards</code> markdown table.</>}
                                 example={fDomainGuidance.example}
                                 preview={fDomainGuidance.preview?.(draft)}
                                 helpBody={
                                     <>
-                                        <p><strong>What it does:</strong> the most important AI-grounding control. The text here is sent verbatim as a system-level instruction on the first turn of every Genie session — anchoring vocabulary, KPI formulas, and "do/don't" rules.</p>
-                                        <p><strong>Cap ~8 000 chars</strong> (≈3 pages). Past that, latency rises and earlier rules get ignored. For larger guidance, use the Genie Space's own General Instructions in Databricks — they persist, are filtered per question, and don't cost tokens per turn.</p>
+                                        <p><strong>What it does:</strong> the most important AI-grounding control. The text here is sent verbatim as a system-level instruction on the first turn of every AI session — anchoring vocabulary, KPI formulas, and "do/don't" rules.</p>
+                                        <p><strong>Cap ~8 000 chars</strong> (≈3 pages). Past that, latency rises and earlier rules get ignored. For larger guidance, use the upstream AI workspace's own General Instructions in Databricks — they persist, are filtered per question, and don't cost tokens per turn.</p>
                                         <p><strong>Formatting tip:</strong> Markdown sections like <code>## Business Rules</code> and <code>## Formatting Standards</code> survive the round-trip and influence chart number rendering.</p>
-                                        <p><strong>Honoured by:</strong> Genie modes (Direct, Proxy, Supervisor, Gateway). Cloud-AI backends (Azure OpenAI, Bedrock) receive the same text.</p>
+                                        <p><strong>Honoured by:</strong> Databricks AI modes (Direct, Proxy, Supervisor, Gateway). Cloud-AI backends (Azure OpenAI, Bedrock) receive the same text.</p>
                                     </>
                                 }
                             >
@@ -2426,13 +2426,13 @@ export function SetupStep5(props: SetupStep5Props) {
 
                             <FieldRow
                                 name={fSendContext.name as string}
-                                label="Send Power BI report context to Genie"
+                                label="Send Power BI report context to AI"
                                 kind="toggle"
-                                hint={<>ON: dimensions, measures, and active filter values are included in every Genie prompt — enables scope-aware answers. OFF: only the typed question + your Domain Instructions are sent.</>}
+                                hint={<>ON: dimensions, measures, and active filter values are included in every AI prompt — enables scope-aware answers. OFF: only the typed question + your Domain Instructions are sent.</>}
                                 helpBody={
                                     <>
                                         <p><strong>Privacy lever:</strong> turning this OFF is the fastest way to keep the data inside the report. The visual will still send the typed question and your Domain Instructions, but no field values.</p>
-                                        <p><strong>Tradeoff:</strong> OFF disables scope-aware answers — Genie won't know the user filtered to "West region 2025" unless you say so in the question.</p>
+                                        <p><strong>Tradeoff:</strong> OFF disables scope-aware answers — the AI won't know the user filtered to "West region 2025" unless you say so in the question.</p>
                                         <p><strong>PII redaction:</strong> when ON, the visual auto-redacts emails / phone numbers in field values before sending. See <code>contextBuilder.ts</code>.</p>
                                     </>
                                 }
@@ -2811,7 +2811,7 @@ export function SetupStep5(props: SetupStep5Props) {
 
                             <SectionIntro audience="Analytics lead — anyone responsible for chart-type and statistical-correctness standards across the org's reports.">
                                 The visual ships with an embedded analytics knowledge base — chart selection rules,
-                                statistical best practices, reporting principles — that gets injected into every Genie
+                                statistical best practices, reporting principles — that gets injected into every AI
                                 prompt. These toggles let you trim that injection if your domain instructions already
                                 cover the same ground or if you want to minimise token cost.
                             </SectionIntro>
@@ -2826,7 +2826,7 @@ export function SetupStep5(props: SetupStep5Props) {
                                 preview={masterPreview}
                                 helpBody={
                                     <>
-                                        <p><strong>What it injects:</strong> a curated set of analytics best-practice rules — chart selection, statistical standards, reporting principles — added to every Genie prompt as system-level guidance.</p>
+                                        <p><strong>What it injects:</strong> a curated set of analytics best-practice rules — chart selection, statistical standards, reporting principles — added to every AI prompt as system-level guidance.</p>
                                         <p><strong>Token cost:</strong> ~2-4 KB per prompt depending on which sub-toggles are ON. For high-volume deployments where token cost matters, turn off the sub-rules you've already covered in your Domain Instructions (Section A).</p>
                                         <p><strong>Default ON:</strong> the bundled rules are conservative — they never overrule your Domain Instructions, only fill in gaps.</p>
                                     </>
@@ -2846,7 +2846,7 @@ export function SetupStep5(props: SetupStep5Props) {
                                 hint={<>Chart-type decision rules — comparison, composition, distribution, correlation, flow. Requires master toggle ON.</>}
                                 helpBody={
                                     <>
-                                        <p><strong>Why useful:</strong> Genie defaults to bar charts unless told otherwise. These rules teach it when a line chart, donut, or scatter plot would be a better fit.</p>
+                                        <p><strong>Why useful:</strong> the AI defaults to bar charts unless told otherwise. These rules teach it when a line chart, donut, or scatter plot would be a better fit.</p>
                                         <p><strong>Source:</strong> see <code>genieChatVisual/src/knowledgeBase.ts</code> — bundled with the visual, no live download.</p>
                                         <p><strong>Effect:</strong> shows up in answers as <em>"Recommend a clustered bar chart for region × category sales"</em> rather than just rendering one.</p>
                                     </>
@@ -2937,7 +2937,7 @@ export function SetupStep5(props: SetupStep5Props) {
                             <SectionIntro audience="Data security / governance owner — anyone who knows the upstream Unity Catalog access controls.">
                                 Declare the access posture this report assumes. <strong>These are declarations, not enforcement —
                                 Unity Catalog still does the actual gating.</strong> The toggles control the header security
-                                badge and add governance hints to every Genie prompt. They do not lock anything down on their own.
+                                badge and add governance hints to every AI prompt. They do not lock anything down on their own.
                             </SectionIntro>
 
                             {renderSectionTools("C")}
@@ -2968,10 +2968,10 @@ export function SetupStep5(props: SetupStep5Props) {
                                 name={fRow.name as string}
                                 label="Unity Catalog row filters active"
                                 kind="toggle"
-                                hint={<>Turn ON when the UC tables Genie reads have ROW FILTER functions applied (e.g. keyed on <code>current_user()</code>).</>}
+                                hint={<>Turn ON when the UC tables the AI reads have ROW FILTER functions applied (e.g. keyed on <code>current_user()</code>).</>}
                                 helpBody={
                                     <>
-                                        <p><strong>Declaration only:</strong> turning this ON does not create row filters. It tells the visual that filters exist upstream so the header badge upgrades to <em>Row-filtered</em> and Genie gets a per-user data-access hint.</p>
+                                        <p><strong>Declaration only:</strong> turning this ON does not create row filters. It tells the visual that filters exist upstream so the header badge upgrades to <em>Row-filtered</em> and the AI gets a per-user data-access hint.</p>
                                         <p><strong>When to use:</strong> your data steward has applied <code>ROW FILTER fn ON COLUMN</code> in Unity Catalog, typically keyed on <code>current_user()</code> or group membership.</p>
                                         <p><strong>Combine with OAuth OBO</strong> for true per-user gating. Shared PAT + this ON gives a service-account-wide row filter — cosmetic in many setups.</p>
                                     </>
@@ -2992,7 +2992,7 @@ export function SetupStep5(props: SetupStep5Props) {
                                 helpBody={
                                     <>
                                         <p><strong>Same caveat:</strong> declaration, not enforcement. UC column masks must already be configured in Databricks (<code>MASK fn ON COLUMN</code>) for this toggle to mean anything.</p>
-                                        <p><strong>Effect on Genie:</strong> adds a column-governance hint so the AI doesn't suggest queries that would obviously be masked at runtime ("show me email addresses from the masked customer table").</p>
+                                        <p><strong>Effect on AI:</strong> adds a column-governance hint so the AI doesn't suggest queries that would obviously be masked at runtime ("show me email addresses from the masked customer table").</p>
                                     </>
                                 }
                             >
@@ -3049,15 +3049,15 @@ export function SetupStep5(props: SetupStep5Props) {
 
                 return (
                     <details className="gn-setup-advanced-section gn-affinity-chat" data-affinity="chat" open={isOpen("D")} onToggle={onSectionToggle("D")}>
-                        <summary title="Adds up to 8 helper spaces with separate labels, profiles, space IDs, hosts, and tokens. Use when insight generation needs multiple specialized Genie spaces.">
-                            D · Chat — Multi-Genie spaces 🟦
+                        <summary title="Adds up to 8 helper spaces with separate labels, profiles, space IDs, hosts, and tokens. Use when insight generation needs multiple specialized AI workspaces.">
+                            D · Chat — Multi-AI workspaces 🟦
                             <SectionStatus state={sectionD_state} />
-                            <span className="gn-setup-advanced-summary-hint">Configure helper Genie spaces</span>
+                            <span className="gn-setup-advanced-summary-hint">Configure helper AI workspaces</span>
                         </summary>
                         <div className="gn-setup-advanced-body">
 
                             <SectionIntro audience="Multi-domain analytics owner — anyone curating spaces for several business domains (sales, customer, ops, HSE).">
-                                Connect this report to multiple Genie spaces, each with its own conversation history.
+                                Connect this report to multiple AI workspaces, each with its own conversation history.
                                 A space-selector tab strip appears in the visual header when enabled. Use this for
                                 cross-domain reports where one space can't answer everything; pair with the supervisor
                                 connection mode (Section E) for orchestrated answers across spaces.
@@ -3095,7 +3095,7 @@ export function SetupStep5(props: SetupStep5Props) {
                                     <>
                                         <p><strong>1 to 9 additional</strong> (10 total counting the primary). Reducing the count <em>hides</em> the higher slots without losing their persisted values — bump it back up to restore them.</p>
                                         <p><strong>Defaults to 3</strong> for backward compatibility with existing PBIPs that pre-date the count picker.</p>
-                                        <p><strong>Performance note:</strong> in supervisor sync mode, every enabled slot fires its own Genie call. Above ~5 simultaneous calls you may hit Databricks's per-workspace rate limits.</p>
+                                        <p><strong>Performance note:</strong> in supervisor sync mode, every enabled slot fires its own AI call. Above ~5 simultaneous calls you may hit Databricks's per-workspace rate limits.</p>
                                     </>
                                 }
                             >
@@ -3175,7 +3175,7 @@ export function SetupStep5(props: SetupStep5Props) {
                                                         <span className="gn-setup-field-hint">Profile name from the proxy's <code>config.json</code>. Leave blank to use the proxy's default profile.</span>
                                                     </div>
                                                     <div className="gn-setup-field">
-                                                        <label>Genie Space ID  <span className="gn-setup-field-optional">(Direct/Gateway only)</span></label>
+                                                        <label>AI Workspace ID  <span className="gn-setup-field-optional">(Direct/Gateway only)</span></label>
                                                         <input
                                                             type="text"
                                                             value={String(draft[fns.spaceId] ?? "")}
@@ -3243,8 +3243,8 @@ export function SetupStep5(props: SetupStep5Props) {
                             <SectionIntro audience="Multi-domain orchestration owner — anyone running a Mosaic AI supervisor agent or proxy-side multi-space fusion.">
                                 Two distinct concerns live here. The <strong>endpoint</strong> field points at a remote
                                 Databricks Mosaic AI agent that orchestrates queries server-side. The <strong>local
-                                synthesis</strong> fields tune the proxy-side ⚡ Fuse step that runs when several Genie
-                                spaces have answered the same question in sync mode. You can use either, both, or neither.
+                                synthesis</strong> fields tune the proxy-side ⚡ Fuse step that runs when several AI
+                                workspaces have answered the same question in sync mode. You can use either, both, or neither.
                             </SectionIntro>
 
                             {renderSectionTools("E")}
@@ -3258,9 +3258,9 @@ export function SetupStep5(props: SetupStep5Props) {
                                 preview={supervisorMode}
                                 helpBody={
                                     <>
-                                        <p><strong>Remote-agent path:</strong> when set, the proxy forwards the user's question here. The supervisor decides which Genie spaces to call, queries them, and returns one unified answer. The visual shows progress as the supervisor's own breadcrumb stream.</p>
+                                        <p><strong>Remote-agent path:</strong> when set, the proxy forwards the user's question here. The supervisor decides which AI workspaces to call, queries them, and returns one unified answer. The visual shows progress as the supervisor's own breadcrumb stream.</p>
                                         <p><strong>Local-fusion fallback:</strong> when blank (and Connection Mode is not Supervisor), the proxy runs its own multi-space fan-out + fusion using the spaces declared in Section D and the local <em>Synthesis profile</em> below. Cheaper to set up; less powerful than a true Mosaic AI agent.</p>
-                                        <p><strong>Format:</strong> full Databricks serving endpoint URL ending in <code>/invocations</code>. Auth is via the same proxy profile used for Genie calls.</p>
+                                        <p><strong>Format:</strong> full Databricks serving endpoint URL ending in <code>/invocations</code>. Auth is via the same proxy profile used for AI calls.</p>
                                     </>
                                 }
                             >
@@ -3295,7 +3295,7 @@ export function SetupStep5(props: SetupStep5Props) {
                                 name={fProfile.name as string}
                                 label="Synthesis profile / space ID"
                                 optional
-                                hint={<>For the proxy-side local fusion. Profile or Genie space ID that performs the synthesis call. Defaults to <code>space1</code>.</>}
+                                hint={<>For the proxy-side local fusion. Profile or AI workspace ID that performs the synthesis call. Defaults to <code>space1</code>.</>}
                                 example={fProfile.example}
                                 helpBody={
                                     <>
@@ -3422,7 +3422,7 @@ export function SetupStep5(props: SetupStep5Props) {
                                 helpBody={
                                     <>
                                         <p><strong>What it shows:</strong> a side panel listing the connection mode, host, profile, last health-check result, the exact context payload sent on the most recent question, and a per-step orchestration trace.</p>
-                                        <p><strong>Most useful during:</strong> initial setup, debugging "why Genie didn't know about X", verifying a profile change took effect.</p>
+                                        <p><strong>Most useful during:</strong> initial setup, debugging "why the AI didn't know about X", verifying a profile change took effect.</p>
                                     </>
                                 }
                             >
@@ -3437,11 +3437,11 @@ export function SetupStep5(props: SetupStep5Props) {
                                 name={fSql.name as string}
                                 label="Show generated SQL"
                                 kind="toggle"
-                                hint={<>Displays the SQL query Genie generated for each answer. <strong>No effect</strong> for Azure OpenAI or AWS Bedrock modes (no SQL).</>}
+                                hint={<>Displays the SQL query the AI generated for each answer. <strong>No effect</strong> for Azure OpenAI or AWS Bedrock modes (no SQL).</>}
                                 helpBody={
                                     <>
                                         <p><strong>Where it appears:</strong> as a "SQL" tab on each answer card. Same content as the chart/table tabs, just rendered as the underlying query.</p>
-                                        <p><strong>Useful for:</strong> auditing — confirming Genie picked the right joins, columns, and aggregations. Catches "the answer is plausible but the SQL is wrong" cases.</p>
+                                        <p><strong>Useful for:</strong> auditing — confirming the AI picked the right joins, columns, and aggregations. Catches "the answer is plausible but the SQL is wrong" cases.</p>
                                         <p><strong>No-op modes:</strong> <code>azure-openai</code>, <code>bedrock</code> — these backends don't generate SQL, they answer from indexed knowledge bases.</p>
                                     </>
                                 }
@@ -3479,7 +3479,7 @@ export function SetupStep5(props: SetupStep5Props) {
                                 hint={<>Displays a filter selector below the chat area letting authors scope questions by dimension (region, time, segment).</>}
                                 helpBody={
                                     <>
-                                        <p><strong>What it adds:</strong> dropdown filters for the dimensions bound to the visual. Selections become part of the question's context — Genie answers as if the user typed "for Region=West, …".</p>
+                                        <p><strong>What it adds:</strong> dropdown filters for the dimensions bound to the visual. Selections become part of the question's context — the AI answers as if the user typed "for Region=West, …".</p>
                                         <p><strong>Pairs with:</strong> the next toggle below (<em>Allow visual to apply report filters</em>) to push selections to the report page itself.</p>
                                     </>
                                 }
@@ -3495,11 +3495,11 @@ export function SetupStep5(props: SetupStep5Props) {
                                 name={fActions.name as string}
                                 label="Allow visual to apply report filters"
                                 kind="toggle"
-                                hint={<>When ON, guided filters can push to the surrounding PBI page. When OFF, filters affect only the Genie context.</>}
+                                hint={<>When ON, guided filters can push to the surrounding PBI page. When OFF, filters affect only the AI context.</>}
                                 helpBody={
                                     <>
                                         <p><strong>ON:</strong> the visual gains write access to the surrounding report's filter state. Selecting "Region=West" in the guided bar filters every other visual on the page too.</p>
-                                        <p><strong>OFF (default):</strong> selections shape Genie's context only. The rest of the report is untouched. Safer for embedded scenarios where the report state must not be modified.</p>
+                                        <p><strong>OFF (default):</strong> selections shape the AI's context only. The rest of the report is untouched. Safer for embedded scenarios where the report state must not be modified.</p>
                                     </>
                                 }
                             >
@@ -3523,16 +3523,16 @@ export function SetupStep5(props: SetupStep5Props) {
                 const sectionG_state = sectionState("G");
                 return (
                     <details className="gn-setup-advanced-section gn-affinity-chat" data-affinity="chat" open={isOpen("G")} onToggle={onSectionToggle("G")}>
-                        <summary title="Pulls instructions, sample questions, and trusted SQL from the upstream Genie space for local editing and pushback. Use as the strongest hallucination-reducer.">
-                            G · Chat — Genie space sync 🟦
+                        <summary title="Pulls instructions, sample questions, and trusted SQL from the upstream AI workspace for local editing and pushback. Use as the strongest hallucination-reducer.">
+                            G · Chat — AI workspace sync 🟦
                             <SectionStatus state={sectionG_state} />
-                            <span className="gn-setup-advanced-summary-hint">Sync trusted space context</span>
+                            <span className="gn-setup-advanced-summary-hint">Sync trusted workspace context</span>
                         </summary>
                         <div className="gn-setup-advanced-body">
 
-                            <SectionIntro audience="Genie space owner — anyone who curates the upstream Genie space's instructions, sample questions, and trusted queries.">
-                                <strong>Most powerful hallucination-reducer available in Genie.</strong> The fields below are the
-                                same fields the Databricks Genie UI exposes for the upstream Genie space — text instructions,
+                            <SectionIntro audience="AI workspace owner — anyone who curates the upstream AI workspace's instructions, sample questions, and trusted queries.">
+                                <strong>Most powerful hallucination-reducer available.</strong> The fields below are the
+                                same fields the upstream Databricks workspace exposes — text instructions,
                                 sample questions, and trusted SQL examples. Edits made here can be pushed back to
                                 Databricks via the Push button (gated, lands in 48.16).
                             </SectionIntro>
@@ -3546,16 +3546,16 @@ export function SetupStep5(props: SetupStep5Props) {
                                     className="gn-btn gn-btn--compact gn-btn--primary"
                                     onClick={onLoadFromGenie}
                                     disabled={syncBusy || !draft.spaceId.trim()}
-                                    title={!draft.spaceId.trim() ? "Set a Genie Space ID first (Steps 1-3)" : "Fetch the upstream serialized_space and populate Section G fields"}
+                                    title={!draft.spaceId.trim() ? "Set an AI Workspace ID first (Steps 1-3)" : "Fetch the upstream serialized_space and populate Section G fields"}
                                 >
-                                    {syncBusy ? "Loading…" : "↓ Load from Genie space"}
+                                    {syncBusy ? "Loading…" : "↓ Load from AI workspace"}
                                 </button>
                                 <button
                                     type="button"
                                     className="gn-btn gn-btn--compact"
                                     onClick={onShowSpaceDiff}
                                     disabled={!upstreamSpace}
-                                    title={!upstreamSpace ? "Load from Genie space first to compute the diff" : "Show local edits side-by-side with the upstream Genie space"}
+                                    title={!upstreamSpace ? "Load from AI workspace first to compute the diff" : "Show local edits side-by-side with the upstream AI workspace"}
                                 >
                                     {hasLocalChanges
                                         ? `Show diff · ${spaceDiff?.counts.added ?? 0} added · ${spaceDiff?.counts.modified ?? 0} modified · ${spaceDiff?.counts.removed ?? 0} removed`
@@ -3569,10 +3569,10 @@ export function SetupStep5(props: SetupStep5Props) {
                                     title={
                                         !pushAllowed ? "Push not available for this connection mode"
                                         : !hasLocalChanges ? "No local changes to push"
-                                        : "Push local edits to the upstream Genie space (writes through serialized_space)"
+                                        : "Push local edits to the upstream AI workspace (writes through serialized_space)"
                                     }
                                 >
-                                    ↑ Push to Genie space
+                                    ↑ Push to AI workspace
                                 </button>
                             </div>
 
@@ -3586,14 +3586,14 @@ export function SetupStep5(props: SetupStep5Props) {
 
                             {/* Diff modal — opened by "Show diff" button */}
                             {showSpaceDiff && spaceDiff && (
-                                <div className="gn-setup-step-modal" role="dialog" aria-label="Genie space diff">
+                                <div className="gn-setup-step-modal" role="dialog" aria-label="AI workspace diff">
                                     <div className="gn-setup-step-modal-card">
                                         <div className="gn-setup-step-modal-header">
-                                            <strong>Genie space diff — {spaceDiff.counts.added} added · {spaceDiff.counts.modified} modified · {spaceDiff.counts.removed} removed</strong>
+                                            <strong>AI workspace diff — {spaceDiff.counts.added} added · {spaceDiff.counts.modified} modified · {spaceDiff.counts.removed} removed</strong>
                                             <button type="button" className="gn-btn gn-btn--compact" onClick={() => setShowSpaceDiff(false)}>Close</button>
                                         </div>
                                         {spaceDiff.entries.length === 0 ? (
-                                            <p className="gn-setup-field-hint">Local Section G state matches the upstream Genie space exactly.</p>
+                                            <p className="gn-setup-field-hint">Local Section G state matches the upstream AI workspace exactly.</p>
                                         ) : (
                                             <table className="gn-setup-step-diff">
                                                 <thead>
@@ -3628,14 +3628,14 @@ export function SetupStep5(props: SetupStep5Props) {
 
                             {/* Push confirm modal — destructive, requires explicit ack */}
                             {pushConfirm && spaceDiff && (
-                                <div className="gn-setup-step-modal" role="dialog" aria-label="Confirm push to Genie space">
+                                <div className="gn-setup-step-modal" role="dialog" aria-label="Confirm push to AI workspace">
                                     <div className="gn-setup-step-modal-card">
                                         <div className="gn-setup-step-modal-header">
-                                            <strong>Push {spaceDiff.counts.added + spaceDiff.counts.modified + spaceDiff.counts.removed} change{spaceDiff.counts.added + spaceDiff.counts.modified + spaceDiff.counts.removed === 1 ? "" : "s"} to upstream Genie space?</strong>
+                                            <strong>Push {spaceDiff.counts.added + spaceDiff.counts.modified + spaceDiff.counts.removed} change{spaceDiff.counts.added + spaceDiff.counts.modified + spaceDiff.counts.removed === 1 ? "" : "s"} to upstream AI workspace?</strong>
                                             <button type="button" className="gn-btn gn-btn--compact" onClick={() => setPushConfirm(false)}>Close</button>
                                         </div>
                                         <p className="gn-setup-field-hint">
-                                            <strong>This writes to a shared resource.</strong> Every viewer of this Genie space will see the
+                                            <strong>This writes to a shared resource.</strong> Every viewer of this AI workspace will see the
                                             updated text instructions, sample questions, and SQL examples on their next session. Cannot be undone
                                             from the visual; you'd need to revert via the Databricks UI or another Push.
                                         </p>
@@ -3651,7 +3651,7 @@ export function SetupStep5(props: SetupStep5Props) {
                                         </p>
                                         <div className="gn-setup-step-modal-actions">
                                             <button type="button" className="gn-btn" onClick={() => setPushConfirm(false)}>Cancel</button>
-                                            <button type="button" className="gn-btn gn-btn--danger" onClick={onPushToGenie}>Push to Genie space</button>
+                                            <button type="button" className="gn-btn gn-btn--danger" onClick={onPushToGenie}>Push to AI workspace</button>
                                         </div>
                                     </div>
                                 </div>
