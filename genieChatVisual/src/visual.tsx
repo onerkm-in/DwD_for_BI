@@ -4901,60 +4901,46 @@ function parseBold(text: string): React.ReactNode {
     return parts.length > 0 ? <>{parts}</> : text;
 }
 
+// Session 56 perf hot-spot fix (sub-agent #9 A1): the giant 12-group regex
+// below was being recompiled on every inlineFormat() call — and inlineFormat
+// fires per heading + per paragraph + per bullet + per table cell, hundreds
+// of times per Insights render. Hoisting to module scope avoids the compile
+// while keeping all groups identical. Reset .lastIndex at function entry
+// since the /g flag makes RegExp stateful.
+const TREND = "increased|increases|increase|decreased|decreases|decrease|growth|declined|declines|decline|dropped|drops|drop|rises|risen|rise|rose|up|down|higher|lower|gained|gains|gain|loss|grew|fallen|fell|reduced|improved|stagnation|rebounded|rebound";
+const POS_RE = /^(increased?|increases?|growth|rises?|risen|rose|up|higher|gained?|gains?|grew|improved|rebounded?)$/i;
+const FLAT_GLYPH = "[▪■●]";
+const FLAT_WORD = "flat|unchanged|no\\s+change";
+const MEAS_NUM = "[+-]?[$€£₹¥]?\\d[\\d,.]*(?:%|pp|[KMBT])?";
+const INLINE_REGEX = new RegExp(
+    // G1,G2: [**][arrow]number[**] trend-word
+    `(?:[▲▼]\\s*)?\\*{0,2}(?:[▲▼]\\s*)?(${MEAS_NUM})\\*{0,2}\\s+(${TREND})\\b` +
+    // G3,G4: trend-word of/by [**][arrow]number[**]
+    `|(?:[▲▼]\\s*)?(${TREND})\\s+(?:of|by)\\s+\\*{0,2}(?:[▲▼]\\s*)?(${MEAS_NUM})\\*{0,2}` +
+    // G5: [arrow] standalone signed percentage (possibly bold)
+    `|\\*{0,2}(?:[▲▼]\\s*)?([+-]\\d[\\d,.]*%)\\*{0,2}` +
+    // G6,G7 — natural prose `trend-word [arrow]? number` (no "of/by")
+    `|(?:[▲▼]\\s*)?(${TREND})\\s+(?:[▲▼]\\s*)?(${MEAS_NUM})\\b` +
+    // G8,G9 — Emoji + number (e.g. "🟢 17.51%" or "🔴 -5.35%")
+    `|(🟢|🔴|🟡)\\s*(${MEAS_NUM})` +
+    // G10 — flat-glyph + number (e.g. "▪ 0.13", "■ 0pp")
+    `|${FLAT_GLYPH}\\s*(${MEAS_NUM})` +
+    // G11,G12 — flat-word + number (e.g. "flat 0%", "unchanged 0pp")
+    `|(${FLAT_WORD})\\s+(${MEAS_NUM})`,
+    "gi"
+);
+
 function inlineFormat(text: string, sectionTitle?: string): React.ReactNode {
     const sourceText = normaliseDirectionalGlyphs(text);
-    // Session 56 — pills enabled by default; only suppress in known imperative
-    // sections where decorating target counts as "trends" would be misleading
-    // (e.g., RECOMMENDED ACTIONS body says "boost order count above 7,000" —
-    // that 7,000 is a goal, not a measured directional change).
     const suppressTrends = sectionTitle
         ? SECTIONS_WITHOUT_TREND_PILLS.has(sectionTitle.trim().toUpperCase())
         : false;
 
-    // Process trend indicators (bold-safe), standalone signed %, and bold (**text**)
-    // Trend patterns come FIRST so **number** trend-word matches before generic bold.
-    const TREND = "increased|increases|increase|decreased|decreases|decrease|growth|declined|declines|decline|dropped|drops|drop|rises|risen|rise|rose|up|down|higher|lower|gained|gains|gain|loss|grew|fallen|fell|reduced|improved|stagnation|rebounded|rebound";
-    const POS_RE = /^(increased?|increases?|growth|rises?|risen|rose|up|higher|gained?|gains?|grew|improved|rebounded?)$/i;
-    // L2 — neutral "no change" markers. Glyphs (▪ ■ ●) and words (flat, unchanged).
-    // The model frequently emits these for percentage-point deltas of 0; rendering
-    // them as bare text leaves a stray glyph dangling next to a bare number.
-    const FLAT_GLYPH = "[▪■●]";
-    const FLAT_WORD = "flat|unchanged|no\\s+change";
-    // IDEA-039 anomaly #5 — Genie often emits a literal arrow glyph (▲/▼)
-    // before the measurement (e.g. "▲ +16.26%"). The pill renderer adds its
-    // own glyph via <TrendPyramid />, so without consuming the leading arrow
-    // we render two arrows side by side. The optional `[▲▼]\s*` prefix below
-    // is captured but discarded so the pill output stays clean.
-    // IDEA-039 currency-prefix hotfix — measurement numbers can start with a
-    // currency symbol ($, €, £, ₹, ¥) followed by digits. Earlier patterns
-    // required `\d` start, so `$11,644.10`, `$2.30M`, `-$5,000` etc. fell
-    // through and rendered without a pill. The MEAS_NUM fragment now allows
-    // an optional sign + optional currency before the digit. Used inside
-    // every group below.
-    const MEAS_NUM = "[+-]?[$€£₹¥]?\\d[\\d,.]*(?:%|pp|[KMBT])?";
-    const inlineRegex = new RegExp(
-        // G1,G2: [**][arrow]number[**] trend-word
-        `(?:[▲▼]\\s*)?\\*{0,2}(?:[▲▼]\\s*)?(${MEAS_NUM})\\*{0,2}\\s+(${TREND})\\b` +
-        // G3,G4: trend-word of/by [**][arrow]number[**]
-        `|(?:[▲▼]\\s*)?(${TREND})\\s+(?:of|by)\\s+\\*{0,2}(?:[▲▼]\\s*)?(${MEAS_NUM})\\*{0,2}` +
-        // G5: [arrow] standalone signed percentage (possibly bold) — keep the
-        // explicit signed-percent rule because it's a stronger signal than
-        // a bare currency-prefixed number, which alone could be a static value.
-        `|\\*{0,2}(?:[▲▼]\\s*)?([+-]\\d[\\d,.]*%)\\*{0,2}` +
-        // G6,G7 — natural prose `trend-word [arrow]? number` (no "of/by").
-        // Picks up "up 20.4%", "down 0.7pp", "up 372", "rose 14%", and now
-        // "up $11,644.10" / "down $5K" thanks to the currency prefix in
-        // MEAS_NUM. Optionally consumes a leading ▲/▼ glyph from the source.
-        `|(?:[▲▼]\\s*)?(${TREND})\\s+(?:[▲▼]\\s*)?(${MEAS_NUM})\\b` +
-        // G8,G9 — Emoji + number (e.g. "🟢 17.51%" or "🔴 -5.35%")
-        // Converts literal emojis to CSS trend pills.
-        `|(🟢|🔴|🟡)\\s*(${MEAS_NUM})` +
-        // G10 — flat-glyph + number (e.g. "▪ 0.13", "■ 0pp")
-        `|${FLAT_GLYPH}\\s*(${MEAS_NUM})` +
-        // G11,G12 — flat-word + number (e.g. "flat 0%", "unchanged 0pp")
-        `|(${FLAT_WORD})\\s+(${MEAS_NUM})`,
-        "gi"
-    );
+    // Reset shared regex state — /g flag makes RegExp.lastIndex stateful
+    // across calls; without this reset, sequential inlineFormat() calls
+    // would silently skip matches.
+    const inlineRegex = INLINE_REGEX;
+    inlineRegex.lastIndex = 0;
     const parts: React.ReactNode[] = [];
     let lastIndex = 0;
     let match: RegExpExecArray | null;
