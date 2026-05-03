@@ -105,3 +105,4 @@ _TempTestingImages/*.webp
 _TempTestingImages/*,jpg
 _TempTestingImages/copy_*.ps1
 _TempTestingImages/AI_INSIGHTS_*.md
+scripts/.brutal-smoke-results/

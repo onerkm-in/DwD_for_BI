@@ -1043,7 +1043,7 @@ export function buildHybridInsightsStagePrompts(
             // === LOAD-BEARING CONSTRAINTS (top-of-prompt for strongest weight) ===
             `RESPONSE STRUCTURE CHECK (load-bearing): your response MUST begin with the literal characters \`## ${upperName}\` on a line by itself, followed by a newline. The heading is non-negotiable. If you start writing prose, a clarifying question, OR any other text before this heading, the visual will render this section as broken text.`,
             "",
-            "AMBIGUITY-RESOLUTION CONTRACT (load-bearing): you are running INSIDE a non-interactive analytics pipeline — the user is NOT going to read your question and reply. NEVER ask `Would you prefer...?` / `Would you like to see...?` / `Should I instead...?` / `Do you want me to...?` — these phrasings are FORBIDDEN. If the request is ambiguous, MAKE A REASONABLE ASSUMPTION and state it inline INSIDE the section as a one-line note (e.g. `Assumption: combined view across sub-categories AND regions; switch to per-dimension if needed.`). Never offer alternatives outside the section.",
+            "AMBIGUITY-RESOLUTION CONTRACT (load-bearing): you are running INSIDE a non-interactive analytics pipeline — the user is NOT going to read your question and reply. NEVER ask `Would you prefer...?` / `Would you like to see...?` / `Should I instead...?` / `Do you want me to...?` — these phrasings are FORBIDDEN. If the request is ambiguous, MAKE A REASONABLE ASSUMPTION and state it inline INSIDE the section as a one-line PREFIX note (e.g. `Assumption: combined view across sub-categories AND regions; switch to per-dimension if needed.`), THEN produce the full requested analysis BELOW the assumption line. The assumption line is a HEADER NOTE, NOT a substitute for the body. NEVER emit only the heading + assumption line and stop — that is a contract violation. Always produce the full table / bullets / prose that the section instruction asks for.",
             "",
             formatContract,
             namingFidelity,
@@ -1092,16 +1092,7 @@ export function buildHybridInsightsStagePrompts(
         // template was filled regardless of what the data said. Refuse this.
         "Template-vs-data consistency rule (load-bearing): the bullet's HEADER must match the direction of the evidence cited beneath it. Do NOT emit a `Declining ...` bullet whose values are ▲ up. Do NOT emit a `Concentration Risk` bullet without a real concentration percentage. If a templated risk doesn't match the data, REPLACE it with a risk that does (e.g. `Margin Compression`, `Prior-Period Underperformance`, `Inventory Drag`) — or omit and emit only 1-2 bullets if there are genuinely fewer than 3 risks. NEVER force-fit a template that contradicts the numbers.",
         "Period scoping (load-bearing): every risk MUST reference numbers from the BOUND period only. Do NOT reach back to earlier periods (e.g. 2015 / 2016 baselines) to construct a risk narrative — if the risk depends on historical context, frame it against the current-vs-prior period defined by Stage 1 / HEADLINE.",
-        // L14 (Session 56 — content-quality fix from live test) — the agent
-        // emitted bullets like "Binders: total profit -$15,800.57 on total
-        // sales of $13,599.44, profit margin -116.19%". A loss greater than
-        // sales is mathematically impossible at the bound aggregation level.
-        // Add a sanity-check rule the model must apply before emitting.
         "Sanity-check rule (load-bearing): for every numeric bullet, before emitting verify that |profit| ≤ sales (a loss cannot exceed the revenue that produced it at this aggregation level). If your computed margin is outside ±100%, the underlying numbers are wrong — either re-derive them from the bound measures or drop the bullet entirely. NEVER emit a margin outside the range -100% to +100%.",
-        // L15 — cross-stage consistency. RISKS values must reconcile with
-        // RECOMMENDED ACTIONS values for the same item. Don't show Tables
-        // at -30% in RISKS and -8% in RECOMMENDED ACTIONS — same period,
-        // different numbers reads as a contradiction.
         "Cross-stage consistency (load-bearing): when you cite a sub-category / region / segment value here, expect a later stage (RECOMMENDED ACTIONS) to reference the SAME item — keep the numbers reconcilable. Use the BOUND period's aggregated values, never a different period's slice.",
         "",
         noAsk,
@@ -1121,6 +1112,34 @@ export function buildHybridInsightsStagePrompts(
         "",
         "RESPONSE STRUCTURE CHECK (load-bearing — read before producing output): your response MUST begin with the literal characters `## RECOMMENDED ACTIONS` on a line by itself, followed by a newline, followed by the 3 numbered actions. If you start writing actions without that heading first, the visual will render them as part of the previous section. The heading is non-negotiable.",
         "",
+        // L16 (Session 56 escalation) — TOP-OF-PROMPT format-shape contract
+        // with worked examples. Live-test repeated narrative leakage despite
+        // a mid-prompt rule, because the model anchors on the section
+        // instruction line and de-weights everything that comes after. We
+        // now hoist the rule to the top, BEFORE all other contracts, with
+        // explicit ✓ / ✗ examples so the model has nothing to interpret.
+        "BODY-SHAPE CONTRACT (load-bearing — read before producing output): the BODY of this section is a NUMBERED LIST of EXACTLY 3 items. Each item starts with `1.` `2.` `3.` followed immediately by an IMPERATIVE VERB (Increase, Reduce, Reallocate, Pilot, Prioritize, Audit, Cut, Shift, Renegotiate, Launch, Investigate, Restructure, Replace, Test, Roll out, etc.). Each item is one sentence, ≤25 words, naming a specific target metric or segment from the bound data and an expected impact.",
+        "",
+        "WORKED EXAMPLE — ✓ CORRECT format:",
+        "## RECOMMENDED ACTIONS",
+        "1. Reallocate marketing budget from Furniture (2.49% margin) to Technology (17.40% margin) to lift overall portfolio margin by ~1pp.",
+        "2. Audit Furniture pricing in Central region where margin is most compressed; aim to recover 2pp by Q4.",
+        "3. Pilot a Consumer-segment retention offer in West (1,611 orders) to defend the leading order base before competitors target it.",
+        "",
+        "WORKED EXAMPLE — ✗ FORBIDDEN (this is what NOT to write):",
+        "## RECOMMENDED ACTIONS",
+        "Sales performance has shown consistent year-over-year growth, with total sales increasing from $484K in 2014 to $733K in 2017…",
+        "↑ This is a TRENDS narrative, not actions. Year-over-year storytelling, growth descriptions, profit-margin recaps, and prose paragraphs are FORBIDDEN here. They belong in TRENDS or HEADLINE — NOT in RECOMMENDED ACTIONS.",
+        "",
+        "If your first non-heading character is not `1.`, you have failed the contract. If any item starts with a noun phrase (`Total sales…`, `The profit margin…`, `Sales performance…`) instead of an imperative verb, you have failed the contract.",
+        "",
+        // Session 56 audit fix F4+F5 — HOIST direction-consistency +
+        // period-scoping ABOVE the section instruction so the LLM weighs
+        // them at decision time (not after it's already drafted prose).
+        // These were repeatedly violated when buried below.
+        "Direction-consistency rule (load-bearing): when describing a metric's movement, the direction language MUST match the actual numbers. If current < prior, write \"declined\" / \"dropped\" / \"down\" — NEVER \"rose\" / \"up from\" / \"improved\". If current > prior, the inverse. Cross-check every direction word against the underlying numbers BEFORE emitting. Inverting the direction = response rejected.",
+        "Period scoping (load-bearing): every action MUST reference numbers from the BOUND period only. Do NOT reach back to earlier periods (e.g. 2015 / 2016 baselines) to construct a narrative — if the action depends on historical context, frame it as a present-tense action (e.g. \"close the Furniture margin gap at current volume\") rather than a backward-looking observation.",
+        "",
         formatContract,
         namingFidelity,
         timeScope,
@@ -1130,17 +1149,7 @@ export function buildHybridInsightsStagePrompts(
         "Produce EXACTLY one markdown section and nothing else.",
         "",
         "## RECOMMENDED ACTIONS",
-        `Exactly 3 numbered actions a ${ownerLabel} can take this week. Each action: imperative verb, specific target (metric or segment from the bound data), expected impact. ≤25 words per action.`,
-        // L7 — period scoping. Without this, the model reaches into earlier
-        // periods (2015 / 2016) to find a "growth" framing even when the
-        // bound scope is 2017. Forbid that explicitly.
-        "Period scoping (load-bearing): every action MUST reference numbers from the BOUND period only. Do NOT reach back to earlier periods (e.g. 2015 / 2016 baselines) to construct a narrative — if the action depends on historical context, frame it as a present-tense action (e.g. \"close the Furniture margin gap at current volume\") rather than a backward-looking observation.",
-        // L12 (Session 56) — direction-consistency rule. Live-test showed
-        // RECOMMENDED ACTIONS describing margin as "rising to 12.74%, up
-        // from 13.43%" — the SAME numbers that TRENDS correctly described
-        // as "declined by -0.69pp". Same data, contradictory direction.
-        // The model picks whichever framing fits its action template.
-        "Direction-consistency rule (load-bearing): when describing a metric's movement, the direction language MUST match the actual numbers. If current < prior, write \"declined\" / \"dropped\" / \"down\" — NEVER \"rose\" / \"up from\" / \"improved\". If current > prior, the inverse. Cross-check every direction word against the underlying numbers BEFORE emitting. Inverting the direction = response rejected.",
+        `Exactly 3 numbered actions a ${ownerLabel} can take this week. Each action: imperative verb, specific target (metric or segment from the bound data), expected impact. ≤25 words per action. (Format shape + direction-consistency rules at top of prompt apply.)`,
         "",
         noAsk,
         "Do not restate risks. Start directly with `## RECOMMENDED ACTIONS`."

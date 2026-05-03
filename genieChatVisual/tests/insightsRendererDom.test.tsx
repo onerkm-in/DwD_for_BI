@@ -111,8 +111,8 @@ describe('insights renderer DOM output', () => {
             expect(html).toContain('0pp');
         });
 
-        it('does not pill outside SECTIONS_WITH_TREND_PILLS', () => {
-            // RECOMMENDED ACTIONS is suppressed; the same input should pass through.
+        it('does not pill in suppressed sections (RECOMMENDED ACTIONS)', () => {
+            // RECOMMENDED ACTIONS is in SECTIONS_WITHOUT_TREND_PILLS; the same input should pass through.
             const html = renderToStaticMarkup(
                 <>{__insightsRenderForTest.inlineFormat('Order count flat 0% YoY', 'RECOMMENDED ACTIONS')}</>
             );

@@ -40,7 +40,27 @@ export interface ContextSummary {
     mandatoryScopeText: string;
 }
 
-export function buildContext(dataView: DataView | undefined, highlights: PrimitiveValue[] | null): ContextSummary {
+/** Options controlling how much pre-aggregation the visual emits.
+ *
+ *  Session 56 principle (per user direction):
+ *  - For single-space Genie / supervisor agent / direct connections, the
+ *    upstream agent has its OWN authoritative server-side aggregation.
+ *    Sending our per-row client-side aggregations can ACTIVELY MISLEAD it
+ *    (e.g., the model called out "your 4.37% margin diverges from my
+ *    computed 12.73%"). Default: send dimension scope + measure NAMES only,
+ *    no pre-aggregated numbers.
+ *  - For multi-space connector mode there is NO agent on top doing the
+ *    aggregation, so the visual MUST aggregate. Caller passes
+ *    `includeAggregatedMeasures: true` in that case. */
+export interface BuildContextOptions {
+    includeAggregatedMeasures?: boolean;
+}
+
+export function buildContext(
+    dataView: DataView | undefined,
+    highlights: PrimitiveValue[] | null,
+    opts: BuildContextOptions = {}
+): ContextSummary {
     const summary: ContextSummary = {
         hasSelection: false,
         contextText: "",
@@ -114,16 +134,36 @@ export function buildContext(dataView: DataView | undefined, highlights: Primiti
         }
     }
 
-    // Measures
+    // Measures — Session 56 watchdog fix.
+    // We send the LLM enough metadata to make its own aggregation /
+    // formatting decisions instead of pre-computing a single scalar that
+    // strips context. For each measure we now track:
+    //   - aggregation hint (sum vs average) based on a name heuristic
+    //   - row count (how many data points contributed)
+    //   - sample range (min / max) so the model can sanity-check
+    // The actual scalar value still goes into summary.measures (back-compat
+    // with downstream code), but the prompt line below is now richer.
+    const RATIO_NAME_RE = /(margin|rate|ratio|%|percent|days\s*to|avg|average|mean)/i;
+    const ratioNames = new Set<string>();
+    const measureRange: Record<string, { count: number; min: number; max: number }> = {};
     if (cat.values) {
         for (const series of cat.values) {
             const colName = series.source?.displayName ?? "Measure";
             summary.boundFieldNames.push(colName);
-            const vals    = (highlights && highlights.length > 0 ? highlights : series.values)
+            const vals = (highlights && highlights.length > 0 ? highlights : series.values)
                               .filter(v => typeof v === "number") as number[];
             if (vals.length > 0) {
-                const total  = vals.reduce((a, b) => a + b, 0);
-                summary.measures[colName] = Math.round(total * 100) / 100;
+                const isRatio = RATIO_NAME_RE.test(colName);
+                if (isRatio) ratioNames.add(colName);
+                const aggregated = isRatio
+                    ? vals.reduce((a, b) => a + b, 0) / vals.length
+                    : vals.reduce((a, b) => a + b, 0);
+                summary.measures[colName] = Math.round(aggregated * 100) / 100;
+                measureRange[colName] = {
+                    count: vals.length,
+                    min: Math.min(...vals),
+                    max: Math.max(...vals),
+                };
             }
         }
     }
@@ -139,8 +179,32 @@ export function buildContext(dataView: DataView | undefined, highlights: Primiti
         lines.push(`- ${dim}: ${display}${vals.length > 5 ? ` (+${vals.length - 5} more)` : ""}`);
     }
 
-    for (const [measure, total] of Object.entries(summary.measures)) {
-        lines.push(`- ${measure}: ${formatNumber(total)}`);
+    if (opts.includeAggregatedMeasures) {
+        // MULTI-SPACE mode: visual must aggregate (no upstream agent).
+        // Emit aggregation hint + range so downstream consumers know what
+        // to do with the numbers.
+        for (const [measure, total] of Object.entries(summary.measures)) {
+            const isRatio = ratioNames.has(measure);
+            const range = measureRange[measure];
+            if (isRatio && range) {
+                const pct = total > -1 && total < 1 ? ` (≈${(total * 100).toFixed(2)}%)` : "";
+                lines.push(`- ${measure}: ${formatNumber(total)}${pct} [avg of ${range.count} rows; per-row range ${formatNumber(range.min)}…${formatNumber(range.max)}]`);
+            } else if (range && range.count > 1) {
+                lines.push(`- ${measure}: ${formatNumber(total)} [sum across ${range.count} rows]`);
+            } else {
+                lines.push(`- ${measure}: ${formatNumber(total)}`);
+            }
+        }
+    } else {
+        // DEFAULT (single-space Genie / supervisor / direct): respect the
+        // upstream agent's authoritative server-side aggregation. Emit ONLY
+        // measure names so the agent can run its own SQL and report the
+        // correct values. Sending pre-aggregated numbers from per-row data
+        // misleads the model (per user direction Session 56).
+        const measureNames = Object.keys(summary.measures);
+        if (measureNames.length > 0) {
+            lines.push(`- Bound measures (server-side aggregation): ${measureNames.join(", ")}`);
+        }
     }
 
     if (lines.length === 1) {

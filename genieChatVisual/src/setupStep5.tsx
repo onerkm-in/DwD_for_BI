@@ -112,7 +112,7 @@ const SECTION_A: FieldMeta[] = [
     {
         name: "genieFields", section: "A",
         label: "Genie Space Fields",
-        hint: "Comma- or line-separated field names from your Genie metric view. Visual checks PBI bindings against this list.",
+        hint: "Shared field allowlist used by BOTH AI Insights and Chat. Comma- or line-separated field names from your Genie metric view. Visual checks PBI bindings against this list and surfaces missing-binding warnings.",
         example: "Country, Region, Sales, Profit, Quantity",
         defaultValue: "",
         preview: d => {
@@ -122,8 +122,8 @@ const SECTION_A: FieldMeta[] = [
     },
     {
         name: "domainGuidance", section: "A",
-        label: "Domain-specific instructions",
-        hint: "Business rules, KPI definitions, and query hints sent to Genie on the first turn of each session. Cap ~8 000 chars.",
+        label: "Business guidance (shared)",
+        hint: "SHARED business rules / KPI definitions / formatting standards. Sent on the first turn of every Chat session AND used by AI Insights when no Insights-specific override is set below. To author Insights-only rules, fill 'AI Insights domain guidance (override)'. Cap ~8,000 chars.",
         example: "## Business Rules · ## Formatting Standards",
         defaultValue: "",
         preview: d => {
@@ -137,7 +137,7 @@ const SECTION_A: FieldMeta[] = [
     {
         name: "sendContextToGenie", section: "A",
         label: "Send report context to Genie",
-        hint: "ON: Power BI dimensions, measures, and active filters are included in every prompt. OFF: only typed question + your instructions.",
+        hint: "Applies to BOTH AI Insights stage prompts and Chat. ON: Power BI dimensions, measures, and active filters are appended to every prompt so the AI knows the bound scope. OFF: only the typed question + your instructions are sent.",
         defaultValue: true,
     },
     {
@@ -301,12 +301,12 @@ const SECTION_B: FieldMeta[] = [
     {
         name: "kbEnabled", section: "B",
         label: "Enable analytics intelligence",
-        hint: "Master toggle. Injects analytics best-practice rules into every Genie prompt.",
+        hint: "Master toggle for the shared knowledge base. When ON, the rules below are injected into BOTH AI Insights stage prompts AND Chat sessions, improving framing/tone/structure across both surfaces.",
         defaultValue: true,
     },
-    { name: "kbChartRules",     section: "B", label: "Chart selection rules",   hint: "Inject chart-type decision rules. Requires master toggle ON.",       defaultValue: true },
-    { name: "kbStatRules",      section: "B", label: "Statistical standards",   hint: "Inject statistical best practices. Requires master toggle ON.",      defaultValue: true },
-    { name: "kbReportingRules", section: "B", label: "Reporting & storytelling", hint: "Inject reporting principles (BLUF, KPI context). Requires master ON.", defaultValue: true },
+    { name: "kbChartRules",     section: "B", label: "Chart selection rules",   hint: "Inject chart-type decision rules into both AI Insights and Chat prompts. Requires master toggle ON.",                            defaultValue: true },
+    { name: "kbStatRules",      section: "B", label: "Statistical standards",   hint: "Inject statistical best practices (confidence intervals, sample-size guidance) into both AI Insights and Chat. Requires master ON.",  defaultValue: true },
+    { name: "kbReportingRules", section: "B", label: "Reporting & storytelling", hint: "Inject reporting principles (BLUF, KPI context, action framing) into both AI Insights and Chat prompts. Requires master ON.",        defaultValue: true },
 ];
 
 const SECTION_C: FieldMeta[] = [
@@ -380,13 +380,13 @@ const SECTION_D: FieldMeta[] = [
     {
         name: "multiSpaceEnabled", section: "D",
         label: "Enable multiple spaces",
-        hint: "When ON, a space selector tab strip appears in the visual header. Each space has its own conversation history.",
+        hint: "CHAT-tab feature only. When ON, a space selector tab strip appears in the Chat header so users can ask the same question across helper spaces. AI Insights always runs against the PRIMARY space and ignores helper spaces.",
         defaultValue: false,
     },
     {
         name: "multiSpaceCount", section: "D",
         label: "Additional space count",
-        hint: "How many additional spaces to reveal below — primary is always present. Slots above this count are ignored at runtime.",
+        hint: "How many additional helper spaces to reveal below — primary is always present. Slots above this count are ignored at runtime. (Chat-tab only; AI Insights uses the primary space.)",
         example: "1–9 additional",
         defaultValue: 3,
         preview: d => d.multiSpaceEnabled
@@ -400,7 +400,7 @@ const SECTION_E: FieldMeta[] = [
     {
         name: "supervisorEndpoint", section: "E",
         label: "Supervisor agent endpoint",
-        hint: "Databricks Mosaic AI serving endpoint URL that orchestrates multi-space queries.",
+        hint: "CHAT-tab feature only. Databricks Mosaic AI serving endpoint URL that orchestrates multi-space queries when Chat is set to Supervisor connection mode. AI Insights does not use the supervisor — it runs the multi-stage pipeline against the primary space directly.",
         example: "https://dbc-xxx.cloud.databricks.com/serving-endpoints/dwd-supervisor/invocations",
         scope: ["supervisor"],
         defaultValue: "",
@@ -408,27 +408,27 @@ const SECTION_E: FieldMeta[] = [
     {
         name: "supervisorAgentName", section: "E",
         label: "Supervisor display name",
-        hint: "Name shown in the visual header and progress text. Defaults to 'Supervisor' when blank.",
+        hint: "Name shown in the Chat header and progress text when supervisor mode is active. Defaults to 'Supervisor' when blank. (Chat-tab only.)",
         example: "Supervisor",
         defaultValue: "",
     },
     {
         name: "supervisorSynthesisProfile", section: "E",
         label: "Synthesis profile / space ID",
-        hint: "For the proxy-side local supervisor. Profile or Genie space ID that performs the synthesis call.",
+        hint: "For the proxy-side local supervisor (Chat fan-out + fusion). Profile or Genie space ID that performs the synthesis call. (Chat-tab only.)",
         example: "space1 (default)",
         defaultValue: "",
     },
     {
         name: "supervisorAutoFusion", section: "E",
         label: "Auto-fuse synchronised answers",
-        hint: "Trigger '⚡ Fuse answers' automatically when 2+ spaces have responded. Off = manual click.",
+        hint: "CHAT-tab only. Trigger '⚡ Fuse answers' automatically when 2+ spaces have responded. Off = user clicks manually. Requires Multi-space + Supervisor mode.",
         defaultValue: false,
     },
     {
         name: "supervisorSynthesisPrompt", section: "E",
         label: "Synthesis / fusion system prompt",
-        hint: "Instructions guiding the supervisor when synthesising multiple space answers.",
+        hint: "Instructions guiding the supervisor when synthesising multiple space answers in the Chat tab. Leave blank to use the bundled default. (Chat-tab only.)",
         example: "Leave blank to use the bundled default prompt.",
         defaultValue: "",
     },
@@ -443,10 +443,10 @@ const SECTION_F: FieldMeta[] = [
 ];
 
 const SECTION_G: FieldMeta[] = [
-    { name: "genieTextInstructionsJson", section: "G", label: "Genie text instructions",  hint: "JSON-stringified array of {id, content[]} pushed to the upstream Genie space.", defaultValue: "" },
-    { name: "genieSampleQuestionsJson",  section: "G", label: "AI sample questions",   hint: "JSON-stringified array of {id, question[]} curated suggestions.",                defaultValue: "" },
-    { name: "genieExampleSqlsJson",      section: "G", label: "AI trusted SQL examples", hint: "JSON-stringified array of {id, question, sql, parameters[]} entries.",       defaultValue: "" },
-    { name: "lastSpaceSyncAt",           section: "G", label: "Last space sync (epoch ms)",  hint: "Timestamp of the last Push-to-AI write. 0 = never synced.",                  defaultValue: 0 },
+    { name: "genieTextInstructionsJson", section: "G", label: "Genie text instructions",  hint: "Pushed to the upstream Genie space. Affects BOTH AI Insights and Chat (the space's instructions are used wherever it answers). JSON-stringified array of {id, content[]}.",  defaultValue: "" },
+    { name: "genieSampleQuestionsJson",  section: "G", label: "AI sample questions",      hint: "Curated suggestions surfaced in the Chat tab's prompt picker AND used by AI Insights as candidate framings. JSON-stringified array of {id, question[]}.",                       defaultValue: "" },
+    { name: "genieExampleSqlsJson",      section: "G", label: "AI trusted SQL examples",  hint: "Few-shot SQL examples pushed to the upstream Genie space. Improves SQL accuracy for BOTH AI Insights stage queries AND Chat. JSON-stringified array of {id, question, sql, parameters[]}.", defaultValue: "" },
+    { name: "lastSpaceSyncAt",           section: "G", label: "Last space sync (epoch ms)", hint: "Timestamp of the last Push-to-AI write. 0 = never synced. Read-only; updated automatically when you click Push.",                                                                  defaultValue: 0 },
 ];
 
 export const STEP5_FIELDS: FieldMeta[] = [
@@ -604,12 +604,77 @@ export function SectionValidationResults(props: { result: SectionValidation }) {
  */
 export function FieldHelp(props: { fieldName: string; body: ReactNode }) {
     const [pinned, setPinned] = React.useState(false);
+    const triggerRef = React.useRef<HTMLButtonElement>(null);
+    const popoverRef = React.useRef<HTMLDivElement>(null);
+    // Session 56 — measured viewport-relative position so the popover
+    // never gets clipped by the visual's overflow:hidden box. With
+    // position:fixed the popover escapes any ancestor clip context;
+    // we then clamp it to viewport bounds with an 8px gutter.
+    const [pos, setPos] = React.useState<{ top: number; left: number } | null>(null);
+
+    React.useLayoutEffect(() => {
+        if (!pinned) {
+            setPos(null);
+            return;
+        }
+        const trigger = triggerRef.current;
+        const popover = popoverRef.current;
+        if (!trigger || !popover) return;
+        const trigRect = trigger.getBoundingClientRect();
+        const popRect = popover.getBoundingClientRect();
+        const GUTTER = 8;
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        // Default: align popover's right edge to trigger's right edge,
+        // sitting just below the trigger.
+        let left = trigRect.right - popRect.width;
+        let top  = trigRect.bottom + 4;
+        // Clamp horizontally to viewport.
+        if (left + popRect.width > vw - GUTTER) left = vw - popRect.width - GUTTER;
+        if (left < GUTTER) left = GUTTER;
+        // If clamped popover would overflow the bottom, flip above the trigger.
+        if (top + popRect.height > vh - GUTTER) {
+            top = Math.max(GUTTER, trigRect.top - popRect.height - 4);
+        }
+        setPos({ top, left });
+    }, [pinned]);
+
+    // Re-measure on viewport resize while pinned.
+    React.useEffect(() => {
+        if (!pinned) return;
+        const handler = () => {
+            const trigger = triggerRef.current;
+            const popover = popoverRef.current;
+            if (!trigger || !popover) return;
+            const trigRect = trigger.getBoundingClientRect();
+            const popRect = popover.getBoundingClientRect();
+            const GUTTER = 8;
+            const vw = window.innerWidth;
+            const vh = window.innerHeight;
+            let left = trigRect.right - popRect.width;
+            let top  = trigRect.bottom + 4;
+            if (left + popRect.width > vw - GUTTER) left = vw - popRect.width - GUTTER;
+            if (left < GUTTER) left = GUTTER;
+            if (top + popRect.height > vh - GUTTER) {
+                top = Math.max(GUTTER, trigRect.top - popRect.height - 4);
+            }
+            setPos({ top, left });
+        };
+        window.addEventListener("resize", handler);
+        window.addEventListener("scroll", handler, true);
+        return () => {
+            window.removeEventListener("resize", handler);
+            window.removeEventListener("scroll", handler, true);
+        };
+    }, [pinned]);
+
     const onKey = React.useCallback((e: React.KeyboardEvent) => {
         if (e.key === "Escape") setPinned(false);
     }, []);
     return (
         <span className="gn-setup-field-help-anchor" onKeyDown={onKey}>
             <button
+                ref={triggerRef}
                 type="button"
                 className="gn-setup-field-info"
                 aria-label={`Help for ${props.fieldName}`}
@@ -619,7 +684,13 @@ export function FieldHelp(props: { fieldName: string; body: ReactNode }) {
                 <span aria-hidden="true">i</span>
             </button>
             {pinned && (
-                <div className="gn-setup-field-help gn-setup-field-help-pinned" role="dialog" aria-label={`${props.fieldName} help`}>
+                <div
+                    ref={popoverRef}
+                    className="gn-setup-field-help gn-setup-field-help-pinned gn-setup-field-help--floating"
+                    role="dialog"
+                    aria-label={`${props.fieldName} help`}
+                    style={pos ? { top: pos.top, left: pos.left } : { visibility: "hidden" }}
+                >
                     <button type="button" className="gn-setup-field-help-close" onClick={() => setPinned(false)} aria-label="Close help">×</button>
                     <div className="gn-setup-field-help-body">{props.body}</div>
                 </div>
@@ -968,12 +1039,12 @@ export function UniversalStagesEditor(props: {
                             border: "1px solid var(--gn-border, #e0e0e0)",
                             borderRadius: 8,
                             padding: 10,
-                            background: visible ? "rgba(176, 124, 255, 0.04)" : "rgba(120, 130, 150, 0.06)",
+                            background: visible ? "var(--gn-accent-soft, rgba(120, 130, 150, 0.04))" : "var(--gn-surface-muted, rgba(120, 130, 150, 0.06))",
                             opacity: visible ? 1 : 0.7,
                         }}
                     >
                         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                            <strong style={{ color: "#7a4bd6" }}>## {def.title}</strong>
+                            <strong style={{ color: "var(--gn-accent, #1a6fd4)" }}>## {def.title}</strong>
                             <span
                                 className="gn-pill gn-pill--compact"
                                 style={{ fontSize: 11, padding: "2px 8px", borderRadius: 999 }}
@@ -982,7 +1053,7 @@ export function UniversalStagesEditor(props: {
                                 {override ? "Custom override" : "Built-in default"}
                             </span>
                             {!visible && (
-                                <span className="gn-pill gn-pill--compact" style={{ fontSize: 11, padding: "2px 8px", borderRadius: 999, background: "rgba(218, 54, 51, 0.1)", color: "#da3633" }}>
+                                <span className="gn-pill gn-pill--compact" style={{ fontSize: 11, padding: "2px 8px", borderRadius: 999, background: "var(--gn-error-soft, rgba(178, 32, 32, 0.1))", color: "var(--gn-error, #b22020)" }}>
                                     Hidden — skipped at runtime
                                 </span>
                             )}
@@ -1466,7 +1537,12 @@ export function AiAssistedSuggestionPanel(props: {
     );
 }
 
-export function HybridPreview(props: { domain: string; customSectionsJson: string }) {
+export function HybridPreview(props: {
+    domain: string;
+    customSectionsJson: string;
+    universalStages?: { headline?: boolean; trends?: boolean; risks?: boolean; actions?: boolean };
+    universalOverrides?: { headline?: string; trends?: string; risks?: string; actions?: string };
+}) {
     const customSections = parseCustomSections(props.customSectionsJson);
     // Session 53.Y — per-stage open state so Expand-All / Collapse-All
     // buttons can drive every <details> at once. Bumping `bulkVersion`
@@ -1489,7 +1565,11 @@ export function HybridPreview(props: { domain: string; customSectionsJson: strin
         props.domain,
         customSections,
         "viewer" as Parameters<typeof buildHybridInsightsStagePrompts>[3],
-        { enabled: true, charts: true, stats: true, reporting: true }
+        { enabled: true, charts: true, stats: true, reporting: true },
+        undefined,
+        undefined,
+        props.universalStages,
+        props.universalOverrides
     );
     const expandAll = () => {
         const all: Record<number, boolean> = {};
@@ -2018,7 +2098,7 @@ export function SetupStep5(props: SetupStep5Props) {
                     <div>
                         <strong>{customisedTotal}</strong> of {totalFields} fields customised
                         {sectionsNeedingAttention.length > 0 && (
-                            <> · <strong style={{ color: "#c97a16" }}>{sectionsNeedingAttention.length} section{sectionsNeedingAttention.length === 1 ? "" : "s"} need attention</strong></>
+                            <> · <strong style={{ color: "var(--gn-warning, #c97a16)" }}>{sectionsNeedingAttention.length} section{sectionsNeedingAttention.length === 1 ? "" : "s"} need attention</strong></>
                         )}
                     </div>
                     <div className="gn-setup-step-summary-toolbar">
@@ -2473,6 +2553,18 @@ export function SetupStep5(props: SetupStep5Props) {
                             <HybridPreview
                                 domain={draft.insightsDomain || ""}
                                 customSectionsJson={draft.insightsCustomSections || "[]"}
+                                universalStages={{
+                                    headline: draft.insightsShowHeadline,
+                                    trends: draft.insightsShowTrends,
+                                    risks: draft.insightsShowRisks,
+                                    actions: draft.insightsShowActions
+                                }}
+                                universalOverrides={{
+                                    headline: draft.insightsHeadlineOverride,
+                                    trends: draft.insightsTrendsOverride,
+                                    risks: draft.insightsRisksOverride,
+                                    actions: draft.insightsActionsOverride
+                                }}
                             />
                             </>)}{/* end preset/ai-assisted-only fields */}
 
@@ -2553,15 +2645,15 @@ export function SetupStep5(props: SetupStep5Props) {
                                     measures is queued for the next session — see
                                     HANDOVER for the IDEA-039-EXT plan. */}
                                 <div className="gn-setup-callout" style={{
-                                    background: "rgba(176, 124, 255, 0.08)",
-                                    borderLeft: "3px solid #b07cff",
+                                    background: "var(--gn-accent-soft, rgba(26, 111, 212, 0.08))",
+                                    borderLeft: "3px solid var(--gn-accent, #1a6fd4)",
                                     padding: "8px 12px",
                                     borderRadius: "0 4px 4px 0",
                                     fontSize: 12,
                                     margin: "0 0 10px",
                                     lineHeight: 1.5,
                                 }}>
-                                    <strong style={{ color: "#b07cff" }}>How these two fields work together:</strong>
+                                    <strong style={{ color: "var(--gn-accent, #1a6fd4)" }}>How these two fields work together:</strong>
                                     <ol style={{ margin: "4px 0 0", paddingLeft: 18 }}>
                                         <li><strong>Rules (text)</strong> below is what YOU write in plain language. Pick a preset or type your own. The AI reads this verbatim when generating insights so it knows which metrics are inverted-good.</li>
                                         <li><strong>Map (JSON)</strong> further down is what the RENDERER reads to color cells with 🟢/🟡/🔴 emojis. Click <em>Generate from text</em> on that field to derive the JSON from your rules — usually a one-time step.</li>

@@ -4980,6 +4980,23 @@
     box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
 }
 
+/* Session 56 — `position: fixed` variant set when FieldHelp uses
+ * JS-measured viewport positioning. This escapes the visual's
+ * overflow:hidden box so the popover never gets clipped at the
+ * right edge of a narrow visual. The `style="top:…; left:…"` from
+ * React drives the actual placement; CSS just provides the layer. */
+.gn-setup-field-help--floating {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: auto;
+    /* Override the absolute width:280px from the base rule with a
+     * viewport-aware cap so the popover stays readable on narrow
+     * embeds. JS clamps top/left to keep it inside the viewport. */
+    max-width: min(320px, calc(100vw - 16px));
+    width: min(320px, calc(100vw - 16px));
+}
+
 // Right-aligned chip showing a derived preview of the current value
 // (e.g. "12 fields listed", "Cached for 30m", "Custom prompt active").
 .gn-setup-field-preview {

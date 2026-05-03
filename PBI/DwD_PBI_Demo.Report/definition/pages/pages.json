@@ -1,8 +1,9 @@
 {
   "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/pagesMetadata/1.0.0/schema.json",
   "pageOrder": [
+    "fbb9f72f6dd6a04d8804",
     "pg_genie_single",
     "pg_supervisor"
   ],
-  "activePageName": "pg_genie_single"
+  "activePageName": "fbb9f72f6dd6a04d8804"
 }

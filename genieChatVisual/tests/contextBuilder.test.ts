@@ -223,11 +223,22 @@ describe('buildContext — measures', () => {
 
     it('rounds measure totals to 2 decimal places', () => {
         const dv = makeDataView([], [
-            makeValueSeries('Rate', [1.005, 2.005])
+            makeValueSeries('Revenue', [1.005, 2.005])
         ]);
         const result = buildContext(dv, null);
-        // 1.005 + 2.005 = 3.01 after rounding
-        expect(result.measures['Rate']).toBeCloseTo(3.01, 2);
+        // 1.005 + 2.005 = 3.01 after rounding (additive measure)
+        expect(result.measures['Revenue']).toBeCloseTo(3.01, 2);
+    });
+
+    it('averages ratio-named measures instead of summing (Session 56)', () => {
+        // Summing per-row ratio measures (Margin, Rate, %, …) produces a
+        // meaningless number that poisons downstream Insights stages.
+        const dv = makeDataView([], [
+            makeValueSeries('Profit Margin', [0.10, 0.15, 0.20])
+        ]);
+        const result = buildContext(dv, null);
+        // (0.10 + 0.15 + 0.20) / 3 = 0.15
+        expect(result.measures['Profit Margin']).toBeCloseTo(0.15, 2);
     });
 
     it('ignores non-numeric values in measures', () => {
@@ -406,28 +417,46 @@ describe('buildContext — contextText', () => {
         expect(result.contextText).toContain('(+2 more)');
     });
 
-    it('formats large measure values with M suffix', () => {
+    // Session 56 — formatting tests now opt-in to multi-space mode (where
+    // visual aggregates per-row values). Default mode emits names-only.
+    it('formats large measure values with M suffix (multi-space mode)', () => {
         const dv = makeDataView([], [
             makeValueSeries('Revenue', [1_500_000])
         ]);
-        const result = buildContext(dv, null);
+        const result = buildContext(dv, null, { includeAggregatedMeasures: true });
         expect(result.contextText).toContain('Revenue: 1.50M');
     });
 
-    it('formats thousands with K suffix', () => {
+    it('formats thousands with K suffix (multi-space mode)', () => {
         const dv = makeDataView([], [
             makeValueSeries('Orders', [5_500])
         ]);
-        const result = buildContext(dv, null);
+        const result = buildContext(dv, null, { includeAggregatedMeasures: true });
         expect(result.contextText).toContain('Orders: 5.5K');
     });
 
-    it('formats small values with 2 decimal places', () => {
+    it('formats small values with 2 decimal places (multi-space mode)', () => {
         const dv = makeDataView([], [
             makeValueSeries('Rate', [3.14])
         ]);
-        const result = buildContext(dv, null);
+        const result = buildContext(dv, null, { includeAggregatedMeasures: true });
         expect(result.contextText).toContain('Rate: 3.14');
+    });
+
+    it('default mode emits measure names only, not aggregated values (Session 56)', () => {
+        // For single-space Genie / supervisor / direct, the upstream agent
+        // has authoritative server-side aggregation. The visual must NOT
+        // send pre-computed per-row aggregates that may conflict.
+        const dv = makeDataView([], [
+            makeValueSeries('Revenue', [1_500_000]),
+            makeValueSeries('Profit Margin', [0.10, 0.15, 0.20])
+        ]);
+        const result = buildContext(dv, null);  // default opts
+        expect(result.contextText).toContain('Bound measures (server-side aggregation): Revenue, Profit Margin');
+        expect(result.contextText).not.toContain('Revenue: 1.50M');
+        expect(result.contextText).not.toContain('Profit Margin:');
+        // The summary.measures map still has the values for downstream code
+        expect(result.measures['Revenue']).toBe(1_500_000);
     });
 });
 
@@ -510,7 +539,12 @@ describe('buildContext — full combined scenario', () => {
         );
         expect(result.contextText).toContain('[Power BI Context]');
         expect(result.contextText).toContain('Region: West, East, South');
-        expect(result.contextText).toContain('Sales: 1.55M');
+        // Default mode: measure names only (Session 56). Sales/Profit values
+        // not emitted in the contextText line — they live in summary.measures
+        // for downstream consumers.
+        expect(result.contextText).toContain('Bound measures (server-side aggregation):');
+        expect(result.contextText).toContain('Sales');
+        expect(result.contextText).toContain('Profit');
     });
 });
 

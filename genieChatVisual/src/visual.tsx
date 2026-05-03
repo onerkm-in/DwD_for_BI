@@ -353,7 +353,13 @@ export class Visual implements IVisual {
         }
 
         const settings = new VisualSettings(dataView);
-        const context = buildContext(dataView, collectHighlights(dataView));
+        // Session 56 — only emit per-row aggregated measure values when in
+        // multi-space mode (no upstream agent doing the aggregation). For
+        // single-space Genie / supervisor / direct, respect the agent's
+        // authoritative server-side aggregation by sending names only.
+        const context = buildContext(dataView, collectHighlights(dataView), {
+            includeAggregatedMeasures: !!settings.multiSpace?.multiSpaceEnabled
+        });
         // Prepend the author-declared governance posture so Genie sees the
         // same trust boundary the header badge advertises. Emits nothing for
         // the default Shared-PAT + UC-off state, keeping the prompt lean.
@@ -423,8 +429,8 @@ class VisualErrorBoundary extends React.Component<
     render() {
         if (this.state.error) {
             return (
-                <div style={{ padding: 24, fontFamily: "Segoe UI, sans-serif", color: "#444" }}>
-                    <h3 style={{ marginTop: 0, color: "#a00" }}>UniBridge AI hit an unexpected error</h3>
+                <div style={{ padding: 24, fontFamily: "Segoe UI, sans-serif", color: "var(--gn-text, #444)", background: "var(--gn-bg, #ffffff)" }}>
+                    <h3 style={{ marginTop: 0, color: "var(--gn-error, #b22020)" }}>UniBridge AI hit an unexpected error</h3>
                     <p>The visual stopped rendering because of a runtime issue. Reload the report or refresh the page to try again.</p>
                     <details style={{ marginTop: 12 }}>
                         <summary style={{ cursor: "pointer" }}>Technical detail</summary>
@@ -1760,7 +1766,46 @@ function App(props: AppProps) {
             // progress signal for supervisor mode without the streaming
             // complexity. True token-streaming for Insights remains a
             // future option but needs more careful XHR handling.
-            const start = await client.startConversation(req, { intent: "summary", contextText: "" });
+            // Auto-retry on "Proxy Offline" (status 0) — fires when PBI Desktop
+            // reloads the visual before the proxy has accepted the first
+            // connection, or when the user starts the proxy AFTER opening the
+            // report. We keep the loading skeleton visible (no red error card
+            // flash) and poll up to ~12s. Real outages still fail eventually.
+            const PROXY_RETRY_ATTEMPTS = 6;
+            const PROXY_RETRY_DELAY_MS = 2000;
+            let start: Awaited<ReturnType<typeof client.startConversation>> | null = null;
+            for (let attempt = 0; attempt < PROXY_RETRY_ATTEMPTS; attempt++) {
+                try {
+                    start = await client.startConversation(req, { intent: "summary", contextText: "" });
+                    if (attempt > 0) {
+                        logSession("INFO", `AI Insights stage ${index + 1}: proxy recovered after ${attempt} retr${attempt === 1 ? "y" : "ies"}.`);
+                    }
+                    break;
+                } catch (e: any) {
+                    const msg = String(e?.message ?? "");
+                    const isProxyOffline = /Proxy Offline/i.test(msg);
+                    const remaining = PROXY_RETRY_ATTEMPTS - attempt - 1;
+                    if (!isProxyOffline || remaining === 0) {
+                        throw e;
+                    }
+                    if (attempt === 0) {
+                        logSession("INFO", `AI Insights stage ${index + 1}: proxy not responding, will retry up to ${PROXY_RETRY_ATTEMPTS - 1} times…`);
+                    }
+                    setSpaceInsightsResult(spaceKey, prev => prev ? {
+                        ...prev,
+                        currentStatus: `Waiting for AI Proxy to come online (retry ${attempt + 1}/${PROXY_RETRY_ATTEMPTS - 1})…`,
+                    } : prev);
+                    await new Promise(r => setTimeout(r, PROXY_RETRY_DELAY_MS));
+                    if (insightsStopRef.current[spaceKey]) {
+                        const stopErr: any = new Error("__STOP_REQUESTED__");
+                        stopErr.isStopRequest = true;
+                        throw stopErr;
+                    }
+                }
+            }
+            if (!start) {
+                throw new Error("Proxy Offline. Ensure the UniBridge AI Proxy is running and accessible at the configured URL.");
+            }
             let response: any = await client.waitForMessageWithProgress(
                 start.conversationId,
                 start.messageId,
@@ -2271,7 +2316,7 @@ function App(props: AppProps) {
 
     return (
         <div
-            className={`gn-shell${props.settings.darkMode ? " gn-shell--dark" : ""}${compact ? " gn-compact" : ""}`}
+            className={`gn-shell${props.settings.darkMode ? " gn-shell--dark" : " gn-shell--light"}${compact ? " gn-compact" : ""}`}
             style={themeStyle}
         >
             <div className="gn-header gn-header--two-row">
@@ -4093,14 +4138,18 @@ function MessageCard(props: {
                         <button
                             className={`gn-feedback-btn${props.message.feedback === "up" ? " gn-feedback-btn--active" : ""}`}
                             onClick={() => props.onFeedback(props.message, "up", feedbackDraft)}
+                            aria-label="Mark answer as helpful"
+                            aria-pressed={props.message.feedback === "up"}
                         >
-                            👍
+                            <span aria-hidden="true">👍</span>
                         </button>
                         <button
                             className={`gn-feedback-btn${props.message.feedback === "down" ? " gn-feedback-btn--active" : ""}`}
                             onClick={() => props.onFeedback(props.message, "down", feedbackDraft)}
+                            aria-label="Mark answer as not helpful"
+                            aria-pressed={props.message.feedback === "down"}
                         >
-                            👎
+                            <span aria-hidden="true">👎</span>
                         </button>
                         <button className="gn-copy-btn" onClick={() => {
                             const v = activeView;
@@ -4638,14 +4687,14 @@ function LineAreaChart(props: { series: ChartSeriesPoint[]; chartRange: ChartRan
  * DRIVERS lists contributors with magnitudes that aren't directional changes.
  * BUG-016 fix: section-aware rendering.
  */
-// Sections that contain measurement numbers where trend pills are meaningful.
-// Any section NOT in this set suppresses pills — actions/narrative/table sections
-// should never get green/red decorations on their numbers.
-// Extend freely when new measurement sections are added to the default pipeline
-// or authored via insightsPrompt.
-const SECTIONS_WITH_TREND_PILLS = new Set([
-    "HEADLINE", "KPI SNAPSHOT", "TRENDS", "RISKS",
-    "PERFORMANCE", "METRICS", "SCORECARD", "SUMMARY", "OVERVIEW", "KPI"
+// Session 56 — pills are now ON by default for every section. The renderer's
+// inline regex already only fires on measurement numbers (isMeasurementNumber)
+// so it won't decorate target counts in actions or narrative numbers in
+// imperative text. The only sections we still suppress are those whose body
+// is intentionally imperative / target-oriented (numbers there are goals to
+// hit, not directional measurements).
+const SECTIONS_WITHOUT_TREND_PILLS = new Set([
+    "RECOMMENDED ACTIONS", "ACTIONS", "NEXT STEPS", "NEXT BEST ACTIONS"
 ]);
 
 /**
@@ -4804,14 +4853,12 @@ function parseBold(text: string): React.ReactNode {
 
 function inlineFormat(text: string, sectionTitle?: string): React.ReactNode {
     const sourceText = normaliseDirectionalGlyphs(text);
-    // BUG-016 fix: in sections that contain imperatives or contributors (not
-    // measurements), suppress trend pills entirely. Only handle bold and bare
-    // signed percentages so the section still gets light formatting.
-    // Suppress pills unless the section title is explicitly measurement-focused.
-    // Unknown sections (including any author-defined via insightsPrompt) default
-    // to no-pill so imperative/narrative text is never decorated.
+    // Session 56 — pills enabled by default; only suppress in known imperative
+    // sections where decorating target counts as "trends" would be misleading
+    // (e.g., RECOMMENDED ACTIONS body says "boost order count above 7,000" —
+    // that 7,000 is a goal, not a measured directional change).
     const suppressTrends = sectionTitle
-        ? !SECTIONS_WITH_TREND_PILLS.has(sectionTitle.trim().toUpperCase())
+        ? SECTIONS_WITHOUT_TREND_PILLS.has(sectionTitle.trim().toUpperCase())
         : false;
 
     // Process trend indicators (bold-safe), standalone signed %, and bold (**text**)
