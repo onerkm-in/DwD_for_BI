@@ -3969,7 +3969,13 @@ function SetupEditFlow(props: {
                                     style={{ flex: 1 }}
                                     placeholder="dapi••••••••••••••••••••••••••••"
                                 />
-                                <button type="button" className="gn-btn gn-btn--compact" onClick={() => setRevealToken(!revealToken)}>
+                                <button
+                                    type="button"
+                                    className="gn-btn gn-btn--compact"
+                                    onClick={() => setRevealToken(!revealToken)}
+                                    aria-pressed={revealToken}
+                                    aria-label={revealToken ? "Hide token" : "Reveal token"}
+                                >
                                     {revealToken ? "Hide" : "Reveal"}
                                 </button>
                             </div>
@@ -4276,8 +4282,8 @@ function MessageCard(props: {
                             const failed = sr.filter(s => !s.ok);
                             if (failed.length === 0) return null;
                             return (
-                                <div className="gn-breadcrumbs-partial" role="status">
-                                    ⚠ This answer is based on {sr.length - failed.length} of {sr.length} sources — {failed.map(f => f.profileName).join(", ")} {failed.length === 1 ? "was" : "were"} unavailable. Retry for a full cross-source answer.
+                                <div className="gn-breadcrumbs-partial" role="alert" aria-live="polite">
+                                    <span aria-hidden="true">⚠ </span>This answer is based on {sr.length - failed.length} of {sr.length} sources — {failed.map(f => f.profileName).join(", ")} {failed.length === 1 ? "was" : "were"} unavailable. Retry for a full cross-source answer.
                                 </div>
                             );
                         })()}
