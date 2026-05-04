@@ -31,7 +31,10 @@ import {
     VisualFormattingSettingsModel,
     OperationalSettingsModel
 } from "./settings";
-import { getKBSystemPrompt, getKBChatHint, parseOrgRules, getSupervisorSystemPrompt } from "./knowledgeBase";
+// Wave 22 cycle 5f: dropped getKBChatHint + parseOrgRules from this import —
+// they are used by visualHelpers.ts (where the chat-prompt is assembled),
+// not by visual.tsx directly. Verified by grep across src/ + tests/.
+import { getKBSystemPrompt, getSupervisorSystemPrompt } from "./knowledgeBase";
 import { buildInsightsCacheKey, readInsightsCache, writeInsightsCache, clearInsightsCache, pruneInsightsCache, composeInsightsSettingsFingerprint } from "./insightsCache";
 import {
     Backend,
@@ -744,6 +747,9 @@ function App(props: AppProps) {
     // on React batching. Keyed per spaceKey so a stop in one space doesn't
     // affect a parallel run in another.
     const insightsStopRef = useRef<Record<string, boolean>>({});
+    // Wave 22 cycle 5d: per-session flag so the supervisor+Insights perf
+    // warning fires at most once per visual lifetime (not on every run).
+    const sessionWarnedSupervisorInsightsRef = useRef<boolean>(false);
     useEffect(() => {
         if (!insightsBusy) {
             // 49.14 — DO NOT reset to 0 on completion. The post-completion
@@ -1615,6 +1621,18 @@ function App(props: AppProps) {
         const client = activeClient;
         const spaceKey = activeSpaceKey;
         if (!client || !isConfigured) return;
+
+        // Wave 22 cycle 5d: one-time-per-session warning when AI Insights is
+        // launched in supervisor mode. Each Insights stage fans out to N
+        // helper spaces with synthesis at each stage — typical 3-stage run is
+        // 3.5+ minutes and frequently hits the 5-minute deadline. Warn the
+        // author once so they know to switch to a single-space profile for
+        // Insights workloads. Logged to session log so it's visible without
+        // being intrusive.
+        if (props.settings.connectionMode === "supervisor" && !sessionWarnedSupervisorInsightsRef.current) {
+            sessionWarnedSupervisorInsightsRef.current = true;
+            logSession("INFO", "AI Insights in Supervisor mode fans out per stage to multiple sources with synthesis — a single 3-stage pipeline can take 3+ minutes and may hit the 5-minute timeout. For faster Insights, switch Connection Mode to Proxy with a single-space profile (e.g. sales). Chat-tab Supervisor mode is unaffected.");
+        }
 
         // Reset stop flag for this run so a stale earlier-stop doesn't
         // immediately cancel a fresh run.
@@ -5242,7 +5260,12 @@ function renderInsightsSections(content: string, options?: InsightsRenderOptions
     }
     for (const chunk of parts) {
         const nl = chunk.indexOf("\n");
-        const title = (nl === -1 ? chunk : chunk.slice(0, nl)).trim();
+        // Wave 22 cycle 5e: normalise section heading to UPPER CASE so the
+        // visual style stays consistent even if the model emits mixed case
+        // ("Category Profitability" instead of "CATEGORY PROFITABILITY").
+        // Prompt asks for upper case but sometimes drifts; renderer makes
+        // it deterministic.
+        const title = (nl === -1 ? chunk : chunk.slice(0, nl)).trim().toUpperCase();
         const body = nl === -1 ? "" : chunk.slice(nl + 1).trim();
         sections.push({ title, body });
     }
@@ -5424,6 +5447,32 @@ function renderKpiTiles(body: string, sectionTitle?: string, options?: InsightsR
 
 function renderSectionBody(body: string, sectionTitle?: string, options?: InsightsRenderOptions): React.ReactNode {
     if (!body) return null;
+
+    // Wave 22 cycle 5b: detect "assumption-only" empty sections — when the
+    // model emits the heading + a single Assumption: line and stops (the
+    // recurring CATEGORY PROFITABILITY bug). Wave 20 strengthened the prompt
+    // to forbid this; the renderer makes it visible when it leaks through.
+    // Renders an inline "incomplete — retry recommended" badge above whatever
+    // the model returned, so the author sees the failure rather than thinking
+    // the section was deliberately terse. ADDITION-ONLY: the original body
+    // is still rendered below so no information is lost.
+    const trimmedBody = body.trim();
+    const bodyLines = trimmedBody.split("\n").map(l => l.trim()).filter(Boolean);
+    const hasOnlyAssumption =
+        bodyLines.length > 0
+        && bodyLines.length <= 2
+        && /^(assumption|note|caveat)\s*[:\-]/i.test(bodyLines[0]);
+    if (hasOnlyAssumption) {
+        return (
+            <>
+                <div className="gn-insights-incomplete" role="status" aria-live="polite">
+                    ℹ Section returned an assumption note but no analysis body. Click <strong>Refresh</strong> to retry — the AI sometimes truncates after the assumption line on first run.
+                </div>
+                <div className="gn-msg-body">{renderNarrative(trimmedBody, sectionTitle)}</div>
+            </>
+        );
+    }
+
     // IDEA-039 step 1.1 — KPI SNAPSHOT gets the new tile grid layout per the
     // high-fidelity design references. Falls back to the generic pipe-table
     // render below if parsing fails (e.g., model emitted prose instead of

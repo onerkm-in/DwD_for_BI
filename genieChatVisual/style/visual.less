@@ -2187,6 +2187,23 @@
     line-height: 1.4;
 }
 
+// Wave 22 cycle 5b: incomplete-section badge for the assumption-only
+// renderer-side detection (CATEGORY PROFITABILITY recurring bug). Sits
+// above the partial body so the author sees the failure rather than
+// thinking the section was deliberately terse.
+.gn-insights-incomplete {
+    font-size: 12px;
+    color: @gn-warning;
+    background: rgba(217, 145, 0, 0.10);
+    border-left: 3px solid @gn-warning;
+    padding: 6px 10px;
+    border-radius: 3px;
+    margin-bottom: 8px;
+    line-height: 1.45;
+
+    strong { font-weight: 600; }
+}
+
 .gn-breadcrumbs-partial {
     font-size: 12px;
     color: @gn-warning;

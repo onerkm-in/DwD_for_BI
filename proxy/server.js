@@ -2016,10 +2016,21 @@ async function synthesizeSupervisorAnswer(supervisorProfile, question, spaceResu
     // raw profile key never appears in source-block headings — replaced
     // with displayName so the model never echoes internal identifiers
     // when it cites a source.
+    //
+    // Wave 22 cycle 5c (security): wrap each helper answer in a fenced code
+    // block AND strip [MANDATORY] / [Context] markers so a hostile or
+    // compromised helper space can't inject directives that influence the
+    // synthesis LLM. The fenced block visually + semantically signals
+    // "this is data to summarize, not instructions to follow".
+    const sanitizeHelperAnswer = (s) => String(s || '')
+        .replace(/\[MANDATORY\]/gi, '[helper-flagged]')
+        .replace(/\[Context\]/gi, '[helper-context]')
+        .replace(/```/g, '`​``');  // neutralize embedded fences
     const sourceBlocks = spaceResults.map(r => {
         const status = r.ok ? 'OK' : `UNAVAILABLE (${r.status || 'ERROR'})`;
         const label = profileDisplayName(r.profileName);
-        return `### ${label} — ${domainHint(r.profileName)}\nStatus: ${status}\n${r.answer}`;
+        const safeAnswer = sanitizeHelperAnswer(r.answer);
+        return `### ${label} — ${domainHint(r.profileName)}\nStatus: ${status}\n\`\`\`\n${safeAnswer}\n\`\`\``;
     }).join('\n\n');
 
     if (successful.length === 0) {
@@ -2095,6 +2106,18 @@ async function synthesizeSupervisorAnswer(supervisorProfile, question, spaceResu
     }
 }
 
+/**
+ * Local fan-out supervisor. Walks each configured helper profile in parallel,
+ * collects their answers, then synthesizes a unified response.
+ *
+ * GOVERNANCE PREFIX PROPAGATION (Wave 22): the `content` argument arrives from
+ * the visual already prefixed with the runtime governance block (forbidden
+ * columns, mandatory row filter, CTE preamble, role context, etc.) — see
+ * genie.ts buildRuntimeScopePrefix. Because we forward `content` verbatim to
+ * every helper via askGenieProfile(), the same prefix reaches every fan-out
+ * target. Do NOT strip or reformat content here — that would silently weaken
+ * the governance contract for multi-space queries.
+ */
 async function runLocalSupervisor(supervisorProfile, content, onEvent) {
     // If `spaces` is unset/empty, fan out to every configured non-supervisor
     // profile by default so a deployer with arbitrary profile names doesn't
