@@ -39,7 +39,16 @@
 ---
 
 ## 🔵 Backlog — captured but not yet sequenced
-(Empty — all backlog items shipped. Closed in this branch: BUG-001 / BUG-002 / BUG-003 / BUG-006 / BUG-009 / BUG-013 / BUG-014 · IDEA-004 / IDEA-006 / IDEA-008 / IDEA-009 / IDEA-010 / IDEA-011 / IDEA-012 / IDEA-013 / IDEA-014 / IDEA-015 / IDEA-016 phases 1+2 / IDEA-017 / IDEA-018 / IDEA-020. Live-test in PBI Desktop is the only remaining work; Gateway MCP + IDEA-016 phase 3 + IDEA-019 are parked under Low priority.)
+
+- **IDEA-044 — Rich export/download** (parked, low priority). Many users asking for proper export beyond the current limited copy/clipboard. Requirements gathered so far:
+  - Well-formatted PDF export of an AI Insights run (the full 5-section pipeline, with title/date/source, color pills preserved, page breaks per section)
+  - Excel export of the underlying dataset (when Genie returns rows, give the viewer the raw table they can pivot/filter — not just the rendered HTML)
+  - CSV export of the same dataset (lighter alternative for analyst workflows)
+  - Likely also: PNG of a single Insights section (for pasting into decks)
+  - Open design questions: where does the export button live (per-card vs global toolbar), does PDF use server-side rendering (proxy + headless Chromium) or client-side (pdf-lib in the visual bundle, ~+200KB), how to handle multi-space fan-out output, watermarking / provenance footer requirements
+  - Discuss before code — wedge could land in `proxy/export/` for server-side render or `genieChatVisual/src/export/` for client-side. User to confirm priority and scope when ready.
+
+(Other backlog: BUG-001 / BUG-002 / BUG-003 / BUG-006 / BUG-009 / BUG-013 / BUG-014 · IDEA-004 / IDEA-006 / IDEA-008 / IDEA-009 / IDEA-010 / IDEA-011 / IDEA-012 / IDEA-013 / IDEA-014 / IDEA-015 / IDEA-016 phases 1+2 / IDEA-017 / IDEA-018 / IDEA-020 are all closed in this branch. Live-test in PBI Desktop is the only remaining work; Gateway MCP + IDEA-016 phase 3 + IDEA-019 are parked under Low priority.)
 
 - **BUG-013** — Supervisor fusion output leaks "Genie space" jargon and internal profile keys ("as reported by the sales Genie space", "ops and hse Genie spaces were unavailable…"). Generic-only fix: rewrite supervisor synthesis prompt + strip the phrase "Genie space" from all KB / proxy / rule strings, anonymise source-block headings. **No tenant-specific label tables.** Brainstorm citation policy (single voice vs neutral source attribution vs persona toggle) before any code. Detail in FEEDBACK_TRACKER.
 - **IDEA-015** — Guided Proxy Setup in visual Setup page. Separate Connection vs Proxy vs Backend Profile vs Advanced so report authors can configure UniBridge AI Proxy cleanly without editing JSON.
