@@ -4,6 +4,7 @@
     "emitDecoratorMetadata": true,
     "experimentalDecorators": true,
     "target": "es2022",
+    "module": "esnext",
     "jsx": "react-jsx",
     "sourceMap": true,
     "skipLibCheck": true,

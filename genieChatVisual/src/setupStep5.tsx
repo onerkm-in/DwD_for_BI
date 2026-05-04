@@ -582,27 +582,91 @@ export function SectionPresetsMenu(props: {
     onApply: (preset: Preset) => void;
 }) {
     const [open, setOpen] = React.useState(false);
+    // Wave 25 polish — full keyboard support per WAI-ARIA Menu pattern:
+    // - ArrowDown/ArrowUp: cycle through items (wraps at top/bottom)
+    // - Home/End: jump to first/last
+    // - Enter/Space: activate (already native on the inner buttons)
+    // - Esc: close + return focus to trigger
+    // - Auto-focus first item on open
+    // - Click-outside / blur-outside also close
+    const triggerRef = React.useRef<HTMLButtonElement>(null);
+    const menuRef = React.useRef<HTMLDivElement>(null);
     const presets = presetsForSection(props.section);
+
+    React.useEffect(() => {
+        if (!open) return;
+        // Focus first menuitem when menu opens.
+        const first = menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]');
+        first?.focus();
+        // Close on outside click + Esc.
+        const onDocClick = (e: MouseEvent) => {
+            const t = e.target as Node;
+            if (!menuRef.current?.contains(t) && !triggerRef.current?.contains(t)) {
+                setOpen(false);
+            }
+        };
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === "Escape") {
+                e.preventDefault();
+                setOpen(false);
+                triggerRef.current?.focus();
+            }
+        };
+        document.addEventListener("mousedown", onDocClick);
+        document.addEventListener("keydown", onKey);
+        return () => {
+            document.removeEventListener("mousedown", onDocClick);
+            document.removeEventListener("keydown", onKey);
+        };
+    }, [open]);
+
+    const onMenuKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+        const items = Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') || []);
+        if (items.length === 0) return;
+        const i = items.indexOf(document.activeElement as HTMLButtonElement);
+        if (e.key === "ArrowDown") {
+            e.preventDefault();
+            items[(i + 1) % items.length].focus();
+        } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+            items[(i - 1 + items.length) % items.length].focus();
+        } else if (e.key === "Home") {
+            e.preventDefault();
+            items[0].focus();
+        } else if (e.key === "End") {
+            e.preventDefault();
+            items[items.length - 1].focus();
+        }
+    };
+
     if (presets.length === 0) return null;
     return (
         <span className="gn-setup-section-preset-anchor">
             <button
+                ref={triggerRef}
                 type="button"
                 className="gn-btn gn-btn--compact"
                 onClick={() => setOpen(o => !o)}
                 aria-expanded={open}
+                aria-haspopup="menu"
                 title="Apply a preset to this section"
             >
                 Apply preset ▾
             </button>
             {open && (
-                <div className="gn-setup-section-preset-menu" role="menu">
+                <div
+                    ref={menuRef}
+                    className="gn-setup-section-preset-menu"
+                    role="menu"
+                    aria-label="Preset options"
+                    onKeyDown={onMenuKeyDown}
+                >
                     {presets.map(p => (
                         <button
                             key={p.id}
                             type="button"
                             className="gn-setup-section-preset-item"
-                            onClick={() => { props.onApply(p); setOpen(false); }}
+                            onClick={() => { props.onApply(p); setOpen(false); triggerRef.current?.focus(); }}
                             role="menuitem"
                         >
                             <strong>{p.label}</strong>
@@ -2083,7 +2147,6 @@ export function SetupStep5(props: SetupStep5Props) {
         }
         setConfirmReset(false);
     };
-    void setDraftField; // reserved for future targeted setters
 
     return (
         <section className="gn-setup-step gn-setup-step--advanced">

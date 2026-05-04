@@ -1,4 +1,28 @@
-import { format as formatSql } from "sql-formatter";
+// Wave 25: sql-formatter lazy-load (~40-80 KB bundle savings). The library
+// is only needed when the user clicks "View SQL" — most viewers never do.
+// Static `import { format } from "sql-formatter"` was bundling the whole
+// thing into the main chunk. Now we kick off a dynamic import on module
+// load (so it warms in the background) but keep the highlightSql() API
+// synchronous — first view falls back to raw SQL with regex highlighting,
+// subsequent views get the prettified output. The user almost never clicks
+// "View SQL" within the first 100ms of opening the visual, so practical
+// UX impact is zero.
+type SqlFormatter = (sql: string, opts: { language: string; tabWidth: number; keywordCase: "upper" | "lower" }) => string;
+let formatSqlImpl: SqlFormatter | null = null;
+let formatSqlLoading = false;
+function ensureSqlFormatterLoaded(): void {
+    if (formatSqlImpl || formatSqlLoading) return;
+    formatSqlLoading = true;
+    import(/* webpackChunkName: "sql-formatter" */ "sql-formatter")
+        .then(m => { formatSqlImpl = m.format as unknown as SqlFormatter; })
+        .catch(() => { /* graceful: stay null, fall back to raw SQL with regex highlights */ });
+}
+// Kick off load eagerly so the chunk is in browser cache by the time
+// anyone clicks "View SQL". Schedule on next tick so it doesn't block
+// initial render.
+if (typeof setTimeout === "function") {
+    setTimeout(() => ensureSqlFormatterLoaded(), 0);
+}
 import type * as React from "react";
 import powerbi from "powerbi-visuals-api";
 
@@ -2072,11 +2096,16 @@ export function detectNumericColumns(columns: string[], rows: any[][]): Set<numb
 }
 
 export function highlightSql(sql: string): string {
-    let formatted: string;
-    try {
-        formatted = formatSql(sql, { language: "spark", tabWidth: 2, keywordCase: "upper" });
-    } catch {
-        formatted = sql;
+    // Wave 25: lazy-load formatter on first call. If not yet loaded,
+    // skip the prettify pass and just do regex-highlighting on raw SQL.
+    ensureSqlFormatterLoaded();
+    let formatted: string = sql;
+    if (formatSqlImpl) {
+        try {
+            formatted = formatSqlImpl(sql, { language: "spark", tabWidth: 2, keywordCase: "upper" });
+        } catch {
+            formatted = sql;
+        }
     }
     const escaped = formatted.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     return escaped

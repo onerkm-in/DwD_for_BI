@@ -994,7 +994,6 @@ export class GenieClient implements SingleSpaceBackend, SupervisorBackend, Backe
         // silently (could mirror Phase 1 structural scoring locally as a
         // future enhancement; left unwired for now to keep the diff small).
         if (this.isDirectMode()) {
-            void onPhase1; void onPhase2; void payload;
             return;
         }
         const base = (this.config.apiBaseUrl || "").replace(/\/$/, "");

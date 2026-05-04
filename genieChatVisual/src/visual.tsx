@@ -520,6 +520,10 @@ function App(props: AppProps) {
     );
     // ── Multi-space client map ────────────────────────────────────────────────
     const [activeSpaceKey, setActiveSpaceKey] = useState<SpaceKey>("space1");
+    // Wave 23: when ON + multi-space enabled, AI Insights renders all spaces'
+    // results side-by-side in a flex grid instead of behind the tab strip.
+    // Only meaningful for AI Insights (Chat already shows per-tab convos).
+    const [insightsCompareMode, setInsightsCompareMode] = useState<boolean>(false);
     const activeSpaces = useMemo(() => buildActiveSpaces(opSettings, roleMode), [opSettings, roleMode]);
     const clientMap = useMemo(() => {
         // IDEA-023 phase 3 — visual no longer instantiates GenieClient
@@ -2437,10 +2441,28 @@ function App(props: AppProps) {
                                     className={`gn-space-tab${activeSpaceKey === space.key ? " gn-space-tab--active" : ""}`}
                                     onClick={() => handleSpaceSwitch(space.key)}
                                     aria-pressed={activeSpaceKey === space.key}
+                                    disabled={insightsCompareMode}
+                                    title={insightsCompareMode ? "Compare mode: all spaces visible — disable Compare to switch to a single space" : undefined}
                                 >
                                     {space.label}
                                 </button>
                             ))
+                        )}
+                        {/* Wave 23: Compare-all toggle. Only meaningful on the AI Insights
+                            tab; Chat already has per-tab conversations and doesn't need
+                            it. The button is always visible when multi-space + 2+ spaces
+                            are configured so authors discover the feature, but the actual
+                            grid layout only fires inside the Insights renderer. */}
+                        {activeTab === "insights" && (
+                            <button
+                                type="button"
+                                className={`gn-space-compare-toggle${insightsCompareMode ? " gn-space-compare-toggle--active" : ""}`}
+                                onClick={() => setInsightsCompareMode(v => !v)}
+                                aria-pressed={insightsCompareMode}
+                                title="Show every workspace's AI Insights side-by-side so you can spot disagreements without tab-switching"
+                            >
+                                {insightsCompareMode ? "× Compare" : "Compare all"}
+                            </button>
                         )}
                     </div>
                 )}
@@ -2852,45 +2874,86 @@ function App(props: AppProps) {
                                     </div>
                                 </div>
                             )}
-                            <div className="gn-msg gn-msg--assistant">
-                                <div className="gn-bubble">
-                                    {/* 49.10 — sender label "AI for BI · just now" removed
-                                        from the Insights bubble. Insights is single-source
-                                        auto-generated content; the label was redundant.
-                                        View SQL toggle (when applicable) is rendered as a
-                                        floating pill at the top-right of the bubble. */}
-                                    {canShowSql && insightsResult.sqlQuery && (
-                                        <button
-                                            type="button"
-                                            className="gn-pill gn-pill--compact gn-insights-sql-toggle gn-insights-sql-toggle--floating"
-                                            title="Toggle the SQL query used to generate this snapshot"
-                                            onClick={() => setSpaceInsightsResult(activeSpaceKey, prev => prev ? {
-                                                ...prev,
-                                                viewMode: prev.viewMode === "sql" ? "narrative" : "sql"
-                                            } : prev)}
-                                        >
-                                            {insightsResult.viewMode === "sql" ? "← Back" : "View SQL"}
-                                        </button>
-                                    )}
-                                    {insightsResult.viewMode === "sql" && insightsResult.sqlQuery ? (
-                                        <pre className="gn-code" dangerouslySetInnerHTML={{ __html: highlightSql(insightsResult.sqlQuery) }} />
-                                    ) : (
-                                        <>
-                                            {/* 49.11 — in-bubble ProgressIndicator removed.
-                                                The always-on indicator now lives in the
-                                                header row 2 (right side) so the bubble
-                                                contains only narrative content. */}
-                                            {renderInsightsSections(insightsResult.content || "", {
-                                                metricDirectionsJson: props.settings.insightsMetricDirections,
-                                                legacyMetricDirectionRules: props.settings.metricDirectionRules,
-                                                generatedAt: insightsGeneratedAtMap[activeSpaceKey],
-                                                sourceLabel: activeSpace?.genieConfig.assistantProfile || props.settings.assistantProfile || "default",
-                                                showProvenanceFooter: props.settings.insightsShowProvenanceFooter
-                                            })}
-                                        </>
-                                    )}
+                            {/* Wave 23: Compare-all view. When ON + multi-space, render
+                                all spaces' Insights side-by-side in a responsive grid.
+                                Else (default), render only the active space. */}
+                            {insightsCompareMode && props.settings.multiSpaceEnabled && activeSpaces.length > 1 ? (
+                                <div className="gn-insights-compare-grid" role="region" aria-label="Compare AI Insights across spaces">
+                                    {activeSpaces.map(space => {
+                                        const r = insightsResultMap[space.key];
+                                        const hasContent = !!(r && r.content && r.content.trim());
+                                        return (
+                                            <div key={space.key} className="gn-insights-compare-col">
+                                                <div className="gn-insights-compare-col-header">
+                                                    <span className="gn-insights-compare-col-label">{space.label}</span>
+                                                    {space.key === activeSpaceKey && (
+                                                        <span className="gn-insights-compare-col-active" title="Currently active space">●</span>
+                                                    )}
+                                                </div>
+                                                <div className="gn-msg gn-msg--assistant">
+                                                    <div className="gn-bubble gn-bubble--compare">
+                                                        {hasContent ? (
+                                                            renderInsightsSections(r!.content || "", {
+                                                                metricDirectionsJson: props.settings.insightsMetricDirections,
+                                                                legacyMetricDirectionRules: props.settings.metricDirectionRules,
+                                                                generatedAt: insightsGeneratedAtMap[space.key],
+                                                                sourceLabel: space.genieConfig.assistantProfile || props.settings.assistantProfile || "default",
+                                                                showProvenanceFooter: props.settings.insightsShowProvenanceFooter
+                                                            })
+                                                        ) : (
+                                                            <div className="gn-insights-compare-empty">
+                                                                {r?.status === "RUNNING"
+                                                                    ? "Running…"
+                                                                    : "No Insights yet — switch to this tab and click Refresh to generate."}
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
                                 </div>
-                            </div>
+                            ) : (
+                                <div className="gn-msg gn-msg--assistant">
+                                    <div className="gn-bubble">
+                                        {/* 49.10 — sender label "AI for BI · just now" removed
+                                            from the Insights bubble. Insights is single-source
+                                            auto-generated content; the label was redundant.
+                                            View SQL toggle (when applicable) is rendered as a
+                                            floating pill at the top-right of the bubble. */}
+                                        {canShowSql && insightsResult.sqlQuery && (
+                                            <button
+                                                type="button"
+                                                className="gn-pill gn-pill--compact gn-insights-sql-toggle gn-insights-sql-toggle--floating"
+                                                title="Toggle the SQL query used to generate this snapshot"
+                                                onClick={() => setSpaceInsightsResult(activeSpaceKey, prev => prev ? {
+                                                    ...prev,
+                                                    viewMode: prev.viewMode === "sql" ? "narrative" : "sql"
+                                                } : prev)}
+                                            >
+                                                {insightsResult.viewMode === "sql" ? "← Back" : "View SQL"}
+                                            </button>
+                                        )}
+                                        {insightsResult.viewMode === "sql" && insightsResult.sqlQuery ? (
+                                            <pre className="gn-code" dangerouslySetInnerHTML={{ __html: highlightSql(insightsResult.sqlQuery) }} />
+                                        ) : (
+                                            <>
+                                                {/* 49.11 — in-bubble ProgressIndicator removed.
+                                                    The always-on indicator now lives in the
+                                                    header row 2 (right side) so the bubble
+                                                    contains only narrative content. */}
+                                                {renderInsightsSections(insightsResult.content || "", {
+                                                    metricDirectionsJson: props.settings.insightsMetricDirections,
+                                                    legacyMetricDirectionRules: props.settings.metricDirectionRules,
+                                                    generatedAt: insightsGeneratedAtMap[activeSpaceKey],
+                                                    sourceLabel: activeSpace?.genieConfig.assistantProfile || props.settings.assistantProfile || "default",
+                                                    showProvenanceFooter: props.settings.insightsShowProvenanceFooter
+                                                })}
+                                            </>
+                                        )}
+                                    </div>
+                                </div>
+                            )}
                             {/* IDEA-032: Insights follow-ups (clarifiers extracted by
                                 IDEA-008) no longer render here — they're now folded
                                 into the Chat tab's "Try asking" strip with a "✨" marker

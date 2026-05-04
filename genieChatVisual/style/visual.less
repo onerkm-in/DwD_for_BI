@@ -3545,16 +3545,26 @@
     line-height: 1.4;
 
     &.gn-cell-pill--good {
+        // Wave 25 polish — bumped to #147230 for ~5.4:1 vs the surface (was
+        // #1a8c3f at ~3.6:1, failing WCAG AA). Pairs with Wave 18 trend pills.
         background: rgba(40, 200, 90, 0.18);
-        color: #1a8c3f;
+        color: #147230;
+        font-weight: 700;
     }
     &.gn-cell-pill--warn {
+        // Wave 25 polish — bumped from #a06d00 (~3.9:1) to #7a4f00 (~5.6:1)
+        // for full WCAG AA contrast on the amber pill background. The tone
+        // stays identifiably amber but reads cleanly in both light + dark.
         background: rgba(220, 170, 30, 0.20);
-        color: #a06d00;
+        color: #7a4f00;
+        font-weight: 700;
     }
     &.gn-cell-pill--bad {
+        // Wave 25 polish — matched to Wave 18 #971a1a (was #b22020 at ~4.1:1)
+        // for ~5.7:1 contrast on the rose pill background.
         background: rgba(220, 50, 50, 0.18);
-        color: #b22020;
+        color: #971a1a;
+        font-weight: 700;
     }
 }
 
@@ -7920,5 +7930,101 @@
         flex: 1 1 auto;
         min-width: 0;         /* required for overflow-wrap to engage in flex children */
         overflow-wrap: break-word;
+    }
+}
+
+// ── Wave 23 — multi-space Compare view ───────────────────────────────────────
+// Toggle pill sits next to the space-tab strip. When active, the AI Insights
+// renderer switches from "show one space" to "show all spaces in a grid".
+.gn-space-compare-toggle {
+    appearance: none;
+    background: transparent;
+    color: @gn-text-muted;
+    border: 1px solid @gn-border;
+    border-radius: 999px;
+    padding: 3px 10px;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.4;
+    cursor: pointer;
+    margin-left: 6px;
+    transition: background 120ms, color 120ms, border-color 120ms;
+
+    &:hover { background: @gn-surface; color: @gn-text; border-color: @gn-accent; }
+    &:focus-visible { outline: 2px solid @gn-accent; outline-offset: 2px; }
+
+    &.gn-space-compare-toggle--active {
+        background: @gn-accent;
+        color: #fff;
+        border-color: @gn-accent;
+    }
+}
+
+// Side-by-side grid of all spaces' Insights. Auto-fit keeps it readable on
+// narrow viewports (single column when only ~360px available) and stretches
+// to N columns on a wide viewport. Horizontal scroll is the safety valve.
+.gn-insights-compare-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+    gap: 16px;
+    overflow-x: auto;
+    padding-bottom: 4px;
+
+    .gn-insights-compare-col {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        background: @gn-surface;
+        border: 1px solid @gn-border-subtle;
+        border-radius: @gn-radius-sm;
+        padding: 8px 10px 12px;
+    }
+
+    .gn-insights-compare-col-header {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin-bottom: 6px;
+        padding-bottom: 6px;
+        border-bottom: 1px solid @gn-border-subtle;
+    }
+    .gn-insights-compare-col-label {
+        font-size: 11px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: @gn-text;
+    }
+    .gn-insights-compare-col-active {
+        color: @gn-accent;
+        font-size: 14px;
+    }
+    .gn-insights-compare-empty {
+        font-size: 12px;
+        color: @gn-text-muted;
+        font-style: italic;
+        padding: 24px 12px;
+        text-align: center;
+    }
+
+    // Inside the compare grid, each column's bubble loses its own background
+    // so the column wrapper provides the surface — keeps cards distinct.
+    .gn-bubble--compare {
+        background: transparent;
+        padding: 0;
+        box-shadow: none;
+    }
+}
+
+// ── Compact-mode CSS media-query fallback (polish) ───────────────────────────
+// The visual already toggles a `gn-shell--compact` class via a JS
+// ResizeObserver. This media-query adds a CSS-only fallback for environments
+// where the observer hasn't fired yet (e.g. very first paint) so text never
+// reflows mid-frame. Threshold (480px) matches the JS observer's cutoff.
+@media (max-width: 480px) {
+    .gn-shell {
+        .gn-header-row--top { flex-wrap: wrap; gap: 6px; }
+        .gn-tab-strip { font-size: 12px; }
+        .gn-space-compare-toggle { display: none; } /* compare needs width */
     }
 }
