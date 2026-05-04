@@ -10,11 +10,30 @@
 type SqlFormatter = (sql: string, opts: { language: string; tabWidth: number; keywordCase: "upper" | "lower" }) => string;
 let formatSqlImpl: SqlFormatter | null = null;
 let formatSqlLoading = false;
+// Wave 27 cycle 3 — load-completion notifier. If the user clicks "View SQL"
+// before the chunk lands, the first render shows raw SQL (regex-highlighted
+// only). When the chunk finishes loading, we increment formatSqlVersion;
+// React components that rendered SQL can subscribe via useSqlFormatterReady()
+// to re-render with prettified output. Without this, the first SQL view
+// stayed unformatted forever (until the next unrelated state change).
+let formatSqlVersion = 0;
+const formatSqlListeners = new Set<() => void>();
+export function subscribeSqlFormatter(cb: () => void): () => void {
+    formatSqlListeners.add(cb);
+    return () => formatSqlListeners.delete(cb);
+}
+export function getSqlFormatterVersion(): number {
+    return formatSqlVersion;
+}
 function ensureSqlFormatterLoaded(): void {
     if (formatSqlImpl || formatSqlLoading) return;
     formatSqlLoading = true;
     import(/* webpackChunkName: "sql-formatter" */ "sql-formatter")
-        .then(m => { formatSqlImpl = m.format as unknown as SqlFormatter; })
+        .then(m => {
+            formatSqlImpl = m.format as unknown as SqlFormatter;
+            formatSqlVersion++;
+            formatSqlListeners.forEach(cb => { try { cb(); } catch { /* ignore */ } });
+        })
         .catch(() => { /* graceful: stay null, fall back to raw SQL with regex highlights */ });
 }
 // Kick off load eagerly so the chunk is in browser cache by the time

@@ -138,6 +138,9 @@ import { cleanInsightsContent, stripTrailingProse, normalizeStageHeading, enforc
 // IDEA-044 Phase 1 MVP — CSV export of the first pipe-table found in the
 // active Insights output. Pure client-side, no proxy round-trip required.
 import { exportSectionAsCsv } from "./exportHelpers";
+// Wave 27 cycle 3 — subscription to sql-formatter lazy-load completion so
+// "View SQL" panels re-render with prettified SQL when the chunk lands.
+import { subscribeSqlFormatter } from "./visualHelpers";
 import { createBackend } from "./backend/BackendFactory";
 import type { AnyBackend } from "./backend/BackendAdapter";
 
@@ -757,6 +760,23 @@ function App(props: AppProps) {
     // Wave 22 cycle 5d: per-session flag so the supervisor+Insights perf
     // warning fires at most once per visual lifetime (not on every run).
     const sessionWarnedSupervisorInsightsRef = useRef<boolean>(false);
+    // Wave 27 cycle 3 — UI-visible version of that warning. Authors who
+    // never open the dev modal would otherwise miss the session-log line.
+    // Shows a dismissible yellow banner above the Insights run for the
+    // first supervisor-mode Insights launch in a session.
+    const [showSupervisorInsightsWarning, setShowSupervisorInsightsWarning] = useState(false);
+
+    // Wave 27 cycle 3 — sql-formatter lazy-load completion subscription.
+    // When the chunk lands AFTER a "View SQL" button has already been
+    // clicked, this triggers a re-render so highlightSql() picks up the
+    // newly-loaded prettifier instead of leaving the user staring at
+    // unformatted SQL forever. Idempotent for the common case where the
+    // formatter loaded long before the first SQL view.
+    const [, setSqlFormatterVersion] = useState(0);
+    useEffect(() => {
+        const unsubscribe = subscribeSqlFormatter(() => setSqlFormatterVersion(v => v + 1));
+        return unsubscribe;
+    }, []);
     useEffect(() => {
         if (!insightsBusy) {
             // 49.14 — DO NOT reset to 0 on completion. The post-completion
@@ -1648,6 +1668,9 @@ function App(props: AppProps) {
         if (props.settings.connectionMode === "supervisor" && !sessionWarnedSupervisorInsightsRef.current) {
             sessionWarnedSupervisorInsightsRef.current = true;
             logSession("INFO", "AI Insights in Supervisor mode fans out per stage to multiple sources with synthesis — a single 3-stage pipeline can take 3+ minutes and may hit the 5-minute timeout. For faster Insights, switch Connection Mode to Proxy with a single-space profile (e.g. sales). Chat-tab Supervisor mode is unaffected.");
+            // Wave 27 cycle 3 — also show a UI banner so authors who don't
+            // open the dev modal see the perf warning.
+            setShowSupervisorInsightsWarning(true);
         }
 
         // Reset stop flag for this run so a stale earlier-stop doesn't
@@ -2868,6 +2891,21 @@ function App(props: AppProps) {
                         </div>
                     ) : (
                         <div className="gn-insights-content">
+                            {/* Wave 27 cycle 3 — supervisor + AI Insights perf advisory. */}
+                            {showSupervisorInsightsWarning && (
+                                <div className="gn-insights-incomplete" role="status" aria-live="polite" style={{ display: "flex", alignItems: "flex-start", gap: 8, marginBottom: 8 }}>
+                                    <span style={{ flex: 1 }}>
+                                        ℹ <strong>Supervisor mode</strong> for AI Insights fans out per stage to multiple sources with synthesis — a 3-stage pipeline can take 3+ minutes and may hit the 5-minute timeout. For faster Insights, switch Connection Mode to <strong>Proxy</strong> with a single-space profile (e.g. <code>sales</code>). Chat-tab Supervisor mode is unaffected.
+                                    </span>
+                                    <button
+                                        type="button"
+                                        className="gn-pill gn-pill--compact"
+                                        onClick={() => setShowSupervisorInsightsWarning(false)}
+                                        aria-label="Dismiss the Supervisor + AI Insights performance advisory"
+                                        title="Dismiss"
+                                    >×</button>
+                                </div>
+                            )}
                             {/* P1.5 — partial-failure inline error card. Renders ABOVE the
                                 preserved partial output when a mid-run stage failed but
                                 earlier stages produced content. The bubble below stays at
@@ -2922,12 +2960,28 @@ function App(props: AppProps) {
                                     {activeSpaces.map(space => {
                                         const r = insightsResultMap[space.key];
                                         const hasContent = !!(r && r.content && r.content.trim());
+                                        // Wave 27 cycle 3 — slot validation badge. If a non-primary
+                                        // space's spaceId silently inherited from the primary because
+                                        // the slot was partially configured (label set but spaceId blank),
+                                        // surface a ⚠ badge so authors realise this column is showing
+                                        // duplicate data, not a real second space's view.
+                                        const primarySpaceId = activeSpaces[0]?.genieConfig.spaceId || "";
+                                        const inheritedFromPrimary = space.key !== "space1"
+                                            && primarySpaceId
+                                            && space.genieConfig.spaceId === primarySpaceId;
                                         return (
                                             <div key={space.key} className="gn-insights-compare-col">
                                                 <div className="gn-insights-compare-col-header">
                                                     <span className="gn-insights-compare-col-label">{space.label}</span>
                                                     {space.key === activeSpaceKey && (
                                                         <span className="gn-insights-compare-col-active" title="Currently active space">●</span>
+                                                    )}
+                                                    {inheritedFromPrimary && (
+                                                        <span
+                                                            className="gn-insights-compare-col-warn"
+                                                            title="This column's space ID was inherited from the primary because the slot is incomplete in Setup. Configure a unique spaceId in Section D for this slot, or hide it by lowering Multi-Space Count."
+                                                            aria-label="Slot inherits primary space ID — duplicate data warning"
+                                                        >⚠</span>
                                                     )}
                                                 </div>
                                                 <div className="gn-msg gn-msg--assistant">
