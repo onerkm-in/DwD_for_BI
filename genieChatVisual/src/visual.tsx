@@ -5629,6 +5629,35 @@ function renderSectionBody(body: string, sectionTitle?: string, options?: Insigh
         );
     }
 
+    // Wave 26: detect non-actionable RECOMMENDED ACTIONS bodies. The model
+    // sometimes emits a data table or "Profit margins vary…" recap instead
+    // of imperative actions ("Reallocate…", "Audit…"). Wave 20 + this
+    // session strengthened the prompt; renderer adds a yellow advisory
+    // badge so the author sees the failure and can hit Refresh.
+    // Heuristic: if title is RECOMMENDED ACTIONS / ACTIONS / NEXT STEPS /
+    // NEXT BEST ACTIONS AND the body contains zero lines starting with
+    // an imperative verb (the same verb set the prompt asks for) → flag.
+    if (sectionTitle && /^(RECOMMENDED ACTIONS|ACTIONS|NEXT STEPS|NEXT BEST ACTIONS)$/i.test(sectionTitle.trim())) {
+        const IMPERATIVE_VERBS = /\b(reallocate|reduce|pilot|prioritize|audit|cut|shift|renegotiate|launch|investigate|restructure|replace|test|roll out|defend|expand|consolidate|eliminate|increase|decrease|improve|fix|address|focus|target|deploy|introduce|implement|adopt|monitor|optimi[sz]e|review|scale|refine|streamline|tighten)\b/i;
+        const numberedItems = bodyLines.filter(l => /^[0-9]+[.)]\s+/.test(l) || /^[-*•]\s+/.test(l));
+        const hasImperative = numberedItems.some(item => {
+            // Strip leading "1. " / "- " / "* " markers + any **bold** prefix to find the action verb.
+            const stripped = item.replace(/^[0-9]+[.)]\s+|^[-*•]\s+/, "").replace(/^\*\*[^*]+\*\*\s*[:\-]?\s*/, "");
+            return IMPERATIVE_VERBS.test(stripped.split(/\s+/).slice(0, 4).join(" "));
+        });
+        const looksLikeDataDump = numberedItems.length > 0 && !hasImperative;
+        if (looksLikeDataDump) {
+            return (
+                <>
+                    <div className="gn-insights-incomplete" role="status" aria-live="polite">
+                        ℹ Section returned a data summary instead of imperative actions. Click <strong>Refresh</strong> to retry — actions should start with verbs like "Reallocate", "Audit", "Pilot", "Investigate".
+                    </div>
+                    <div className="gn-msg-body">{renderNarrative(trimmedBody, sectionTitle, metricRules)}</div>
+                </>
+            );
+        }
+    }
+
     // IDEA-039 step 1.1 — KPI SNAPSHOT gets the new tile grid layout per the
     // high-fidelity design references. Falls back to the generic pipe-table
     // render below if parsing fails (e.g., model emitted prose instead of
