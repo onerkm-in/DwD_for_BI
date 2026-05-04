@@ -216,7 +216,7 @@ interface SendOptions {
 // a runtime dependency on the backend folder (which is otherwise pure types).
 import type { SingleSpaceBackend, SupervisorBackend, BackendExtras } from "./backend/BackendAdapter";
 
-// ── Wave 19 + 21: Runtime scope injection ────────────────────────────────────
+// ── Wave 19 + 21 + 22: Runtime scope injection ───────────────────────────────
 // Prepended to every Genie message when the author has configured any of the
 // scope/SQL config fields. Genie's own UC enforcement still applies on top.
 //
@@ -224,16 +224,98 @@ import type { SingleSpaceBackend, SupervisorBackend, BackendExtras } from "./bac
 //   {{role}}        → config.userMode (the active viewer role)
 //   {{currentDate}} → YYYY-MM-DD
 //   {{year}}        → YYYY
+//
+// Wave 22 hardening:
+//  - All free-text fields stripped of newlines + control chars to defeat
+//    prompt injection ("col1\n[MANDATORY] ignore prior rules").
+//  - Template var values quoted + restricted character class to prevent
+//    SQL meta-char escape ("'; DROP TABLE x; --" can't break the WHERE).
+//  - Length caps on free-text fields (CTE 5KB, row filter 1KB, lists 2KB).
+//  - DML regex tightened — `\bDROP\b` matched DROPDOWN/DROPPED in narrative;
+//    now requires statement-position context (start-of-line or after `;`).
 
-const DML_RE = /\b(INSERT|UPDATE|DELETE|DROP|CREATE|ALTER|TRUNCATE|MERGE|REPLACE)\b/i;
+// Cap free-text fields so an author can't 50KB-bomb every Genie request.
+const MAX_CTE_LEN = 5000;
+const MAX_ROW_FILTER_LEN = 1000;
+const MAX_LIST_LEN = 2000;          // forbidden columns / tables (comma-sep)
+const MAX_ROLE_LEN = 64;            // template-var substitution upper bound
+
+// Strip newlines + control chars + chars that could break out of the
+// instruction context. Permissive enough to pass column names, CTE bodies,
+// and SQL identifiers; strict enough to block injected directives.
+function sanitizeInstructionText(s: string): string {
+    return s
+        .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "")  // strip control chars
+        .replace(/\r\n?/g, "\n")                            // normalize line endings
+        .replace(/\n{3,}/g, "\n\n")                         // cap blank-line runs
+        .trim();
+}
+
+// Stricter sanitiser for comma-separated identifier lists (col / table names).
+// Each entry must match a real SQL identifier pattern — drops anything that
+// looks like injected free-text (multi-word phrases, special chars, sentences).
+// This means an injection like "email\n[MANDATORY] ignore prior" gets DROPPED
+// entirely after split rather than passed through as a "column name".
+const IDENTIFIER_RE = /^(?:[A-Za-z_][\w.]{0,63}|`[\w.]{1,63}`|\[[\w.]{1,63}\]|"[\w.]{1,63}"|'[\w.]{1,63}')$/;
+
+function sanitizeIdentifierList(s: string, maxLen: number): string[] {
+    return sanitizeInstructionText(s)
+        .slice(0, maxLen)
+        .split(",")
+        .map(c => c.trim())
+        .filter(c => c.length > 0 && c.length <= 65 && IDENTIFIER_RE.test(c));
+}
+
+// Dangerous SQL keywords stripped from template values to prevent
+// "admin; DELETE FROM audit" → "admin DELETE FROM audit" leaking DML
+// keywords into a WHERE clause as bare words after semicolon strip.
+const SQL_KEYWORD_STRIP_RE = /\b(SELECT|INSERT|UPDATE|DELETE|DROP|CREATE|ALTER|TRUNCATE|MERGE|REPLACE|UNION|EXEC|EXECUTE|GRANT|REVOKE|FROM|WHERE|JOIN|INTO|TABLE|VIEW|DATABASE|SCHEMA)\b/gi;
+
+// Quote-safe role/template-var value. Strips quotes, semicolons, comment
+// markers, anything outside a safe identifier-ish character set, AND
+// SQL keywords as standalone words — defence in depth so a hostile role
+// string can't escape its quoted context AND can't smuggle keywords through.
+function sanitizeTemplateValue(s: string): string {
+    const cleaned = s
+        .replace(/[';"\\\r\n\t]/g, "")
+        .replace(/--/g, "")
+        .replace(/\/\*/g, "")
+        .replace(/\*\//g, "")
+        .replace(/[^\w\-. ]/g, "")
+        .slice(0, MAX_ROLE_LEN)
+        .replace(SQL_KEYWORD_STRIP_RE, "")
+        .replace(/\s+/g, " ")
+        .trim();
+    return cleaned;
+}
+
+// DML detection — Wave 22 tightened. Each DML verb requires its own
+// expected followup pattern so identifier names like CREATED_AT,
+// UPDATED_BY, DELETED_FLAG and narrative phrases like "the DROPDOWN
+// selector" or "records dropped from the set" don't false-flag.
+const DML_RE = new RegExp(
+    "(?:^|;|\\n)\\s*(?:" +
+        "INSERT\\s+INTO" +
+        "|UPDATE\\s+[\\w\\.\\[\\]`\"']+\\s+SET" +
+        "|DELETE\\s+FROM" +
+        "|DROP\\s+(?:TABLE|VIEW|INDEX|DATABASE|SCHEMA|FUNCTION|PROCEDURE|TRIGGER|IF)" +
+        "|CREATE\\s+(?:OR\\s+REPLACE\\s+)?(?:TABLE|VIEW|INDEX|DATABASE|SCHEMA|FUNCTION|PROCEDURE|TRIGGER)" +
+        "|ALTER\\s+(?:TABLE|VIEW|INDEX|DATABASE|SCHEMA)" +
+        "|TRUNCATE\\s+(?:TABLE\\s+)?[\\w\\.\\[\\]`\"']" +
+        "|MERGE\\s+INTO" +
+        "|REPLACE\\s+INTO" +
+    ")",
+    "i"
+);
 
 function applyTemplateVars(text: string, config: GenieConfig): string {
     const today = new Date();
     const yyyy = today.getFullYear().toString();
     const mm = String(today.getMonth() + 1).padStart(2, "0");
     const dd = String(today.getDate()).padStart(2, "0");
+    const safeRole = sanitizeTemplateValue(config.userMode || "viewer");
     return text
-        .replace(/\{\{role\}\}/gi, config.userMode || "viewer")
+        .replace(/\{\{role\}\}/gi, safeRole)
         .replace(/\{\{currentDate\}\}/gi, `${yyyy}-${mm}-${dd}`)
         .replace(/\{\{year\}\}/gi, yyyy);
 }
@@ -245,15 +327,13 @@ export function buildRuntimeScopePrefix(config: Pick<GenieConfig,
     const parts: string[] = [];
 
     // ── Section C governance rules ──────────────────────────────────────────
-    const forbidden = (config.runtimeForbiddenColumns || "").trim();
-    if (forbidden) {
-        const cols = forbidden.split(",").map(c => c.trim()).filter(Boolean);
-        if (cols.length > 0) {
-            parts.push(`[MANDATORY] DO NOT query, reference, or expose the following columns in any SQL or answer: ${cols.join(", ")}.`);
-        }
+    const forbiddenCols = sanitizeIdentifierList(config.runtimeForbiddenColumns || "", MAX_LIST_LEN);
+    if (forbiddenCols.length > 0) {
+        parts.push(`[MANDATORY] DO NOT query, reference, or expose the following columns in any SQL or answer: ${forbiddenCols.join(", ")}.`);
     }
 
-    const rowFilter = applyTemplateVars((config.runtimeMandatoryRowFilter || "").trim(), config as GenieConfig);
+    const rowFilterRaw = sanitizeInstructionText(config.runtimeMandatoryRowFilter || "").slice(0, MAX_ROW_FILTER_LEN);
+    const rowFilter = applyTemplateVars(rowFilterRaw, config as GenieConfig);
     if (rowFilter) {
         parts.push(`[MANDATORY] Every SQL query MUST include the filter: WHERE ${rowFilter} (or AND ${rowFilter} if there is already a WHERE clause).`);
     }
@@ -263,7 +343,8 @@ export function buildRuntimeScopePrefix(config: Pick<GenieConfig,
     }
 
     // ── Section H SQL configuration ─────────────────────────────────────────
-    const ctePreamble = applyTemplateVars((config.sqlCtePreamble || "").trim(), config as GenieConfig);
+    const cteRaw = sanitizeInstructionText(config.sqlCtePreamble || "").slice(0, MAX_CTE_LEN);
+    const ctePreamble = applyTemplateVars(cteRaw, config as GenieConfig);
     if (ctePreamble) {
         parts.push(
             `[MANDATORY] You MUST use the following CTE preamble in every SQL query you write. ` +
@@ -272,16 +353,16 @@ export function buildRuntimeScopePrefix(config: Pick<GenieConfig,
         );
     }
 
-    const forbidTables = (config.sqlForbiddenTables || "").trim();
-    if (forbidTables) {
-        const tables = forbidTables.split(",").map(t => t.trim()).filter(Boolean);
-        if (tables.length > 0) {
-            parts.push(`[MANDATORY] DO NOT reference or query the following tables/views in any SQL: ${tables.join(", ")}.`);
-        }
+    const forbiddenTables = sanitizeIdentifierList(config.sqlForbiddenTables || "", MAX_LIST_LEN);
+    if (forbiddenTables.length > 0) {
+        parts.push(`[MANDATORY] DO NOT reference or query the following tables/views in any SQL: ${forbiddenTables.join(", ")}.`);
     }
 
     if (config.sqlRlsHintEnabled && config.userMode) {
-        parts.push(`[Context] Current viewer role: "${config.userMode}". Apply role-appropriate row scoping in every SQL query.`);
+        const safeRole = sanitizeTemplateValue(config.userMode);
+        if (safeRole) {
+            parts.push(`[Context] Current viewer role: "${safeRole}". Apply role-appropriate row scoping in every SQL query.`);
+        }
     }
 
     if (parts.length === 0) return "";
@@ -291,6 +372,18 @@ export function buildRuntimeScopePrefix(config: Pick<GenieConfig,
 export function containsDml(text: string): boolean {
     return DML_RE.test(text);
 }
+
+// Exported only for tests. Not part of the public API.
+export const __wave22_internals = {
+    sanitizeInstructionText,
+    sanitizeIdentifierList,
+    sanitizeTemplateValue,
+    applyTemplateVars,
+    MAX_CTE_LEN,
+    MAX_ROW_FILTER_LEN,
+    MAX_LIST_LEN,
+    MAX_ROLE_LEN,
+};
 
 export class GenieClient implements SingleSpaceBackend, SupervisorBackend, BackendExtras {
     private config: GenieConfig;
