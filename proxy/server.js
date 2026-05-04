@@ -401,43 +401,89 @@ function resolveProfile(body, query, headers) {
 const DATABRICKS_SCOPE = '2ff814a6-3304-4ab8-85cb-cd0e6f879c1d/.default'; // Databricks resource ID
 let azureCredential = null;
 const tokenCache = new Map(); // host → { token, expiresAt }
-const oauthTokenCache = new Map(); // host+client → { token, expiresAt }
+const oauthTokenCache = new Map(); // host+client → { token, expiresAt, refreshPromise }
 
+// Tier B Day 1 — refresh window. Refresh tokens 5min before they actually
+// expire so a request that arrives at the boundary doesn't get a 401.
+const TOKEN_EARLY_REFRESH_MS = 5 * 60 * 1000;
+
+/**
+ * Resolve a Databricks OAuth M2M (client_credentials) access token.
+ * Source of credentials, in priority order:
+ *   1. profile.authMode === "oauth-m2m" + profile.clientId + profile.clientSecret
+ *      (per-profile config — preferred for multi-tenant deployments)
+ *   2. process.env.DATABRICKS_CLIENT_ID + DATABRICKS_CLIENT_SECRET
+ *      (legacy env-var path — backward compatible)
+ *   3. null (no M2M creds available; caller falls back to PAT or Azure Identity)
+ *
+ * Single-flight: concurrent requests for the same cache key share one
+ * /oidc/v1/token round-trip via a shared Promise. Prevents N parallel
+ * token fetches when N requests arrive simultaneously after expiry.
+ */
 async function resolveDatabricksOAuthToken(profile) {
-    const clientId = process.env.DATABRICKS_CLIENT_ID;
-    const clientSecret = process.env.DATABRICKS_CLIENT_SECRET;
+    const wantsProfileM2M = profile && profile.authMode === 'oauth-m2m';
+    const clientId = (wantsProfileM2M && profile.clientId)
+        || process.env.DATABRICKS_CLIENT_ID;
+    const clientSecret = (wantsProfileM2M && profile.clientSecret)
+        || process.env.DATABRICKS_CLIENT_SECRET;
     if (!clientId || !clientSecret) return null;
 
-    const host = profile.host.replace(/\/$/, '');
+    const host = (profile.host || '').replace(/\/$/, '');
+    if (!host) return null;
     const cacheKey = `${host}|${clientId}`;
     const cached = oauthTokenCache.get(cacheKey);
-    if (cached && cached.expiresAt > Date.now() + 60000) {
+
+    // Hot path: cached token is still valid past the early-refresh window.
+    if (cached && cached.token && cached.expiresAt > Date.now() + TOKEN_EARLY_REFRESH_MS) {
         return cached.token;
+    }
+
+    // Single-flight: if another request is already refreshing, await its result.
+    if (cached && cached.refreshPromise) {
+        return cached.refreshPromise;
     }
 
     const tokenUrl = `${host}/oidc/v1/token`;
     const auth = Buffer.from(`${clientId}:${clientSecret}`).toString('base64');
-    const response = await fetch(tokenUrl, {
-        method: 'POST',
-        headers: {
-            Authorization: `Basic ${auth}`,
-            'Content-Type': 'application/x-www-form-urlencoded',
-        },
-        body: 'grant_type=client_credentials&scope=all-apis',
-    });
+    const refreshPromise = (async () => {
+        const response = await fetch(tokenUrl, {
+            method: 'POST',
+            headers: {
+                Authorization: `Basic ${auth}`,
+                'Content-Type': 'application/x-www-form-urlencoded',
+            },
+            body: 'grant_type=client_credentials&scope=all-apis',
+        });
+        if (!response.ok) {
+            const detail = await response.text();
+            // Drop the stub cache entry so the next call retries cleanly.
+            oauthTokenCache.delete(cacheKey);
+            throw new Error(`Databricks OAuth token request failed (${response.status}): ${detail.slice(0, 300)}`);
+        }
+        const data = await response.json();
+        const expiresInMs = Math.max(1, Number(data.expires_in || 3600)) * 1000;
+        oauthTokenCache.set(cacheKey, {
+            token: data.access_token,
+            expiresAt: Date.now() + expiresInMs,
+            refreshPromise: null,
+        });
+        return data.access_token;
+    })();
+    // Reserve the cache slot with the in-flight Promise so concurrent callers see it.
+    oauthTokenCache.set(cacheKey, { ...(cached || {}), refreshPromise });
+    return refreshPromise;
+}
 
-    if (!response.ok) {
-        const detail = await response.text();
-        throw new Error(`Databricks OAuth token request failed (${response.status}): ${detail.slice(0, 300)}`);
-    }
-
-    const data = await response.json();
-    const expiresInMs = Math.max(1, Number(data.expires_in || 3600)) * 1000;
-    oauthTokenCache.set(cacheKey, {
-        token: data.access_token,
-        expiresAt: Date.now() + expiresInMs,
-    });
-    return data.access_token;
+/** Tier B Day 1 — invalidate a cached OAuth token. Called when an upstream
+ *  request returns 401 (token revoked, SP secret rotated, etc.). The next
+ *  resolve will fetch a fresh token. */
+function invalidateOAuthCacheForProfile(profile) {
+    const wantsProfileM2M = profile && profile.authMode === 'oauth-m2m';
+    const clientId = (wantsProfileM2M && profile.clientId) || process.env.DATABRICKS_CLIENT_ID;
+    if (!clientId) return false;
+    const host = (profile.host || '').replace(/\/$/, '');
+    const cacheKey = `${host}|${clientId}`;
+    return oauthTokenCache.delete(cacheKey);
 }
 
 async function resolveToken(profile) {
@@ -1577,6 +1623,47 @@ app.post('/openai/conversations/start', async (req, res) => {
 
     const { content } = req.body;
     const convId = `aoai-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+    // IDEA-040 Cycle 7 — analytics-grounding mode. When the profile has
+    // `mode: "analytics"` AND a `schemaContext`, route through the
+    // orchestrator (LLM → SQL → execute → LLM → narrative) instead of
+    // the chat-only path. Existing chat-only profiles are unaffected.
+    if (resolved.profile.mode === 'analytics' && resolved.profile.schemaContext) {
+        try {
+            const { orchestrateGroundedAnswer } = require('./lib/llmOrchestrator');
+            const msgId = `aoai-msg-${Date.now()}`;
+            const callLlm = async (messages) => {
+                const data = await azureOpenAiRequest(resolved.profile, messages);
+                return data.choices?.[0]?.message?.content ?? '';
+            };
+            const result = await orchestrateGroundedAnswer({
+                profile: resolved.profile,
+                question: content,
+                schemaContext: resolved.profile.schemaContext,
+                callLlm,
+                databricksRequest,
+                convId,
+                msgId,
+            });
+            // Pack the COMPLETED response into message_id so the visual's
+            // waitForMessageWithProgress() path returns immediately (matches
+            // the supervisor-sync pattern).
+            const responsePayload = {
+                conversation_id: convId,
+                message_id: JSON.stringify(result),
+                status: result.status,
+                content: result.content,
+                sqlQuery: result.sqlQuery,
+            };
+            console.log(`[openai/analytics] profile=${resolved.name} conv=${convId} status=${result.status}`);
+            return res.json(responsePayload);
+        } catch (err) {
+            console.error('[openai/analytics]', err.message);
+            return res.status(500).json({ error: err.message });
+        }
+    }
+
+    // Chat-only path (unchanged).
     const messages = [{ role: 'user', content }];
     openAiConversationHistory.set(convId, { messages, storedAt: Date.now() });
 

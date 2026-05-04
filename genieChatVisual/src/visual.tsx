@@ -135,6 +135,9 @@ import {
 } from "./visualHelpers";
 import { buildThemeFromHost, buildThemeStyle, mergeTheme, ThemeName } from "./themeConfig";
 import { cleanInsightsContent, stripTrailingProse, normalizeStageHeading, enforceStageScope, stripEmptyEmphasis } from "./rendering/contentSanitizer";
+// IDEA-044 Phase 1 MVP — CSV export of the first pipe-table found in the
+// active Insights output. Pure client-side, no proxy round-trip required.
+import { exportSectionAsCsv } from "./exportHelpers";
 import { createBackend } from "./backend/BackendFactory";
 import type { AnyBackend } from "./backend/BackendAdapter";
 
@@ -2611,6 +2614,34 @@ function App(props: AppProps) {
                                     }}
                                 >
                                     {copiedFlash["insights"] ? "✓" : "📋"}
+                                </button>
+                                {/* IDEA-044 Phase 1 MVP — CSV export of the first
+                                    pipe-table found in the Insights output. Disabled
+                                    when no result yet or when no table was rendered
+                                    (e.g. pure-prose narrative sections). */}
+                                <button
+                                    type="button"
+                                    className="gn-pill gn-pill--compact"
+                                    disabled={insightsBusy || !insightsResult?.content}
+                                    title="Export the data table as CSV (.csv)"
+                                    aria-label="Export the AI Insights data table as CSV"
+                                    onClick={() => {
+                                        if (!insightsResult?.content) return;
+                                        const ok = exportSectionAsCsv(
+                                            cleanInsightsContent(insightsResult.content),
+                                            {
+                                                sectionTitle: "ai-insights",
+                                                sourceLabel: activeSpace?.genieConfig.assistantProfile || props.settings.assistantProfile || "default",
+                                            }
+                                        );
+                                        if (ok) {
+                                            logSession("INFO", "AI Insights table exported as CSV.");
+                                        } else {
+                                            logSession("WARN", "Export skipped — no data table found in the current Insights output.");
+                                        }
+                                    }}
+                                >
+                                    ⤓ CSV
                                 </button>
                                 <button
                                     type="button"

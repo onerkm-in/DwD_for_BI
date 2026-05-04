@@ -10,6 +10,29 @@
             "displayName": "Default helper",
             "dataDomain": "the data"
         },
+        "_oauth_m2m_example": {
+            "_doc": "TIER B (production) — Service Principal OAuth M2M auth. Replaces shared PAT with a rotatable, auditable, Unity Catalog-grantable identity. Requires creating a Databricks Service Principal + OAuth secret in workspace settings. Token is fetched from /oidc/v1/token via client_credentials grant on first request, cached per-(host, clientId), single-flight protected, and refreshed 5min before expiry. Falls back gracefully to PAT on any profile that omits authMode.",
+            "host": "https://adb-WORKSPACE_ID.REGION.azuredatabricks.net",
+            "authMode": "oauth-m2m",
+            "clientId": "YOUR_SERVICE_PRINCIPAL_CLIENT_ID",
+            "clientSecret": "YOUR_SERVICE_PRINCIPAL_CLIENT_SECRET",
+            "spaceId": "YOUR_GENIE_SPACE_ID",
+            "warehouseId": "YOUR_SQL_WAREHOUSE_ID",
+            "displayName": "Production SP profile",
+            "dataDomain": "production data"
+        },
+        "_openai_analytics_example": {
+            "_doc": "IDEA-040 Cycle 7 — Azure OpenAI as analytics-grade backend. When mode='analytics' AND schemaContext is present, proxy orchestrates LLM-for-SQL → Databricks SQL exec → LLM-for-narrative pipeline (mirrors what Genie does). Requires both Azure OpenAI creds AND Databricks PAT/SP for SQL execution. Without mode='analytics', the profile remains chat-only.",
+            "azureOpenAiEndpoint": "https://YOUR_AOAI.openai.azure.com",
+            "azureOpenAiKey": "YOUR_AZURE_OPENAI_KEY",
+            "azureOpenAiDeployment": "gpt-4o",
+            "azureOpenAiApiVersion": "2024-02-01",
+            "mode": "analytics",
+            "host": "https://adb-WORKSPACE_ID.REGION.azuredatabricks.net",
+            "token": "dapi_PAT_FOR_SQL_EXEC",
+            "warehouseId": "YOUR_SQL_WAREHOUSE_ID",
+            "schemaContext": "TABLE main.superstore.fct_orders (order_id STRING, order_date DATE, region STRING, segment STRING, category STRING, sales DOUBLE, profit DOUBLE, quantity INT)\nTABLE main.superstore.dim_customers (customer_id STRING, customer_name STRING, segment STRING)"
+        },
         "sales": {
             "host": "https://adb-ANOTHER_WORKSPACE.REGION.azuredatabricks.net",
             "token": "dapi_ANOTHER_TOKEN",
