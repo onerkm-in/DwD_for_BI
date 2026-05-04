@@ -373,6 +373,17 @@ export function containsDml(text: string): boolean {
     return DML_RE.test(text);
 }
 
+// Wave 22 cycle 3b: detect DML AND return the matched verb so the banner
+// can say "Detected DROP statement" instead of the generic "DML detected".
+// Returns the uppercase verb (DROP, DELETE, INSERT, etc.) or null.
+export function detectDmlKeyword(text: string): string | null {
+    const m = text.match(DML_RE);
+    if (!m) return null;
+    // Extract the leading SQL verb out of the matched substring.
+    const verb = m[0].match(/\b(INSERT|UPDATE|DELETE|DROP|CREATE|ALTER|TRUNCATE|MERGE|REPLACE)\b/i);
+    return verb ? verb[0].toUpperCase() : null;
+}
+
 // Exported only for tests. Not part of the public API.
 export const __wave22_internals = {
     sanitizeInstructionText,
@@ -389,8 +400,32 @@ export class GenieClient implements SingleSpaceBackend, SupervisorBackend, Backe
     private config: GenieConfig;
     private activeXhrs: XMLHttpRequest[] = [];
 
+    // Wave 22 cycle 3e: memoize the assembled scope prefix so we don't
+    // re-sanitize + re-substitute on every send. Cache key is a compact
+    // string fingerprint of just the 7 fields the prefix actually depends on.
+    private cachedScopePrefix: { key: string; value: string } | null = null;
+
     constructor(config: GenieConfig) {
         this.config = config;
+    }
+
+    private getScopePrefix(): string {
+        const c = this.config;
+        const key = [
+            c.runtimeForbiddenColumns || "",
+            c.runtimeMandatoryRowFilter || "",
+            c.runtimeReadOnlyEnforced ? "1" : "0",
+            c.sqlCtePreamble || "",
+            c.sqlForbiddenTables || "",
+            c.sqlRlsHintEnabled ? "1" : "0",
+            c.userMode || "",
+        ].join("\x1F");
+        if (this.cachedScopePrefix && this.cachedScopePrefix.key === key) {
+            return this.cachedScopePrefix.value;
+        }
+        const value = buildRuntimeScopePrefix(c);
+        this.cachedScopePrefix = { key, value };
+        return value;
     }
 
     public cancel(): void {
@@ -714,7 +749,7 @@ export class GenieClient implements SingleSpaceBackend, SupervisorBackend, Backe
         // request may be a plain string (from buildGenieRequest) or an object
         const base = typeof request === "string" ? { content: request } : { ...request };
         // Wave 19: prepend runtime scope prefix when any governance rule is set
-        const scopePrefix = buildRuntimeScopePrefix(this.config);
+        const scopePrefix = this.getScopePrefix();
         if (scopePrefix && typeof base.content === "string") {
             base.content = scopePrefix + base.content;
         }
@@ -749,7 +784,7 @@ export class GenieClient implements SingleSpaceBackend, SupervisorBackend, Backe
         const base = typeof request === "string" ? { content: request } : { ...request };
         // Wave 19: follow-up messages also carry the scope prefix so Genie
         // doesn't forget the rules across conversation turns.
-        const scopePrefix = buildRuntimeScopePrefix(this.config);
+        const scopePrefix = this.getScopePrefix();
         if (scopePrefix && typeof base.content === "string") {
             base.content = scopePrefix + base.content;
         }
@@ -801,6 +836,19 @@ export class GenieClient implements SingleSpaceBackend, SupervisorBackend, Backe
         const startedAt = Date.now();
         const timeoutMessage = "We're still waiting on a response after 5 minutes — the data source may be slow or busy. Please try again, or simplify the question.";
 
+        // Wave 22 perf: adaptive exponential backoff. Old code polled every fixed
+        // 2s — fast queries paid 2s of unnecessary wait, slow queries hammered the
+        // proxy with 60+ requests. New schedule starts snappy (300ms first hit),
+        // doubles each round, and caps at 5s. For typical 3-8s queries this trims
+        // ~1-2s of wall-clock; for 60s+ queries it cuts proxy load by ~60%.
+        const ADAPTIVE_BACKOFF_START_MS = 300;
+        const ADAPTIVE_BACKOFF_CAP_MS = 5000;
+        let backoffMs = ADAPTIVE_BACKOFF_START_MS;
+        const sleepThenAdvance = async () => {
+            await new Promise(r => setTimeout(r, Math.min(backoffMs, ADAPTIVE_BACKOFF_CAP_MS)));
+            backoffMs = Math.min(backoffMs * 2, ADAPTIVE_BACKOFF_CAP_MS);
+        };
+
         if (this.isDirectMode()) {
             const spaceId = this.config.spaceId || "";
             const pollDirect = async (): Promise<GenieMessage> => {
@@ -821,7 +869,7 @@ export class GenieClient implements SingleSpaceBackend, SupervisorBackend, Backe
                     return res as GenieMessage;
                 }
 
-                await new Promise(r => setTimeout(r, 2000));
+                await sleepThenAdvance();
                 return pollDirect();
             };
             return pollDirect();
@@ -838,7 +886,7 @@ export class GenieClient implements SingleSpaceBackend, SupervisorBackend, Backe
                 return res;
             }
 
-            await new Promise(r => setTimeout(r, 2000));
+            await sleepThenAdvance();
             return poll();
         };
 

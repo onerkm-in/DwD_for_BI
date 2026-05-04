@@ -16,6 +16,7 @@ import {
     ConfidenceLevel,
     ConfidenceResult,
     containsDml,
+    detectDmlKeyword,
     GenieClient, // kept for backwards-compat type hint at one call site; new code uses createBackend()
     GenieConfig,
     GenieHistoryEntry,
@@ -299,6 +300,7 @@ interface ChatMessageViewModel extends GenieMessage {
     /** Wave 19 — set when runtimeReadOnlyEnforced is ON and the AI response
      * contains a DML/DDL keyword. Renders a warning banner below the answer. */
     dmlWarning?: boolean;
+    dmlVerb?: string;
 }
 
 /**
@@ -1225,9 +1227,12 @@ function App(props: AppProps) {
                     ? intent.viewMode
                     : null;
                 const defaultView = getDefaultViewMode(response, canShowSql, canShowTrace);
-                // Wave 19: flag DML in response when read-only enforcement is on
-                const hasDml = props.settings.runtimeReadOnlyEnforced
-                    && containsDml((response.content ?? "") + (response.sqlQuery ?? ""));
+                // Wave 19 + 22 cycle 3b: flag DML and capture which verb fired
+                // so the banner can be specific ("DROP detected") rather than
+                // generic ("DML detected").
+                const dmlText = (response.content ?? "") + (response.sqlQuery ?? "");
+                const hasDml = props.settings.runtimeReadOnlyEnforced && containsDml(dmlText);
+                const dmlVerb = hasDml ? (detectDmlKeyword(dmlText) || undefined) : undefined;
                 return {
                     ...response,
                     id: response.id || pendingId,
@@ -1236,7 +1241,8 @@ function App(props: AppProps) {
                     forcedChartType: intent.chartType,
                     sourceQuestion: trimmed,
                     suggestedActions: enrichedActions.length ? enrichedActions : response.suggestedActions,
-                    dmlWarning: hasDml || undefined
+                    dmlWarning: hasDml || undefined,
+                    dmlVerb
                 };
             }));
             if (viewerUserKey) {
@@ -1271,13 +1277,15 @@ function App(props: AppProps) {
                     { attachments: confAttachments, profileName: confProfile, conversationId: resolvedConversationId, question: trimmed },
                     (phase1) => {
                         setConfidencePending(false);
-                        setConfidenceLog(prev => [...prev, phase1]);
+                        // Wave 22 cycle 3f: cap log at 50 most recent so long
+                        // sessions don't grow O(N) reduce overhead unboundedly.
+                        setConfidenceLog(prev => [...prev, phase1].slice(-50));
                     },
                     (phase2) => {
                         setConfidenceLog(prev => {
                             const next = [...prev];
                             if (next.length > 0) next[next.length - 1] = phase2;
-                            return next;
+                            return next.slice(-50);
                         });
                     }
                 );
@@ -4528,7 +4536,10 @@ function renderMessageBody(
             <div className="gn-msg-body">{renderNarrative(message.content || "No response returned.")}</div>
             {message.dmlWarning && (
                 <div className="gn-dml-warning" role="alert" aria-live="assertive">
-                    ⚠ This response contains a data-modification statement (INSERT / UPDATE / DELETE / DROP or similar). Read-only enforcement is active — review the SQL before executing anything outside this visual.
+                    {message.dmlVerb
+                        ? <>⚠ Detected <strong>{message.dmlVerb}</strong> statement. Read-only enforcement is active — review the SQL before executing anything outside this visual.</>
+                        : <>⚠ This response contains a data-modification statement (INSERT / UPDATE / DELETE / DROP or similar). Read-only enforcement is active — review the SQL before executing anything outside this visual.</>
+                    }
                 </div>
             )}
         </>

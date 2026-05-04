@@ -747,9 +747,9 @@ export function FieldHelp(props: { fieldName: string; body: ReactNode }) {
  * Right-aligned chip showing a derived value from the current draft.
  * Hidden when the preview function returns null.
  */
-export function FieldPreview(props: { children: ReactNode | null }) {
+export function FieldPreview(props: { children: ReactNode | null; id?: string }) {
     if (props.children == null || props.children === "") return null;
-    return <span className="gn-setup-field-preview">{props.children}</span>;
+    return <span className="gn-setup-field-preview" id={props.id}>{props.children}</span>;
 }
 
 /**
@@ -782,6 +782,25 @@ export function FieldRow(props: {
     const kind = props.kind ?? "field";
     const titleHint = typeof props.hint === "string" ? props.hint : undefined;
 
+    // Wave 22 cycle 3c (a11y CRITICAL): generate stable input + preview ids per
+    // FieldRow. The label uses htmlFor; the input gets the id via React.cloneElement
+    // when it is a single ReactElement (the common case for our textarea/input/
+    // select children). Toggle kind keeps the label-wraps-input pattern that is
+    // already accessible. Preview chip is exposed to AT via aria-describedby.
+    const inputId = `gn-fld-${String(props.name)}`;
+    const previewId = `gn-fld-${String(props.name)}-preview`;
+    const hintId = `gn-fld-${String(props.name)}-hint`;
+    const childWithId =
+        React.isValidElement(props.children) && kind !== "toggle"
+            ? React.cloneElement(props.children as React.ReactElement<any>, {
+                  id: inputId,
+                  "aria-describedby": [
+                      props.preview ? previewId : null,
+                      props.hint ? hintId : null,
+                  ].filter(Boolean).join(" ") || undefined,
+              })
+            : props.children;
+
     if (kind === "toggle") {
         return (
             <div className="gn-setup-field gn-setup-field--toggle gn-setup-field-row" title={titleHint}>
@@ -791,9 +810,9 @@ export function FieldRow(props: {
                 </label>
                 <div className="gn-setup-field-toggle-aux">
                     {props.helpBody && <FieldHelp fieldName={String(props.name)} body={props.helpBody} />}
-                    {props.preview && <FieldPreview>{props.preview}</FieldPreview>}
+                    {props.preview && <FieldPreview id={previewId}>{props.preview}</FieldPreview>}
                 </div>
-                {props.hint && <span className="gn-setup-field-hint">{props.hint}</span>}
+                {props.hint && <span className="gn-setup-field-hint" id={hintId}>{props.hint}</span>}
                 {props.example && <span className="gn-setup-field-hint-example"><code>{props.example}</code></span>}
             </div>
         );
@@ -802,15 +821,15 @@ export function FieldRow(props: {
     return (
         <div className="gn-setup-field gn-setup-field-row" title={titleHint}>
             <div className="gn-setup-field-label-row">
-                <label className="gn-setup-field-label">
+                <label className="gn-setup-field-label" htmlFor={inputId}>
                     {props.label}
                     {props.optional && <span className="gn-setup-field-optional"> (optional)</span>}
                 </label>
                 {props.helpBody && <FieldHelp fieldName={String(props.name)} body={props.helpBody} />}
-                {props.preview && <FieldPreview>{props.preview}</FieldPreview>}
+                {props.preview && <FieldPreview id={previewId}>{props.preview}</FieldPreview>}
             </div>
-            {props.children}
-            {props.hint && <span className="gn-setup-field-hint">{props.hint}</span>}
+            {childWithId}
+            {props.hint && <span className="gn-setup-field-hint" id={hintId}>{props.hint}</span>}
             {props.example && <span className="gn-setup-field-hint-example"><code>{props.example}</code></span>}
         </div>
     );
@@ -3072,29 +3091,89 @@ export function SetupStep5(props: SetupStep5Props) {
                         </SectionIntro>
 
                         <div className="gn-setup-fields">
+                            {/* Wave 22 cycle 3h: template-var insert buttons sit
+                                above the CTE textarea so authors don't have to
+                                read the hint to discover supported variables. */}
+                            <div className="gn-tpl-var-bar" role="group" aria-label="Insert template variable into CTE">
+                                <span className="gn-tpl-var-bar-label">Insert:</span>
+                                {(["{{role}}", "{{currentDate}}", "{{year}}"] as const).map(tok => (
+                                    <button
+                                        key={tok}
+                                        type="button"
+                                        className="gn-tpl-var-btn"
+                                        title={`Insert ${tok} at cursor`}
+                                        onClick={() => {
+                                            const ta = document.getElementById("gn-fld-sqlCtePreamble") as HTMLTextAreaElement | null;
+                                            const current = draft.sqlCtePreamble || "";
+                                            if (ta && typeof ta.selectionStart === "number") {
+                                                const s = ta.selectionStart;
+                                                const e = ta.selectionEnd;
+                                                const next = current.slice(0, s) + tok + current.slice(e);
+                                                setField("sqlCtePreamble", next);
+                                                requestAnimationFrame(() => {
+                                                    ta.focus();
+                                                    const pos = s + tok.length;
+                                                    ta.setSelectionRange(pos, pos);
+                                                });
+                                            } else {
+                                                setField("sqlCtePreamble", current + tok);
+                                            }
+                                        }}
+                                    >+ <code>{tok}</code></button>
+                                ))}
+                            </div>
+
                             <FieldRow
                                 name={fCtePreamble.name as string}
                                 label={fCtePreamble.label}
-                                hint={<>Full SQL <code>WITH</code> clause the AI must use as its base dataset. Template variables: <code>{"{{role}}"}</code> (active viewer role), <code>{"{{currentDate}}"}</code> (YYYY-MM-DD), <code>{"{{year}}"}</code> (YYYY).</>}
+                                hint={<>Full SQL <code>WITH</code> clause the AI must use as its base dataset. Template variables: <code>{"{{role}}"}</code> (active viewer role), <code>{"{{currentDate}}"}</code> (YYYY-MM-DD), <code>{"{{year}}"}</code> (YYYY). <em>Sanitization at runtime:</em> control chars stripped, line endings normalized, blank-line runs capped at 2, max 5,000 chars.</>}
                                 example={fCtePreamble.example}
-                                preview={draft.sqlCtePreamble.trim() ? "CTE active" : null}
+                                preview={draft.sqlCtePreamble.trim() ? `CTE active · ${draft.sqlCtePreamble.length} chars` : null}
+                                helpBody={
+                                    <>
+                                        <p><strong>What it does:</strong> Forces every SQL the AI writes to start <code>FROM &lt;your CTE alias&gt;</code> instead of querying base tables directly. Defence-in-depth alongside Unity Catalog grants.</p>
+                                        <p><strong>Template substitution:</strong> Before sending to the AI, <code>{"{{role}}"}</code> becomes the active viewer role (sanitised — quotes, semicolons, comment markers, and SQL keywords like DROP/DELETE/UPDATE are stripped). <code>{"{{currentDate}}"}</code> becomes today's date as YYYY-MM-DD; <code>{"{{year}}"}</code> becomes the 4-digit year.</p>
+                                        <p><strong>Example with substitution:</strong></p>
+                                        <pre><code>{`Author writes:
+WITH scoped AS (
+  SELECT * FROM sales
+  WHERE region = '{{role}}'
+    AND order_date >= '{{year}}-01-01'
+)
+
+Sent to AI (when role=APAC, year=2026):
+WITH scoped AS (
+  SELECT * FROM sales
+  WHERE region = 'APAC'
+    AND order_date >= '2026-01-01'
+)`}</code></pre>
+                                        <p><strong>Why sanitization:</strong> A hostile role value like <code>{"APAC'; DROP TABLE users; --"}</code> would be reduced to a benign <code>APAC users</code> before substitution — quotes, semicolons, comment markers, and the DROP/TABLE keywords are all stripped.</p>
+                                    </>
+                                }
                             >
                                 <textarea
                                     className="gn-setup-textarea gn-setup-textarea--code"
-                                    rows={5}
+                                    rows={6}
                                     value={draft.sqlCtePreamble}
                                     onChange={e => setField("sqlCtePreamble", e.target.value)}
                                     placeholder={fCtePreamble.example}
                                     spellCheck={false}
+                                    maxLength={5000}
                                 />
                             </FieldRow>
 
                             <FieldRow
                                 name={fForbidTables.name as string}
                                 label={fForbidTables.label}
-                                hint={<>Comma-separated table or view names the AI must never reference. Applied in addition to Forbidden Columns in Section C.</>}
+                                hint={<>Comma-separated table or view names the AI must never reference. Applied in addition to Forbidden Columns in Section C. <em>Sanitization at runtime:</em> only valid SQL identifiers (bare/dotted/bracketed/quoted/backticked, max 64 chars each) pass through; multi-word phrases or prose entries are dropped.</>}
                                 example={fForbidTables.example}
-                                preview={(draft.sqlForbiddenTables || "").trim() ? `${(draft.sqlForbiddenTables || "").split(",").filter(Boolean).length} table(s) blocked` : null}
+                                preview={(draft.sqlForbiddenTables || "").trim() ? `${(draft.sqlForbiddenTables || "").split(",").map(s => s.trim()).filter(Boolean).length} table(s) blocked` : null}
+                                helpBody={
+                                    <>
+                                        <p><strong>Strict identifier validation:</strong> Each comma-separated entry must match a SQL identifier pattern: bare (<code>raw_pii</code>), dotted (<code>schema.audit_log</code>), bracketed (<code>[my-table]</code>), quoted (<code>"raw"</code>), or backticked (<code>`staging`</code>).</p>
+                                        <p>Anything that doesn't validate (multi-word phrases, sentences, special chars, newlines) is dropped — this prevents injection attempts that try to smuggle directives by impersonating "table names".</p>
+                                    </>
+                                }
                             >
                                 <input
                                     type="text"
@@ -3102,6 +3181,7 @@ export function SetupStep5(props: SetupStep5Props) {
                                     value={draft.sqlForbiddenTables}
                                     onChange={e => setField("sqlForbiddenTables", e.target.value)}
                                     placeholder={fForbidTables.example}
+                                    maxLength={2000}
                                 />
                             </FieldRow>
 
@@ -3109,8 +3189,14 @@ export function SetupStep5(props: SetupStep5Props) {
                                 name={fRlsHint.name as string}
                                 label={fRlsHint.label}
                                 kind="toggle"
-                                hint={<>When ON, sends <code>{"Current viewer role: \"<role>\""}</code> as a context hint. Pair with <code>{"{{role}}"}</code> in your CTE or WHERE filter. The visual cannot read the viewer's actual login identity — use the role selector in Section A as the proxy.</>}
+                                hint={<>When ON, sends <code>{"Current viewer role: \"<role>\""}</code> as a context hint. Pair with <code>{"{{role}}"}</code> in your CTE or WHERE filter. The visual cannot read the viewer's actual login identity — use the role selector in Section A (or a DAX measure like <code>USERPRINCIPALNAME()</code>) as the proxy.</>}
                                 preview={draft.sqlRlsHintEnabled ? "Role hint active" : null}
+                                helpBody={
+                                    <>
+                                        <p><strong>Pair with template variable:</strong> Toggling this ON only adds a one-line context hint. To actually filter data by role, also reference <code>{"{{role}}"}</code> in either Section C's <em>Mandatory Row Filter</em> or this section's <em>Base CTE</em>.</p>
+                                        <p><strong>Not real SSO:</strong> The PBI sandbox blocks the visual from reading the viewer's login identity. The role comes from a DAX measure the report author binds — a malicious author could spoof it. Adequate for trusted-author enterprise BI; insufficient for multi-tenant SaaS (use Tier C / PBI Embedded sidecar there).</p>
+                                    </>
+                                }
                             >
                                 <input
                                     type="checkbox"

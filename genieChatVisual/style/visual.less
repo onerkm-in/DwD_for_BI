@@ -3976,9 +3976,69 @@
     line-height: 1.45;
 
     &.gn-setup-textarea--code {
+        // Wave 22 cycle 3d: code-affordance — left accent stripe + subtle
+        // background tint signals "this expects SQL" without screenshots.
         font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
         font-size: 12px;
         min-height: 100px;
+        border-left: 3px solid @gn-accent;
+        background: @gn-bg;
+        tab-size: 2;
+    }
+}
+
+// Wave 22 cycle 3g: stronger focus indicator on the code textarea in
+// dark mode — the default 3px subtle box-shadow is too dim against
+// dark surface to meet WCAG 1.4.11 non-text contrast (3:1 vs adjacent).
+// Using outline (not box-shadow with fade()) because @gn-accent is a CSS
+// var reference and Less alpha helpers can't process it at build time.
+.gn-shell--dark .gn-setup-textarea--code:focus {
+    outline: 2px solid @gn-accent;
+    outline-offset: 1px;
+    border-color: @gn-accent;
+}
+
+// Wave 22 cycle 3h: template-var insert bar above the CTE textarea.
+.gn-tpl-var-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 6px;
+
+    .gn-tpl-var-bar-label {
+        font-size: 10px;
+        font-weight: 600;
+        color: @gn-text-muted;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        margin-right: 2px;
+    }
+
+    .gn-tpl-var-btn {
+        appearance: none;
+        background: @gn-surface;
+        color: @gn-text;
+        border: 1px solid @gn-border;
+        border-radius: @gn-radius-sm;
+        padding: 2px 8px;
+        font-size: 11px;
+        font-weight: 500;
+        cursor: pointer;
+        transition: background 120ms, border-color 120ms;
+
+        > code {
+            background: transparent;
+            padding: 0;
+            font-size: 10px;
+            color: @gn-accent;
+        }
+
+        &:hover { background: @gn-bg; border-color: @gn-accent; }
+        &:focus-visible {
+            outline: 2px solid @gn-accent;
+            outline-offset: 2px;
+        }
     }
 }
 

@@ -409,7 +409,7 @@ describe('proxy config.example.json — no real credentials leaked', () => {
 // resilient to: prompt injection via newlines, SQL meta-char escape via
 // template values, unbounded length bombing, and false-positive DML matches.
 
-import { buildRuntimeScopePrefix, containsDml, __wave22_internals as W22 } from '../src/genie';
+import { buildRuntimeScopePrefix, containsDml, detectDmlKeyword, __wave22_internals as W22 } from '../src/genie';
 
 describe('Wave 22 — runtime scope prefix hardening', () => {
     const baseConfig = {
@@ -599,6 +599,28 @@ describe('Wave 22 — runtime scope prefix hardening', () => {
         it('handles multi-line SQL with DML on a non-first line', () => {
             const sql = 'SELECT 1;\nDELETE FROM users';
             expect(containsDml(sql)).toBe(true);
+        });
+    });
+
+    describe('cycle 3b — detectDmlKeyword exposes the matched verb for the banner', () => {
+        it.each([
+            ['DELETE FROM users', 'DELETE'],
+            ['INSERT INTO orders VALUES (1)', 'INSERT'],
+            ['UPDATE customers SET email = NULL', 'UPDATE'],
+            ['DROP TABLE pii_audit', 'DROP'],
+            ['CREATE OR REPLACE VIEW v AS SELECT 1', 'CREATE'],
+            ['ALTER TABLE x ADD COLUMN y INT', 'ALTER'],
+            ['TRUNCATE TABLE staging', 'TRUNCATE'],
+            ['MERGE INTO tgt USING src ON ...', 'MERGE'],
+            ['REPLACE INTO log VALUES (1)', 'REPLACE'],
+        ])('detects %s → returns "%s"', (sql, verb) => {
+            expect(detectDmlKeyword(sql)).toBe(verb);
+        });
+
+        it('returns null when no DML present', () => {
+            expect(detectDmlKeyword('SELECT created_at FROM orders')).toBeNull();
+            expect(detectDmlKeyword('Records dropped from the dataset')).toBeNull();
+            expect(detectDmlKeyword('')).toBeNull();
         });
     });
 
