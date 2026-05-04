@@ -794,10 +794,17 @@ const app = express();
 app.use(express.json({ limit: '4mb' }));
 
 // CORS — Power BI Desktop WebView requires permissive headers.
+// Wave 28 cycle 4 — added `X-Request-Id` to Allow-Headers + Expose-Headers
+// list. Without it, the visual's POST to /assistant/conversations/start
+// triggered a preflight OPTIONS, the response said "X-Request-Id not
+// allowed", and the browser killed the request → xhr.status === 0 →
+// "Proxy Offline" false-positive even though /health (which doesn't
+// add X-Request-Id) succeeded simultaneously.
 app.use((req, res, next) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Genie-Target-Host, X-Genie-Key, X-Assistant-Profile');
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Genie-Target-Host, X-Genie-Key, X-Assistant-Profile, X-Request-Id');
+    res.setHeader('Access-Control-Expose-Headers', 'X-Request-Id');
     if (req.method === 'OPTIONS') return res.sendStatus(204);
     next();
 });
