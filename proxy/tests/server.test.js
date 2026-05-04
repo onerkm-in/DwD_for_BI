@@ -698,7 +698,8 @@ describe('/feedback — token redaction', () => {
         expect(fs.appendFileSync).toHaveBeenCalled();
         const written = fs.appendFileSync.mock.calls[0][1];
         expect(written).not.toMatch(/dapi1234567890abcdef1234/);
-        expect(written).toMatch(/\[REDACTED\]/);
+        // Wave 28 — typed redaction labels: [REDACTED-TOKEN] / [REDACTED-EMAIL] / [REDACTED-PHONE].
+        expect(written).toMatch(/\[REDACTED-TOKEN\]/);
     });
 
     it('scrubs JWT-shaped tokens in nested fields', async () => {
@@ -713,7 +714,36 @@ describe('/feedback — token redaction', () => {
             });
         const written = fs.appendFileSync.mock.calls[0][1];
         expect(written).not.toMatch(/eyJhbGciOiJIUzI1NiJ9/);
-        expect(written).toMatch(/\[REDACTED\]/);
+        // Wave 28 — typed redaction labels: [REDACTED-TOKEN] / [REDACTED-EMAIL] / [REDACTED-PHONE].
+        expect(written).toMatch(/\[REDACTED-TOKEN\]/);
+    });
+
+    it('Wave 28 — scrubs email addresses in feedback comment', async () => {
+        fs.readFileSync.mockReturnValue(JSON.stringify({ ...MOCK_CONFIG_BASE, feedbackLog: 'test-feedback.log' }));
+        fs.appendFileSync.mockClear();
+        await request(app)
+            .post('/feedback')
+            .send({
+                rating: 'down',
+                comment: 'Please contact alice.smith@example.com about this',
+            });
+        const written = fs.appendFileSync.mock.calls[0][1];
+        expect(written).not.toMatch(/alice\.smith@example\.com/);
+        expect(written).toMatch(/\[REDACTED-EMAIL\]/);
+    });
+
+    it('Wave 28 — scrubs phone numbers in feedback comment', async () => {
+        fs.readFileSync.mockReturnValue(JSON.stringify({ ...MOCK_CONFIG_BASE, feedbackLog: 'test-feedback.log' }));
+        fs.appendFileSync.mockClear();
+        await request(app)
+            .post('/feedback')
+            .send({
+                rating: 'down',
+                comment: 'Call me on +1 555 123 4567 to discuss',
+            });
+        const written = fs.appendFileSync.mock.calls[0][1];
+        expect(written).not.toMatch(/555 123 4567/);
+        expect(written).toMatch(/\[REDACTED-PHONE\]/);
     });
 
     it('returns 200 even if the log path is misconfigured (never crashes the visual)', async () => {

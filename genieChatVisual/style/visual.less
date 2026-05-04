@@ -8023,6 +8023,20 @@
     }
 }
 
+// Wave 28 — Section H char counter under sqlCtePreamble textarea.
+.gn-setup-charcount {
+    display: block;
+    margin-top: 4px;
+    font-size: 10px;
+    color: @gn-text-muted;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    transition: color 120ms;
+
+    &.gn-setup-charcount--warn { color: @gn-warning; font-weight: 600; }
+    &.gn-setup-charcount--cap  { color: @gn-error;   font-weight: 700; }
+}
+
 // ── Compact-mode CSS media-query fallback (polish) ───────────────────────────
 // The visual already toggles a `gn-shell--compact` class via a JS
 // ResizeObserver. This media-query adds a CSS-only fallback for environments

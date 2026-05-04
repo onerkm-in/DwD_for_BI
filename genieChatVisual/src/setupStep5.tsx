@@ -3223,6 +3223,19 @@ WITH scoped AS (
                                     spellCheck={false}
                                     maxLength={5000}
                                 />
+                                {/* Wave 28 — character counter so authors don't hit
+                                    the silent maxLength=5000 truncation wall. Turns
+                                    amber past 4500 chars, red at the cap. */}
+                                {(() => {
+                                    const len = (draft.sqlCtePreamble || "").length;
+                                    const tone = len >= 5000 ? "gn-setup-charcount--cap" : len > 4500 ? "gn-setup-charcount--warn" : "";
+                                    return (
+                                        <span className={`gn-setup-charcount ${tone}`} aria-live="polite">
+                                            {len.toLocaleString()} / 5,000 characters
+                                            {len >= 5000 ? " (cap reached — further input ignored)" : ""}
+                                        </span>
+                                    );
+                                })()}
                             </FieldRow>
 
                             <FieldRow

@@ -406,6 +406,14 @@ const oauthTokenCache = new Map(); // host+client → { token, expiresAt, refres
 // Tier B Day 1 — refresh window. Refresh tokens 5min before they actually
 // expire so a request that arrives at the boundary doesn't get a 401.
 const TOKEN_EARLY_REFRESH_MS = 5 * 60 * 1000;
+// Wave 28 — cap the OAuth cache so a multi-tenant deployment with many
+// rotating SPs can't grow it unbounded. LRU-evict oldest entry when full.
+const OAUTH_CACHE_MAX = 1000;
+function evictOldestOauthEntryIfFull() {
+    if (oauthTokenCache.size < OAUTH_CACHE_MAX) return;
+    const oldestKey = oauthTokenCache.keys().next().value;
+    if (oldestKey !== undefined) oauthTokenCache.delete(oldestKey);
+}
 
 /**
  * Resolve a Databricks OAuth M2M (client_credentials) access token.
@@ -446,6 +454,9 @@ async function resolveDatabricksOAuthToken(profile) {
     const tokenUrl = `${host}/oidc/v1/token`;
     const auth = Buffer.from(`${clientId}:${clientSecret}`).toString('base64');
     const refreshPromise = (async () => {
+        // Wave 28 — 10s timeout on /oidc/v1/token. Without this, a stalled
+        // OAuth endpoint (DNS hang, network partition) hangs the whole
+        // proxy-thread until the OS-level connection timeout fires.
         const response = await fetch(tokenUrl, {
             method: 'POST',
             headers: {
@@ -453,6 +464,7 @@ async function resolveDatabricksOAuthToken(profile) {
                 'Content-Type': 'application/x-www-form-urlencoded',
             },
             body: 'grant_type=client_credentials&scope=all-apis',
+            signal: AbortSignal.timeout(10000),
         });
         if (!response.ok) {
             const detail = await response.text();
@@ -462,6 +474,8 @@ async function resolveDatabricksOAuthToken(profile) {
         }
         const data = await response.json();
         const expiresInMs = Math.max(1, Number(data.expires_in || 3600)) * 1000;
+        // Wave 28 — LRU evict when cache is at cap before inserting.
+        evictOldestOauthEntryIfFull();
         oauthTokenCache.set(cacheKey, {
             token: data.access_token,
             expiresAt: Date.now() + expiresInMs,
@@ -470,6 +484,7 @@ async function resolveDatabricksOAuthToken(profile) {
         return data.access_token;
     })();
     // Reserve the cache slot with the in-flight Promise so concurrent callers see it.
+    evictOldestOauthEntryIfFull();
     oauthTokenCache.set(cacheKey, { ...(cached || {}), refreshPromise });
     return refreshPromise;
 }
@@ -665,19 +680,35 @@ async function databricksRequest(profile, method, urlPath, body) {
 
 // Normalize upstream Databricks auth failures so clients can distinguish
 // invalid/expired credentials from generic transport errors.
-function errorStatusFromDatabricks(err, fallbackStatus = 500) {
+function errorStatusFromDatabricks(err, fallbackStatus = 500, profile) {
     const message = String(err?.message || 'Unexpected proxy error');
     const m = message.match(/Databricks\s+(\d{3})\s*:/i);
     if (m) {
         const status = Number(m[1]);
         if (status === 401 || status === 403) {
+            // Wave 28 — invalidate the OAuth M2M cache on 401 so a rotated
+            // SP secret takes effect on the very next request, instead of
+            // looping with the stale token until early-refresh fires.
+            // (No-op for PAT profiles or when profile is omitted.)
+            if (profile && status === 401) {
+                try { invalidateOAuthCacheForProfile(profile); } catch { /* ignore */ }
+            }
             return {
                 status,
                 error: 'Databricks authentication failed. Check token/client credentials for the selected profile.'
             };
         }
         if (status >= 400 && status < 600) {
-            return { status, error: message };
+            // Wave 28 — info-disclosure defence: redact column / table / schema
+            // names from raw Databricks error messages before propagating to
+            // the visual (which may show them to viewers without schema access).
+            // E.g. "column 'CUSTOMER_AGE' not found in table 'SALES'" →
+            //      "column [redacted] not found in table [redacted]".
+            const redacted = message.replace(
+                /((?:column|table|schema|view|database)\s+)['"`]?[A-Za-z0-9_.]+['"`]?/gi,
+                '$1[redacted]'
+            );
+            return { status, error: redacted };
         }
     }
     return { status: fallbackStatus, error: message };
@@ -823,6 +854,29 @@ app.use('/supervisor', rateLimitMiddleware);
 app.use('/confidence', rateLimitMiddleware);
 app.use('/openai', rateLimitMiddleware);
 app.use('/bedrock', rateLimitMiddleware);
+// Wave 28 — /feedback and /history are write-heavy paths (append to log
+// file + Databricks SQL row insert). Without rate-limit, a runaway
+// client could spam them and bloat disk / poison the history table.
+// sharedKey gates auth; rate-limit caps damage post-auth.
+app.use('/feedback', rateLimitMiddleware);
+app.use('/history', rateLimitMiddleware);
+
+// Wave 28 — X-Request-Id correlation. Visual sets `X-Request-Id` on every
+// outbound request; we echo it back in the response so the visual + proxy
+// + downstream Databricks logs can all be joined on one ID. If the visual
+// doesn't supply one, we mint a server-side fallback so audit lines are
+// always traceable. Mounted before all routes so every response carries it.
+app.use((req, res, next) => {
+    let rid = req.headers['x-request-id'];
+    if (!rid || typeof rid !== 'string' || rid.length > 80) {
+        rid = `srv-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    }
+    // Sanitize: only safe header chars
+    rid = String(rid).replace(/[^A-Za-z0-9._\-]/g, '').slice(0, 80) || `srv-${Date.now()}`;
+    req.requestId = rid;
+    res.setHeader('X-Request-Id', rid);
+    next();
+});
 
 // Shared-key auth. When the deployer sets `sharedKey` in config (or
 // PROXY_SHARED_KEY env), every cost-bearing route requires the matching
@@ -874,8 +928,12 @@ function auditLog(req, { profileName, spaceId, action, status, detail }) {
     const ts = new Date().toISOString();
     const ip = req.ip || req.socket?.remoteAddress || 'unknown';
     const ua = (req.headers['user-agent'] || '').slice(0, 80);
+    // Wave 28 — include request-id (set by the X-Request-Id middleware)
+    // so audit lines can be correlated to visual session log + downstream
+    // Databricks request log on a single ID.
+    const requestId = req.requestId || null;
     const line = JSON.stringify({
-        ts, ip, ua, action, route: `${req.method} ${req.originalUrl}`,
+        ts, ip, ua, requestId, action, route: `${req.method} ${req.originalUrl}`,
         profile: profileName || null, spaceId: spaceId || null,
         status: status ?? null, detail: detail ?? null
     });
@@ -1306,13 +1364,21 @@ app.get('/assistant/conversations/:conversationId/messages/:messageId', async (r
 const FEEDBACK_LOG_MAX_BYTES = 5 * 1024 * 1024; // 5 MB per file
 const FEEDBACK_LOG_KEEP = 3;                    // feedback.log + .1 + .2
 const TOKEN_REDACT_RE = /\b(dapi[a-f0-9]{16,}|eyJ[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+)\b/g;
+// Wave 28 — PII patterns. Authors / users sometimes paste email or phone
+// numbers into feedback / history / chat. Redact before persisting.
+const EMAIL_REDACT_RE = /\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b/g;
+const PHONE_REDACT_RE = /\b(?:\+?\d{1,3}[\s.\-]?)?\(?\d{2,4}\)?[\s.\-]?\d{3,4}[\s.\-]?\d{3,4}\b/g;
 
 function redactFeedbackPayload(body) {
-    // Stringify → redact tokens → parse back. Covers nested fields without
-    // a recursive walker. Falls back to the raw body if parsing fails.
+    // Stringify → redact tokens / emails / phones → parse back. Covers
+    // nested fields without a recursive walker. Falls back to the raw
+    // body if parsing fails. Wave 28 added email + phone patterns.
     try {
         const json = JSON.stringify(body);
-        const safe = json.replace(TOKEN_REDACT_RE, '[REDACTED]');
+        const safe = json
+            .replace(TOKEN_REDACT_RE, '[REDACTED-TOKEN]')
+            .replace(EMAIL_REDACT_RE, '[REDACTED-EMAIL]')
+            .replace(PHONE_REDACT_RE, '[REDACTED-PHONE]');
         return JSON.parse(safe);
     } catch {
         return body;
@@ -1593,13 +1659,16 @@ async function azureOpenAiRequest(profile, messages) {
     const apiVersion = profile.azureOpenAiApiVersion || '2024-02-01';
     const url = `${endpoint}/openai/deployments/${deployment}/chat/completions?api-version=${apiVersion}`;
 
+    // Wave 28 — 30s timeout. The visual has a 5min hard ceiling; proxy
+    // closes ~10s shorter so the proxy's friendly error wins the race.
     const response = await fetch(url, {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
             'api-key': profile.azureOpenAiKey
         },
-        body: JSON.stringify({ messages, max_tokens: 2048 })
+        body: JSON.stringify({ messages, max_tokens: 2048 }),
+        signal: AbortSignal.timeout(30000),
     });
 
     if (!response.ok) {
@@ -1775,6 +1844,9 @@ async function bedrockRetrieveAndGenerate(profile, input, sessionId) {
     const signature = hmac(signingKey, strToSign).toString('hex');
     const authHeader = `AWS4-HMAC-SHA256 Credential=${profile.bedrockAccessKeyId}/${credScope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
 
+    // Wave 28 — 30s timeout (matches Azure OpenAI). Without this, a stalled
+    // Bedrock endpoint hangs the proxy thread until OS-level connection
+    // timeout fires.
     const response = await fetch(url, {
         method: 'POST',
         headers: {
@@ -1783,7 +1855,8 @@ async function bedrockRetrieveAndGenerate(profile, input, sessionId) {
             'X-Amz-Content-Sha256': payloadHash,
             'Authorization': authHeader
         },
-        body: bodyStr
+        body: bodyStr,
+        signal: AbortSignal.timeout(30000),
     });
 
     if (!response.ok) {
@@ -2853,8 +2926,38 @@ if (require.main === module) {
     const port = Number(process.env.PORT || process.env.DATABRICKS_APP_PORT || config.port || 8787);
     const runAsDatabricksApp = Boolean(process.env.PORT || process.env.DATABRICKS_APP_PORT);
 
+    // Wave 28 — graceful shutdown. Track the active server(s) so SIGTERM
+    // can let in-flight requests finish before exiting. Without this, a
+    // K8s rolling update or container stop drops requests mid-response.
+    const activeServers = [];
+    function gracefulShutdown(signal) {
+        console.log(`[shutdown] ${signal} received, closing connections (max 30s)...`);
+        let pending = activeServers.length;
+        if (pending === 0) return process.exit(0);
+        const force = setTimeout(() => {
+            console.error('[shutdown] Timed out waiting for connections; forcing exit.');
+            process.exit(1);
+        }, 30000);
+        activeServers.forEach(srv => {
+            try {
+                srv.close(() => {
+                    pending -= 1;
+                    if (pending === 0) {
+                        clearTimeout(force);
+                        console.log('[shutdown] All servers closed cleanly.');
+                        process.exit(0);
+                    }
+                });
+            } catch { pending -= 1; if (pending === 0) { clearTimeout(force); process.exit(0); } }
+        });
+    }
+    process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+    process.on('SIGINT',  () => gracefulShutdown('SIGINT'));
+
     if (runAsDatabricksApp) {
-        http.createServer(app).listen(port, '0.0.0.0', () => {
+        const srv = http.createServer(app);
+        activeServers.push(srv);
+        srv.listen(port, '0.0.0.0', () => {
             console.log(`UniBridge AI Proxy running for Databricks Apps on 0.0.0.0:${port}`);
             console.log(`Profiles → ${Object.keys(config.profiles ?? {}).join(', ')}`);
             console.log(`Config   → ${config.configSource || 'config.json'}`);
@@ -2863,7 +2966,9 @@ if (require.main === module) {
         // Bind IPv4 loopback — primary address; use http://127.0.0.1:<port> in clients.
         // Using 127.0.0.1 explicitly avoids the ~2s Windows localhost/IPv6 fallback
         // penalty that occurs when clients use the "localhost" hostname.
-        http.createServer(app).listen(port, '127.0.0.1', () => {
+        const srv4 = http.createServer(app);
+        activeServers.push(srv4);
+        srv4.listen(port, '127.0.0.1', () => {
             console.log(`\nUniBridge AI Proxy  →  http://127.0.0.1:${port}`);
             console.log(`Profiles     →  ${Object.keys(config.profiles ?? {}).join(', ')}`);
             console.log(`Auth         →  ${azureIdentity ? 'PAT + Azure Identity fallback' : 'PAT only (install @azure/identity for managed identity)'}`);
@@ -2891,6 +2996,7 @@ if (require.main === module) {
         const server6 = http.createServer(app);
         server6.on('error', () => {}); // IPv6 loopback may be disabled; silently skip
         server6.listen(port, '::1');
+        activeServers.push(server6);
     }
 }
 

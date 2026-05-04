@@ -559,17 +559,22 @@ export class GenieClient implements SingleSpaceBackend, SupervisorBackend, Backe
         return new Promise((resolve, reject) => {
             const xhr = new XMLHttpRequest();
             this.activeXhrs.push(xhr);
-            
+
             const url = `${this.getBaseUrl()}${path}`;
             xhr.open(method, url, true);
             xhr.setRequestHeader("Content-Type", "application/json");
-            
+
             if (this.config.proxyKey) {
                 xhr.setRequestHeader("X-Genie-Key", this.config.proxyKey);
             }
             if (this.config.assistantProfile) {
                 xhr.setRequestHeader("X-Assistant-Profile", this.config.assistantProfile);
             }
+            // Wave 28 — correlation ID for cross-system tracing. Visual
+            // generates a per-request id; proxy echoes it back + writes it
+            // into its audit log so a user-reported failure can be traced
+            // from session log → proxy log → Databricks request.
+            xhr.setRequestHeader("X-Request-Id", `pbi-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
 
             xhr.onreadystatechange = () => {
                 if (xhr.readyState === 4) {
