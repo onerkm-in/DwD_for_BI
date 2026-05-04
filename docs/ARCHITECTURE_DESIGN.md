@@ -1,7 +1,7 @@
 # UniBridge AI for Power BI — Architecture & Cost Design
 
-> **Audience:** stakeholders, IT decision-makers, security reviewers, anyone evaluating whether to deploy this.
-> **Length:** 4 pages. Page 1 is the one-pager (read alone for the gist). Pages 2-4 are optional deep dives.
+> **Audience:** stakeholders, IT decision-makers, security reviewers, cloud architects, anyone evaluating whether to deploy this.
+> **Length:** 5 pages. Page 1 is the one-pager (read alone for the gist). Pages 2-5 are optional deep dives — pick what your role needs.
 > **Format:** Mermaid + Markdown — renders in GitHub natively, exports to PDF via `pandoc` or VS Code print.
 > **Last updated:** 2026-05-04
 
@@ -175,9 +175,11 @@ If you exclude Databricks compute (already in existing IT budget), **the new mon
 
 Three structural reasons:
 
-1. **Proxy is stateless** — one Azure App Service instance comfortably serves thousands. B1 → S2 ($13 → $120/mo) covers 50 → 5,000 users.
+1. **Proxy is stateless** — one Azure App Service instance comfortably serves thousands. B1 → S2 → P1V3 covers 50 → 5,000 → 50,000 users.
 2. **Databricks compute is shared** — the SQL warehouse runs queries; it doesn't care how many users initiated them. Cost grows with total queries/sec, not unique user count.
 3. **Admin doesn't scale linearly** — one part-time engineer can run the proxy for tens of thousands of users.
+
+> ⚠️ **The numbers above assume a single-BU deployment on B1.** Enterprise deployment with multiple BUs uses a federated topology and Premium-tier App Service — see **Page 5 — Enterprise Deployment Topology** for the multi-BU cost structure.
 
 ---
 
@@ -310,6 +312,171 @@ For internal-only deployment with normal business-hours operation: **none of the
 
 ---
 
+## Page 5 — Enterprise Deployment Topology
+
+For anything beyond a single business unit, the right pattern is **federated**: one central platform team owns the proxy code + CI/CD pipeline, each BU runs its own deployment of that code with its own secrets and Databricks workspace.
+
+### Topology decision matrix
+
+| Pattern | When to use | Trade-off |
+|---|---|---|
+| **Single centralized proxy** | One BU · single Databricks workspace · <500 users · single sensitivity tier | Cheapest infra; single point of failure; one BU's misbehavior affects everyone |
+| **Federated per-BU proxies** ★ | 2+ BUs · independent Databricks workspaces or sensitivity tiers · 500-50,000 users | Independent failure domains; per-BU autonomy; ~Nx infra cost; needs CI/CD discipline |
+| **Multi-region multi-tenant** | Global org · data residency requirements (EU/US/APAC isolation) · 50,000+ users | Highest cost; required for GDPR / data localization; ~3-5x federated cost |
+
+> ★ **Recommended default for enterprise.** Single centralized only makes sense for single-BU deployments. Multi-region is overkill until data residency is a hard requirement.
+
+### Federated topology (the recommended pattern)
+
+```mermaid
+flowchart TB
+    subgraph PLATFORM["🛠 CENTRAL PLATFORM TEAM (owns code + pipeline)"]
+        REPO[Single Git Repo<br/>proxy/ source code]
+        CI[Azure DevOps Pipeline<br/>or GitHub Actions<br/>build · test · deploy]
+        REPO --> CI
+    end
+
+    subgraph SHARED["🌐 SHARED INFRA (org-wide)"]
+        FD[Azure Front Door · Standard<br/>WAF · DDoS · TLS termination<br/>routes by hostname]
+        LA[Azure Log Analytics Workspace<br/>centralized logs · SIEM feed]
+        FD -.logs.-> LA
+    end
+
+    subgraph BU1["🏢 BU 1 — Sales (own deployment)"]
+        AS1[App Service P1V3<br/>aiproxy.sales.contoso.com]
+        KV1[Key Vault<br/>SP secrets for Sales]
+        AI1[App Insights<br/>Sales-only metrics]
+        AS1 -.reads.-> KV1
+        AS1 -.emits.-> AI1
+        AI1 -.export.-> LA
+    end
+
+    subgraph BU2["🏢 BU 2 — HR (own deployment)"]
+        AS2[App Service P1V3<br/>aiproxy.hr.contoso.com]
+        KV2[Key Vault<br/>SP secrets for HR]
+        AI2[App Insights<br/>HR-only metrics]
+        AS2 -.reads.-> KV2
+        AS2 -.emits.-> AI2
+        AI2 -.export.-> LA
+    end
+
+    subgraph BU3["🏢 BU 3 — Finance (own deployment)"]
+        AS3[App Service P1V3<br/>aiproxy.finance.contoso.com]
+        KV3[Key Vault<br/>SP secrets for Finance]
+        AI3[App Insights<br/>Finance-only metrics]
+        AS3 -.reads.-> KV3
+        AS3 -.emits.-> AI3
+        AI3 -.export.-> LA
+    end
+
+    subgraph DB["🧱 DATABRICKS (each BU may have its own workspace)"]
+        D1[Sales Workspace<br/>Genie + UC]
+        D2[HR Workspace<br/>Genie + UC]
+        D3[Finance Workspace<br/>Genie + UC]
+    end
+
+    CI -->|deploys to all 3| AS1
+    CI -->|deploys to all 3| AS2
+    CI -->|deploys to all 3| AS3
+
+    FD --> AS1
+    FD --> AS2
+    FD --> AS3
+
+    AS1 -->|SP OAuth| D1
+    AS2 -->|SP OAuth| D2
+    AS3 -->|SP OAuth| D3
+
+    style PLATFORM fill:#fff3e0,stroke:#f57c00,color:#000
+    style SHARED fill:#e8f5e9,stroke:#388e3c,color:#000
+    style BU1 fill:#e3f2fd,stroke:#1976d2,color:#000
+    style BU2 fill:#fce4ec,stroke:#c2185b,color:#000
+    style BU3 fill:#f3e5f5,stroke:#7b1fa2,color:#000
+    style DB fill:#fff9c4,stroke:#f9a825,color:#000
+```
+
+### Why federated wins at enterprise
+
+| Concern | Single Central | Federated |
+|---|---|---|
+| Blast radius when proxy crashes | **All BUs go dark** | Only the affected BU |
+| One BU's rate-limit spam | Affects everyone | Contained to the offender |
+| Different Databricks workspaces per BU | Central proxy needs creds for all | Each proxy only knows its own |
+| Different sensitivity tiers (some Tier A, some Tier B/C) | Forces strictest profile on everyone | Each BU runs its appropriate tier |
+| Audit ownership | Murky cross-BU access | Each BU owns its own logs + secrets |
+| Upgrade coordination | "Everyone agrees together = nobody upgrades" | Early adopters move fast; laggards catch up later |
+| Compliance scope | Whole proxy is in scope for any BU's audit | Only the BU under audit is in scope |
+| **Infra cost** | 1× | ~N× (where N = BU count) |
+
+The ~N× infra multiplier is the only real downside. At enterprise scale it's negligible vs the operational gains.
+
+### Committed platform stack (no ambiguity)
+
+For each per-BU proxy deployment:
+
+| Component | Specific Azure SKU | Monthly cost | Why this exact thing |
+|---|---|---:|---|
+| **Compute** | **Azure App Service Premium v3 (P1V3)** | $165 | Auto-scale, deployment slots (blue/green), VNet integration, sustained connections, predictable latency |
+| **Secrets** | **Azure Key Vault (Standard)** | $3 | SP client_id + secret + proxy shared keys; managed identity from App Service for read access |
+| **Observability** | **Azure Application Insights (workspace-based)** | $20-50 | Per-request tracing, dependency map, alerting; cost varies with log volume |
+| **Edge security** | **Azure Front Door Standard** (shared across BUs) | $35 base + $0.01/10K requests | WAF, DDoS protection, TLS termination, health probing, regional failover |
+| **Centralized logs** | **Azure Log Analytics Workspace** (shared) | ~$50-200/month | All BU proxy logs aggregated for SIEM / security review |
+| **CI/CD** | **Azure DevOps Pipelines** OR **GitHub Actions** | Free tier covers most | Build-once, deploy-to-all-BUs |
+| **Storage** | **Azure Storage Account (LRS)** | $5 | Audit log archive |
+| **Bandwidth** | **Egress to Databricks** | $10-30 | Scales with question volume per BU |
+
+**Per-BU monthly cost: ~$200-280**
+**Per-BU annual cost: ~$2,400-3,400**
+
+Shared (Front Door + Log Analytics) ÷ BUs = roughly $100/mo amortized
+
+### What is NOT in the stack (and why)
+
+| Service | Why we don't use it |
+|---|---|
+| **❌ Azure Functions** | Cold starts (2-10s) break the chat UX; max execution timeout (5-10 min Consumption / 60 min Premium) is risky for long Genie polls; streaming over long-lived XHR isn't a Functions strength |
+| **❌ Azure Container Apps** | Overkill for a stateless Express app; App Service Premium gives the same capability with less operational complexity |
+| **❌ Azure Kubernetes Service** | Massive operational overhead for a single-container service; only consider if you're already running an AKS platform team |
+| **❌ Azure API Management** | Useful eventually for org-wide API governance, but adds latency and cost without solving anything Front Door doesn't already cover |
+| **❌ Cosmos DB / SQL DB** | Proxy is stateless by design — no DB needed; chat history goes to Databricks, not the proxy |
+
+### Enterprise cost example — 5 BUs, ~5,000 total users
+
+| Component | Annual cost |
+|---|---:|
+| 5× per-BU proxies (App Service P1V3 + Key Vault + App Insights + Storage) | $12K-17K |
+| Shared Front Door | $1K |
+| Shared Log Analytics | $1K-3K |
+| CI/CD pipeline | $0 (free tier) |
+| Implementation (one-time, 5 BU rollout) | $10K-20K |
+| Central platform team (~0.25 FTE for 5-BU operation) | $25K-40K |
+| **Subtotal: enterprise infra + ops** | **$49K-81K** |
+| Databricks Genie compute (5 BUs × 1K users × 10 q/day × $0.002) | ~$240K |
+| **TOTAL Year 1, 5 BUs / 5K users** | **~$289K-321K** |
+| **Per-user/year, fully loaded** | **~$58-64** |
+
+The proxy infra is ~17-25% of the total. The rest is Databricks compute (already in existing IT budget). **Per-user incremental cost: ~$10-16/year of NEW money** to bring AI to every dashboard across 5 BUs.
+
+### Migration path: small → enterprise
+
+You don't need to start federated. The federation pattern is a graduation, not a starting point.
+
+```mermaid
+flowchart LR
+    A[Day 1<br/>Single B1 proxy<br/>1 BU · 50 users] --> B[Month 3<br/>Add 2nd BU<br/>spin up 2nd App Service<br/>~$280/mo more]
+    B --> C[Month 6<br/>Add Front Door<br/>centralize logs to LA<br/>add CI/CD pipeline]
+    C --> D[Year 1<br/>5 BUs federated<br/>shared platform team<br/>~$50-80K/yr proxy ops]
+    D --> E[Year 2+<br/>Multi-region<br/>only if data residency forces it]
+
+    style A fill:#c8e6c9,stroke:#1b5e20,color:#000
+    style D fill:#bbdefb,stroke:#0d47a1,color:#000
+    style E fill:#ffe0b2,stroke:#e65100,color:#000
+```
+
+Same proxy code at every step. You're just changing where it runs and how many copies.
+
+---
+
 ## Quick reference card (print this)
 
 ```
@@ -320,12 +487,12 @@ For internal-only deployment with normal business-hours operation: **none of the
 ║  WHAT IT IS:  Custom .pbiviz that puts Databricks Genie   ║
 ║               inline in any existing PBI report           ║
 ║                                                            ║
-║  COST:        ~$33/mo Azure infra · $0 per-seat license   ║
-║               Year-1 at 50 users:    ~$5K-10K  (~$100/u)  ║
-║               Year-1 at 1,000 users: ~$70K     (~$70/u)   ║
-║               Year-1 at 5,000 users: ~$323K    (~$65/u)   ║
-║               Of which ~75% is Databricks compute         ║
-║               (already in existing Databricks bill)       ║
+║  COST:        Single BU (B1):  ~$33/mo Azure infra        ║
+║               Per-BU enterprise (P1V3): ~$200-280/mo      ║
+║               Year-1 at 50 users (1 BU):    ~$5K-10K     ║
+║               Year-1 at 5K users (5 BUs):   ~$289K-321K  ║
+║               ~75% of total is Databricks compute         ║
+║               (already in existing IT budget)             ║
 ║                                                            ║
 ║  SECURITY:    A) Quickstart PAT (demo)                    ║
 ║               B) Service Principal + UC (production) ★    ║
@@ -349,10 +516,11 @@ For internal-only deployment with normal business-hours operation: **none of the
 | Audience | Recommended view |
 |---|---|
 | Executive sponsor | Page 1 only (one-pager) + Quick Reference Card |
-| Finance reviewer | Page 1 + Page 2 (cost) |
-| Security reviewer | Page 1 + Page 3 (security tiers) + Page 4 (caveats) |
-| IT deployment team | All 4 pages + the Recommended Security Setup section in `REPORT_AUTHOR_GUIDE.md` |
-| Engineering peer review | All 4 pages + `CLAUDE.md` + `HANDOVER.md` |
+| Finance reviewer | Page 1 + Page 2 (cost) + Page 5 (enterprise topology cost) |
+| Security reviewer | Page 1 + Page 3 (security tiers) + Page 4 (caveats) + Page 5 (federated audit boundaries) |
+| Cloud / platform architect | Page 1 + Page 5 (enterprise topology + committed Azure SKUs) |
+| IT deployment team | All 5 pages + the Recommended Security Setup section in `REPORT_AUTHOR_GUIDE.md` |
+| Engineering peer review | All 5 pages + `CLAUDE.md` + `HANDOVER.md` |
 
 ### Exporting
 
