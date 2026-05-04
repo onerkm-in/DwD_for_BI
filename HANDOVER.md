@@ -15,6 +15,42 @@
 
 ---
 
+### Session 60 — beast-mode 4-agent audit + Wave 28 (1 commit, 9 fixes, +2 net tests)
+
+**Summary:** Fresh 4-agent parallel audit (Setup tab UX / proxy hardening / i18n+a11y / observability+errors) reported 47 findings. Shipped 9 addition-only fixes covering all 5 HIGH proxy/observability items + 4 MEDIUM items in one focused commit. Live-verified the X-Request-Id correlation flow via `curl -I` against the restarted proxy.
+
+**Commit:**
+- `0d08357` Wave 28 — proxy hardening + observability + Section H char counter:
+  - **Rate-limit /feedback + /history (HIGH)** — both write-heavy paths were missing `rateLimitMiddleware`. Closed.
+  - **401-driven OAuth cache invalidation (HIGH)** — SP-secret rotation was looping with stale token for up to 5min. Now `errorStatusFromDatabricks` calls `invalidateOAuthCacheForProfile` on 401.
+  - **SQL error info-disclosure redaction (HIGH)** — column/table/schema/view/database identifier names redacted with `[redacted]` before propagating to viewers.
+  - **OAuth fetch timeout (10s) + Azure OpenAI fetch timeout (30s) + Bedrock fetch timeout (30s) (MEDIUM)** — `AbortSignal.timeout()` on all three. Stops proxy-thread hangs under upstream stalls.
+  - **OAuth cache LRU cap (MEDIUM)** — `OAUTH_CACHE_MAX = 1000` + LRU eviction. Prevents unbounded memory growth in multi-tenant deployments.
+  - **Graceful SIGTERM/SIGINT (MEDIUM)** — server tracks active HTTP instances + closes them gracefully (max 30s) on signal. Stops dropping in-flight requests during K8s rolling updates.
+  - **X-Request-Id correlation (HIGH)** — visual mints `pbi-{ts}-{rand}` per request; proxy middleware echoes it back in response + writes it into every audit log line. Server-minted `srv-*` fallback when client omits. Closes the cross-system tracing gap.
+  - **PII redaction extension (HIGH)** — `redactFeedbackPayload` now strips emails + phone numbers in addition to tokens. Typed labels: `[REDACTED-TOKEN]` / `[REDACTED-EMAIL]` / `[REDACTED-PHONE]`.
+  - **Section H sqlCtePreamble char counter (MEDIUM)** — live counter `{count} / 5,000 characters`, turns amber past 4500, red at cap with "(cap reached — further input ignored)" suffix. aria-live=polite.
+
+**Live validation:** Proxy restarted; `curl -I http://127.0.0.1:8787/health` returns server-minted X-Request-Id header. `curl -I -H "X-Request-Id: pbi-test-12345"` echoes the client ID verbatim.
+
+**Tests:** jest 150 → 152 (+2 net for email + phone PII redaction). vitest unchanged at 858/858 (Wave 28 was mostly proxy + UI additions, not new visual logic). Existing redaction tests updated to match new typed labels.
+
+**Open follow-ups (deferred per agent priority):**
+- Setup tab unsaved-changes indicator + per-section reset confirmation (Setup-UX HIGH from this audit) — agent may have over-stated; parent modal likely owns Save. Verify in next live test.
+- i18n architecture (~6-8 weeks, full rollout) — locale pass-through for numbers/dates is a 1-day quick win that could ship soon if a non-EN-US market materialises.
+- RTL CSS logical properties — 2-3 days bulk find-replace if Arabic/Hebrew customers materialise.
+- Tier B Days 2-4 (real fetch-mocked OAuth tests with explicit module.exports, audit-log SP identity hashing).
+- IDEA-040 Phase 2 (Bedrock variant + retry-on-bad-SQL + INFORMATION_SCHEMA auto-introspection).
+- IDEA-044 Phase 2 (PNG/Excel/PDF beyond CSV).
+- High-contrast `@media (prefers-contrast: more)` rules — 1 day polish.
+- Modal close → return-focus to trigger pattern across the 5 modals (only 1 of 5 has it).
+
+**[TRIPWIRE]** `req.requestId` is set by the X-Request-Id middleware (mounted before all routes). Adding a route that bypasses Express middleware chain (e.g., low-level `http.createServer` handler) loses correlation. The middleware is idempotent — calling it twice on the same request just preserves the first ID.
+
+**[TRIPWIRE]** OAuth cache LRU eviction uses `Map.keys().next().value` (insertion-order). Don't change to `Set` or any other unordered collection — eviction would become non-deterministic.
+
+---
+
 ### Session 59 — beast-mode 4-agent audit + Wave 26-27 (3 commits, +16 net tests)
 
 **Summary:** Live test surfaced the recurring RECOMMENDED ACTIONS data-dump bug (Wave 26 prompt + renderer-side detector landed). Then beast-mode 4-agent parallel audit (renderer drift / ACTIONS prompt regression / supervisor + multispace gaps / test-coverage gaps) reported 31 findings across HIGH+MEDIUM. Cycles 2 + 3 shipped 8 addition-only fixes. **vitest 842 → 858 (+16) · jest still 150 · build still 236 KB.** Both branches synced on GitHub at `b48e331`.
