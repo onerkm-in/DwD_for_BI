@@ -4901,7 +4901,7 @@ function normaliseAmbiguousArrows(text: string): string {
     return normaliseDirectionalGlyphs(text);
 }
 
-function renderNarrative(text: string, sectionTitle?: string): React.ReactNode {
+function renderNarrative(text: string, sectionTitle?: string, metricRules?: InlineMetricRules): React.ReactNode {
     const normalised = normaliseAmbiguousArrows(text);
     const lines = normalised.split("\n");
     const elements: React.ReactNode[] = [];
@@ -4924,12 +4924,12 @@ function renderNarrative(text: string, sectionTitle?: string): React.ReactNode {
         // ## / ### headings
         if (/^###\s+/.test(trimmed)) {
             flushList();
-            elements.push(<h3 key={`h3-${i}`} className="gn-narrative-h3">{inlineFormat(trimmed.replace(/^###\s+/, ""), sectionTitle)}</h3>);
+            elements.push(<h3 key={`h3-${i}`} className="gn-narrative-h3">{inlineFormat(trimmed.replace(/^###\s+/, ""), sectionTitle, metricRules)}</h3>);
             i++; continue;
         }
         if (/^##\s+/.test(trimmed)) {
             flushList();
-            elements.push(<h2 key={`h2-${i}`} className="gn-narrative-h2">{inlineFormat(trimmed.replace(/^##\s+/, ""), sectionTitle)}</h2>);
+            elements.push(<h2 key={`h2-${i}`} className="gn-narrative-h2">{inlineFormat(trimmed.replace(/^##\s+/, ""), sectionTitle, metricRules)}</h2>);
             i++; continue;
         }
         // R2 fix — level-1 `# ` was previously falling through to the
@@ -4938,7 +4938,7 @@ function renderNarrative(text: string, sectionTitle?: string): React.ReactNode {
         // Render as h2 so it matches the default section-heading weight.
         if (/^#\s+/.test(trimmed)) {
             flushList();
-            elements.push(<h2 key={`h1-${i}`} className="gn-narrative-h2">{inlineFormat(trimmed.replace(/^#\s+/, ""), sectionTitle)}</h2>);
+            elements.push(<h2 key={`h1-${i}`} className="gn-narrative-h2">{inlineFormat(trimmed.replace(/^#\s+/, ""), sectionTitle, metricRules)}</h2>);
             i++; continue;
         }
 
@@ -4967,12 +4967,12 @@ function renderNarrative(text: string, sectionTitle?: string): React.ReactNode {
 
         // Bullet list item
         if (/^[-*•]\s+/.test(trimmed)) {
-            listItems.push(<li key={`li-${i}`}>{inlineFormat(trimmed.replace(/^[-*•]\s+/, ""), sectionTitle)}</li>);
+            listItems.push(<li key={`li-${i}`}>{inlineFormat(trimmed.replace(/^[-*•]\s+/, ""), sectionTitle, metricRules)}</li>);
             i++; continue;
         }
 
         flushList();
-        elements.push(<p key={`p-${i}`} className="gn-narrative-p">{inlineFormat(trimmed, sectionTitle)}</p>);
+        elements.push(<p key={`p-${i}`} className="gn-narrative-p">{inlineFormat(trimmed, sectionTitle, metricRules)}</p>);
         i++;
     }
 
@@ -5073,7 +5073,62 @@ const INLINE_REGEX = new RegExp(
     "gi"
 );
 
-function inlineFormat(text: string, sectionTitle?: string): React.ReactNode {
+// Wave 24: metric-direction context for inlineFormat. When provided, pill
+// COLOUR (gn-trend-up green / gn-trend-down red) follows the metric's
+// semantic tone (lower-is-better metrics like Return Rate, Days-to-Ship
+// invert: ▼ → green, ▲ → red). Glyph stays physical (▲ for + / ▼ for -)
+// so the reader still sees the literal direction of change.
+export interface InlineMetricRules {
+    structured?: string;
+    legacy?: string;
+}
+
+// Heuristic: extract the metric name candidate from the text immediately
+// before a pill match. Looks at the last ~60 chars, strips markdown +
+// punctuation, returns the last 1-3 words. Cheap and correct for the
+// common cases ("Return Rate ▼ 5%", "Days to Ship dropped 1.2 days",
+// "Sales increased by 12%").
+function metricNameBeforePill(text: string, pillIndex: number): string {
+    const window = text.slice(Math.max(0, pillIndex - 60), pillIndex);
+    const cleaned = window
+        .replace(/[*_`~()[\]{}]/g, " ")
+        .replace(/[+\-]?\d[\d,.\s]*%?(pp|p\.p\.|bps)?/gi, " ")
+        .replace(/[:;,.!?]/g, " ");
+    const words = cleaned.split(/\s+/).filter(w => /[A-Za-z]{2,}/.test(w));
+    // Drop generic verbs/connectives so the candidate is the noun phrase.
+    // Note: "to" is intentionally NOT in the stop set because it appears in
+    // compound metric names (Days to Ship, Time to Resolution, Cost to Acquire).
+    const STOP = new Set(["of", "by", "the", "a", "an", "for", "from", "in", "on", "at",
+        "and", "or", "but", "with", "as", "is", "was", "were", "are", "be", "been",
+        "increased", "decreased", "rose", "fell", "dropped", "climbed", "grew", "declined",
+        "up", "down", "more", "less", "than", "vs", "versus"]);
+    const filtered = words.filter(w => !STOP.has(w.toLowerCase()));
+    return filtered.slice(-3).join(" ");
+}
+
+// Resolve color class from the physical pill direction + the metric tone.
+// When tone is good → green (gn-trend-up); when tone is bad → red (gn-trend-down).
+// When no rule matches → fall back to glyph direction (existing behavior).
+function pillColorClass(physicalDir: "up" | "down" | "flat", text: string, pillIndex: number, deltaText: string, rules?: InlineMetricRules): string {
+    if (physicalDir === "flat" || !rules || (!rules.structured && !rules.legacy)) {
+        return `gn-trend-pill gn-trend-${physicalDir}`;
+    }
+    const metricName = metricNameBeforePill(text, pillIndex);
+    if (!metricName) return `gn-trend-pill gn-trend-${physicalDir}`;
+    const tone = getMetricTone({
+        metricName,
+        deltaText,
+        valueText: deltaText,
+        structuredJson: rules.structured,
+        legacyText: rules.legacy,
+    });
+    if (!tone.matchedRule) return `gn-trend-pill gn-trend-${physicalDir}`;
+    if (tone.semanticTone === "good") return "gn-trend-pill gn-trend-up";
+    if (tone.semanticTone === "bad") return "gn-trend-pill gn-trend-down";
+    return `gn-trend-pill gn-trend-${physicalDir}`;
+}
+
+function inlineFormat(text: string, sectionTitle?: string, metricRules?: InlineMetricRules): React.ReactNode {
     const sourceText = normaliseDirectionalGlyphs(text);
     const suppressTrends = sectionTitle
         ? SECTIONS_WITHOUT_TREND_PILLS.has(sectionTitle.trim().toUpperCase())
@@ -5102,7 +5157,7 @@ function inlineFormat(text: string, sectionTitle?: string): React.ReactNode {
                 parts.push(<React.Fragment key={match.index}>{parseBold(match[0])}</React.Fragment>);
             } else {
                 const dir = POS_RE.test(match[2]) ? "up" : "down";
-                const cls = `gn-trend-pill gn-trend-${dir}`;
+                const cls = pillColorClass(dir, sourceText, match.index, match[1], metricRules);
                 parts.push(
                     <React.Fragment key={match.index}>
                         <span className={cls} data-source="ai"><TrendPyramid direction={dir} />{match[1]}</span>
@@ -5119,7 +5174,7 @@ function inlineFormat(text: string, sectionTitle?: string): React.ReactNode {
                 parts.push(<React.Fragment key={match.index}>{parseBold(match[0])}</React.Fragment>);
             } else {
                 const dir = POS_RE.test(match[3]) ? "up" : "down";
-                const cls = `gn-trend-pill gn-trend-${dir}`;
+                const cls = pillColorClass(dir, sourceText, match.index, match[4], metricRules);
                 // Recover the connective ("of" or "by") from the original match.
                 const connective = /\b(of|by)\b/i.exec(match[0])?.[1] ?? "by";
                 parts.push(
@@ -5137,7 +5192,7 @@ function inlineFormat(text: string, sectionTitle?: string): React.ReactNode {
                 parts.push(<React.Fragment key={match.index}>{parseBold(match[0])}</React.Fragment>);
             } else {
                 const dir = match[5].startsWith("+") ? "up" : "down";
-                const cls = `gn-trend-pill gn-trend-${dir}`;
+                const cls = pillColorClass(dir, sourceText, match.index, match[5], metricRules);
                 parts.push(<span key={match.index} className={cls} data-source="ai"><TrendPyramid direction={dir} />{match[5]}</span>);
             }
         } else if (match[6] !== undefined && match[7] !== undefined) {
@@ -5149,7 +5204,7 @@ function inlineFormat(text: string, sectionTitle?: string): React.ReactNode {
                 parts.push(<React.Fragment key={match.index}>{parseBold(match[0])}</React.Fragment>);
             } else {
                 const dir = POS_RE.test(match[6]) ? "up" : "down";
-                const cls = `gn-trend-pill gn-trend-${dir}`;
+                const cls = pillColorClass(dir, sourceText, match.index, match[7], metricRules);
                 parts.push(
                     <React.Fragment key={match.index}>
                         {match[6]}{" "}
@@ -5163,6 +5218,8 @@ function inlineFormat(text: string, sectionTitle?: string): React.ReactNode {
                 parts.push(<React.Fragment key={match.index}>{parseBold(match[0])}</React.Fragment>);
             } else {
                 const dir = match[8] === "🟢" ? "up" : match[8] === "🔴" ? "down" : "up"; // fallback to up for yellow
+                // Author-emitted emoji is an explicit semantic signal — keep
+                // its color literal, do not let metric-rules re-interpret it.
                 const cls = `gn-trend-pill gn-trend-${dir}`;
                 parts.push(
                     <React.Fragment key={match.index}>
@@ -5447,6 +5504,11 @@ function renderKpiTiles(body: string, sectionTitle?: string, options?: InsightsR
 
 function renderSectionBody(body: string, sectionTitle?: string, options?: InsightsRenderOptions): React.ReactNode {
     if (!body) return null;
+    // Wave 24: extract metric-direction rules from render options so the
+    // pill colorizer can flip tone for lower-is-better metrics.
+    const metricRules: InlineMetricRules | undefined = (options?.metricDirectionsJson || options?.legacyMetricDirectionRules)
+        ? { structured: options.metricDirectionsJson, legacy: options.legacyMetricDirectionRules }
+        : undefined;
 
     // Wave 22 cycle 5b: detect "assumption-only" empty sections — when the
     // model emits the heading + a single Assumption: line and stops (the
@@ -5468,7 +5530,7 @@ function renderSectionBody(body: string, sectionTitle?: string, options?: Insigh
                 <div className="gn-insights-incomplete" role="status" aria-live="polite">
                     ℹ Section returned an assumption note but no analysis body. Click <strong>Refresh</strong> to retry — the AI sometimes truncates after the assumption line on first run.
                 </div>
-                <div className="gn-msg-body">{renderNarrative(trimmedBody, sectionTitle)}</div>
+                <div className="gn-msg-body">{renderNarrative(trimmedBody, sectionTitle, metricRules)}</div>
             </>
         );
     }
@@ -5499,7 +5561,7 @@ function renderSectionBody(body: string, sectionTitle?: string, options?: Insigh
         if (buffer.length > 0) {
             blocks.push(
                 <div key={`p-${blocks.length}`} className="gn-msg-body">
-                    {renderNarrative(buffer.join("\n"), sectionTitle)}
+                    {renderNarrative(buffer.join("\n"), sectionTitle, metricRules)}
                 </div>
             );
             buffer = [];
@@ -5673,5 +5735,8 @@ export const __insightsRenderForTest = {
     renderInsightsSections,
     renderKpiTiles,
     renderSectionBody,
-    renderStatusChip
+    renderStatusChip,
+    // Wave 24 — metric-direction pill helpers exposed for unit testing only.
+    metricNameBeforePill,
+    pillColorClass,
 };

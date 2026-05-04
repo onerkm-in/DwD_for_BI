@@ -119,4 +119,125 @@ describe('insights renderer DOM output', () => {
             expect(html).not.toContain('gn-trend-flat');
         });
     });
+
+    describe('Wave 24 — metric-direction context for trend pill colours', () => {
+        // Lower-is-better ruleset: Return Rate ▼ should be GREEN (good),
+        // ▲ should be RED (bad). Higher-is-better Sales keeps physical mapping.
+        const rules = JSON.stringify([
+            { name: 'Return Rate', higherIsBetter: false, aliases: ['Returns %'] },
+            { name: 'Days to Ship', higherIsBetter: false },
+            { name: 'Sales', higherIsBetter: true },
+        ]);
+
+        describe('metricNameBeforePill heuristic', () => {
+            it('extracts the noun phrase right before the pill index', () => {
+                const text = 'Return Rate ▼ -5.6%';
+                const idx = text.indexOf('▼');
+                const got = __insightsRenderForTest.metricNameBeforePill(text, idx);
+                expect(got.toLowerCase()).toContain('return rate');
+            });
+
+            it('drops generic verbs and connectives like "increased by"', () => {
+                const text = 'Sales increased by 12.3%';
+                const idx = text.length - 5;
+                const got = __insightsRenderForTest.metricNameBeforePill(text, idx);
+                expect(got.toLowerCase()).toContain('sales');
+            });
+
+            it('returns empty string when there is nothing meaningful before', () => {
+                const got = __insightsRenderForTest.metricNameBeforePill('▼ -5%', 0);
+                expect(got).toBe('');
+            });
+        });
+
+        describe('pillColorClass: lower-is-better metrics invert COLOR but not glyph', () => {
+            it('Return Rate ▼ -5% → green (gn-trend-up) because lower is good', () => {
+                const text = 'Return Rate ▼ -5.6%';
+                const idx = text.indexOf('▼');
+                const cls = __insightsRenderForTest.pillColorClass('down', text, idx, '-5.6%', { structured: rules });
+                expect(cls).toBe('gn-trend-pill gn-trend-up');
+            });
+
+            it('Return Rate ▲ +5% → red (gn-trend-down) because higher is bad', () => {
+                const text = 'Return Rate ▲ +5.6%';
+                const idx = text.indexOf('▲');
+                const cls = __insightsRenderForTest.pillColorClass('up', text, idx, '+5.6%', { structured: rules });
+                expect(cls).toBe('gn-trend-pill gn-trend-down');
+            });
+
+            it('Days to Ship ▼ -1 day → green (gn-trend-up)', () => {
+                const text = 'Days to Ship ▼ -1.2';
+                const idx = text.indexOf('▼');
+                const cls = __insightsRenderForTest.pillColorClass('down', text, idx, '-1.2', { structured: rules });
+                expect(cls).toBe('gn-trend-pill gn-trend-up');
+            });
+        });
+
+        describe('pillColorClass: higher-is-better metrics keep physical mapping', () => {
+            it('Sales ▲ +12% → green (gn-trend-up) — no inversion needed', () => {
+                const text = 'Sales ▲ +12%';
+                const cls = __insightsRenderForTest.pillColorClass('up', text, text.indexOf('▲'), '+12%', { structured: rules });
+                expect(cls).toBe('gn-trend-pill gn-trend-up');
+            });
+
+            it('Sales ▼ -8% → red (gn-trend-down)', () => {
+                const text = 'Sales ▼ -8%';
+                const cls = __insightsRenderForTest.pillColorClass('down', text, text.indexOf('▼'), '-8%', { structured: rules });
+                expect(cls).toBe('gn-trend-pill gn-trend-down');
+            });
+        });
+
+        describe('pillColorClass: no rules / no match → falls back to physical direction', () => {
+            it('without rules, ▼ stays red regardless of metric name', () => {
+                const cls = __insightsRenderForTest.pillColorClass('down', 'Return Rate ▼ -5%', 12, '-5%', undefined);
+                expect(cls).toBe('gn-trend-pill gn-trend-down');
+            });
+
+            it('with rules but unmatched metric name, falls back to physical', () => {
+                const text = 'Order Count ▼ -3';
+                const cls = __insightsRenderForTest.pillColorClass('down', text, text.indexOf('▼'), '-3', { structured: rules });
+                expect(cls).toBe('gn-trend-pill gn-trend-down');
+            });
+
+            it('flat direction never inverts (no semantic tone applies)', () => {
+                const cls = __insightsRenderForTest.pillColorClass('flat', 'Return Rate flat 0%', 12, '0%', { structured: rules });
+                expect(cls).toBe('gn-trend-pill gn-trend-flat');
+            });
+        });
+
+        describe('pillColorClass: legacy free-text rules are honoured', () => {
+            it('honours "Return Rate lower is better" prose rule', () => {
+                const text = 'Return Rate ▼ -5%';
+                const cls = __insightsRenderForTest.pillColorClass('down', text, text.indexOf('▼'), '-5%', {
+                    legacy: 'Return Rate lower is better. Days to Ship lower is better.'
+                });
+                expect(cls).toBe('gn-trend-pill gn-trend-up');
+            });
+        });
+
+        describe('inlineFormat end-to-end with metric rules', () => {
+            it('renders Return Rate ▼ as green pill via metricRules', () => {
+                const html = renderToStaticMarkup(
+                    <>{__insightsRenderForTest.inlineFormat('Return Rate ▼ -5.6% YoY', 'TRENDS', { structured: rules })}</>
+                );
+                expect(html).toContain('gn-trend-up');
+                expect(html).not.toContain('gn-trend-down');
+            });
+
+            it('renders Sales ▼ as red pill (higher-is-better, normal mapping)', () => {
+                const html = renderToStaticMarkup(
+                    <>{__insightsRenderForTest.inlineFormat('Sales ▼ -8% YoY', 'TRENDS', { structured: rules })}</>
+                );
+                expect(html).toContain('gn-trend-down');
+            });
+
+            it('without metricRules, pill colour follows physical direction', () => {
+                const html = renderToStaticMarkup(
+                    <>{__insightsRenderForTest.inlineFormat('Return Rate ▼ -5.6%', 'TRENDS')}</>
+                );
+                // Falls back to physical: ▼ → gn-trend-down
+                expect(html).toContain('gn-trend-down');
+            });
+        });
+    });
 });
