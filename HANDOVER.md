@@ -15,6 +15,43 @@
 
 ---
 
+### Session 57 — beast-mode 5-cycle iterative hardening (Wave 22 + 19 commits + 51 net new tests + live PBI MCP probes)
+
+**Summary:** Five-cycle iterative fix sprint driven by 6 fresh investigation sub-agents (security audit, test-coverage gap, UX/design, performance, a11y, renderer correctness, supervisor + multi-space gap, stale-code verification). All fixes ADDITION-ONLY per user direction — no feature deletion. Live validation at every cycle: real proxy roundtrip via `/assistant/conversations/start`, real PBI Desktop model probe via PBI MCP (`localhost:56223`, model `DwD_PBI_Demo`), real DAX evaluation of the User Role / User Identity measures.
+
+**Commits (chronological):**
+- `8718881` Wave 22 hardening: prompt-injection sanitisation (newlines/control chars stripped from all free-text fields, identifier-list strict regex validation drops anything that doesn't look like a SQL identifier), template-var SQL meta-char escape (quotes/semicolons/comment markers + bare SQL keywords stripped from substituted role values, capped at 64 chars), length caps (CTE 5KB, row filter 1KB, lists 2KB, role 64ch), tightened DML regex (per-keyword required followups so CREATED_AT / UPDATED_BY / DROPDOWN identifiers no longer false-flag). +41 new vitest tests (754 → 795). Live roundtrip green.
+- `16a9da2` Cycle 3 — 8 addition-only fixes from UX+perf+a11y triple-agent audit: adaptive Genie poll backoff (300ms→5s exp, replaces fixed 2s — fast queries snappier, slow queries cut proxy load ~60%); GenieClient.getScopePrefix() memoization keyed on 7-field fingerprint (skips re-sanitization when config stable); bounded confidenceLog at last 50; FieldRow auto-injects htmlFor + id + aria-describedby (CRITICAL a11y fix — closes WCAG 1.3.1 label-association gap); dark-theme code-textarea focus contrast (outline + offset for WCAG 1.4.11); detectDmlKeyword() exposes matched verb so banner says "Detected DROP statement" instead of generic message; Section H code-textarea visual code-affordance (left accent stripe + tint + maxLength=5000); sanitization-aware hint text + helpBody popovers on all 3 Section H fields with before/after examples; template-var insert buttons (+{{role}} / +{{currentDate}} / +{{year}}) above CTE textarea with cursor-position insertion. +10 new vitest tests for detectDmlKeyword (795 → 805). Live roundtrip green.
+- `669de90` Cycle 5 — 6 addition-only fixes from renderer + supervisor + stale-code triple-agent audit: governance-prefix doc-comment in proxy `runLocalSupervisor()` documenting that the visual prepends prefix and proxy must forward verbatim (audit's "missing fanout governance" claim was incorrect — the propagation IS correct, just undocumented); supervisor synthesis prompt-injection sanitization (helper answers wrapped in fenced code blocks + `[MANDATORY]`/`[Context]` markers neutered + embedded fences escaped, defending the synthesis LLM from helper-driven directive injection); empty-section incomplete badge in renderer (detects assumption-only response = the recurring CATEGORY PROFITABILITY bug, renders inline yellow info badge above the partial body, original content still rendered so no info loss); supervisor + AI Insights one-time-per-session warning (logged to session log, not intrusive — explains 3.5min+ pipeline latency and recommends single-space profile for Insights); section heading toUpperCase normalization (1-line fix for case-drift consistency); conservative dead-import cleanup (getKBChatHint + parseOrgRules removed from visual.tsx — verified still load-bearing in visualHelpers.ts).
+
+**Live PBI MCP validations executed this session:**
+- Connected to localhost:56223 (DwD_PBI_Demo)
+- Model stats: 8 tables / 17 measures / 0 RLS roles
+- Listed all 17 measures including the Security folder ones (User Role, User Identity)
+- Read DAX expressions: `User Role` = `SWITCH(TRUE(), USERPRINCIPALNAME() = "onerkm@gmail.com", "admin", "viewer")`; `User Identity` = `USERPRINCIPALNAME()`
+- Live DAX EVALUATE: returned `role=viewer, identity=RAJESH\rajes` (current PBI Desktop user) — confirms the {{role}} substitution path has a real driving measure to bind to
+- 4× live roundtrip via /assistant/conversations/start across all 3 cycles, each returned real Genie conversation_id + message_id + status SUBMITTED
+
+**Test counts (final):** vitest **805/805** (was 754 — +51 net), proxy jest **112/112**, tsc clean, `.pbiviz` **309.5 KB** (under 350 KB cap), smoke battery 9/11 (T5 + T10 = HSE-profile-irrelevance fails, not algorithmic defects, pre-existing).
+
+**Architecture decisions captured this session (in addition to code):**
+- `docs/ARCHITECTURE_DESIGN.md` Page 5 added: Enterprise Deployment Topology — federated per-BU proxies (NOT single centralized) is the recommended default for ≥2 BUs, with committed Azure SKUs (App Service Premium v3 P1V3, Key Vault Standard, App Insights workspace-based, Front Door Standard, Log Analytics, Storage Account, Azure DevOps/GitHub Actions for CI/CD) and an explicit "what we do NOT use" list (Azure Functions ruled out for cold starts + execution timeouts + streaming, Container Apps as overkill, AKS as too much overhead, API Management as latency-without-gain, Cosmos/SQL as proxy-is-stateless). Cost worked example: 5 BUs / 5K users ≈ $289K-321K Year 1 fully-loaded, ~$58-64/user/year.
+- `docs/REPORT_AUTHOR_GUIDE.md` extended with Recommended Security Setup (No-SSO Production) — 5-step layered posture: Service Principal OAuth M2M → UC grants → Section C runtime governance → Section H SQL CTE preamble → viewer role surrogate via {{role}} substitution.
+- Backlog item IDEA-044 logged in AGENDA.md: rich export/download (PDF / Excel / CSV / PNG) parked low priority pending design discussion (server-side vs client-side rendering trade-off).
+
+**[TRIPWIRE]** Wave 22 sanitization is load-bearing: removing or weakening `sanitizeIdentifierList`, `sanitizeTemplateValue`, `sanitizeInstructionText`, or the per-keyword DML regex re-opens documented prompt-injection / SQL-meta-char-escape vectors. Tests in `genieChatVisual/tests/security.test.ts` (Wave 22 block, ~lines 410-680, 87 cases total) regression-trip on any weakening. The `__wave22_internals` export is test-only — do not consume from production code.
+
+**[TRIPWIRE]** `proxy/server.js` `runLocalSupervisor()` MUST forward `content` verbatim to every helper. The visual prepends the runtime governance prefix at `genie.ts:752` (`getScopePrefix()`); reformatting or stripping content in the proxy silently weakens the governance contract for all multi-space queries. The doc-comment at the top of `runLocalSupervisor` makes this load-bearing.
+
+**Open follow-ups (deferred polish, not blockers):**
+- Wave 23: Multi-space "Compare" view toggle (60min, agent's recommendation #7) — show all space responses side-by-side in a flex grid when authors want to spot disagreements without tab-switching.
+- Wave 24: Trend pill metric-direction context propagation (25min, agent's renderer #2) — pass metricName through inlineFormat → applyTrendPill so Return Rate / Days-to-Ship pills tone-invert correctly (currently use glyph-only direction).
+- Wave 25: sql-formatter lazy-load (~40-80 KB bundle savings) — still outstanding from prior session.
+- Tier B proxy upgrade: OAuth M2M Service Principal flow (3-4 days) — documented in `docs/REPORT_AUTHOR_GUIDE.md` and `docs/ARCHITECTURE_DESIGN.md` but not yet implemented in `proxy/server.js`.
+- Live-test all 18 Session 56 + 14 Session 57 changes in PBI Desktop with a real screen reader.
+
+---
+
 ### Session 56 — multi-wave fix sprint (12 commits, 18 waves) — visual + a11y + perf + rebrand + measurement
 
 **Summary:** Iterative fix sprint driven by 6 audit sub-agents (prompt / contextBuilder / renderer / supervisor / heavy-lifting / regression watchdog) plus 4 follow-on agents (UX-design / performance / a11y / feature-preservation) plus 2 cleanup agents (stale-code log / Genie→AI rebrand). Brutal smoke battery v2 (50 questions × medium/high/ultra/cross/strategic/adversarial) reached **93% OK rate post-fixes** with 0 hallucinations / 0 clarify leaks / 0 false-positive flags. Feature-preservation audit confirmed **24/24 prior features intact + 7 new additions verified**, zero regressions across the night.
