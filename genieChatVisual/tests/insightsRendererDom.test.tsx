@@ -240,4 +240,99 @@ describe('insights renderer DOM output', () => {
             });
         });
     });
+
+    describe('Wave 26 + 27 — RECOMMENDED ACTIONS data-dump detector', () => {
+        // Hits the renderSectionBody early-return path that flags non-imperative
+        // numbered items with a yellow incomplete-section badge.
+
+        it('flags a data-dump (numbered items leading with noun + colon)', () => {
+            const body = [
+                '1. **East - Technology - Home Office:** 29.61% margin, $17,709.07 profit, 84 orders',
+                '2. **West - Office Supplies - Consumer:** 23.01% margin, $25,334.37 profit, 601 orders',
+            ].join('\n');
+            const html = renderToStaticMarkup(
+                <>{__insightsRenderForTest.renderSectionBody(body, 'RECOMMENDED ACTIONS')}</>
+            );
+            expect(html).toContain('gn-insights-incomplete');
+            expect(html).toContain('data summary');
+        });
+
+        it('does NOT flag when items lead with imperative verbs', () => {
+            const body = [
+                '1. Reallocate marketing budget from Furniture to Technology to lift portfolio margin by ~1pp.',
+                '2. Audit Furniture pricing in Central region; aim to recover 2pp by Q4.',
+                '3. Pilot a Consumer-segment retention offer in West to defend the leading order base.',
+            ].join('\n');
+            const html = renderToStaticMarkup(
+                <>{__insightsRenderForTest.renderSectionBody(body, 'RECOMMENDED ACTIONS')}</>
+            );
+            expect(html).not.toContain('gn-insights-incomplete');
+        });
+
+        it('Wave 27 — recognises Negotiate / Execute / Establish / Trial / Migrate / Refactor / Communicate', () => {
+            const verbs = ['Negotiate', 'Execute', 'Establish', 'Validate', 'Trial', 'Sunset', 'Migrate', 'Refactor', 'Communicate', 'Accelerate', 'Simplify', 'Automate'];
+            for (const v of verbs) {
+                const body = `1. ${v} the Furniture pricing review by end of quarter.`;
+                const html = renderToStaticMarkup(
+                    <>{__insightsRenderForTest.renderSectionBody(body, 'RECOMMENDED ACTIONS')}</>
+                );
+                expect(html).not.toContain('gn-insights-incomplete');
+            }
+        });
+
+        it('Wave 27 — recognises adverb prefix before verb ("Aggressively reallocate…")', () => {
+            const body = '1. Aggressively reallocate Furniture margin headroom into Technology.';
+            const html = renderToStaticMarkup(
+                <>{__insightsRenderForTest.renderSectionBody(body, 'RECOMMENDED ACTIONS')}</>
+            );
+            expect(html).not.toContain('gn-insights-incomplete');
+        });
+
+        it('Wave 27 — recognises bold-wrapped verb "1. **Reallocate** budget…"', () => {
+            const body = '1. **Reallocate** marketing budget from Furniture to Technology.';
+            const html = renderToStaticMarkup(
+                <>{__insightsRenderForTest.renderSectionBody(body, 'RECOMMENDED ACTIONS')}</>
+            );
+            expect(html).not.toContain('gn-insights-incomplete');
+        });
+
+        it('Wave 27 — handles `1:` `(1)` `[1]` numbered-list variants', () => {
+            const variants = [
+                '1: Audit pricing across Central Furniture.',
+                '(1) Pilot a retention offer in West.',
+                '[1] Reallocate spend from low-margin segments.',
+            ];
+            for (const body of variants) {
+                const html = renderToStaticMarkup(
+                    <>{__insightsRenderForTest.renderSectionBody(body, 'RECOMMENDED ACTIONS')}</>
+                );
+                expect(html).not.toContain('gn-insights-incomplete');
+            }
+        });
+
+        it('does NOT flag when title is not an ACTIONS variant', () => {
+            const body = '1. **Region Central:** Sales $24K, Profit -$1.4K';
+            const html = renderToStaticMarkup(
+                <>{__insightsRenderForTest.renderSectionBody(body, 'CATEGORY MIX')}</>
+            );
+            // Data dumps in CATEGORY MIX are LEGITIMATE — only ACTIONS sections trip the flag.
+            expect(html).not.toContain('gn-insights-incomplete');
+        });
+
+        it('Wave 27 — ACTIONS detector takes precedence over assumption-only badge', () => {
+            // Body has both: Assumption: line AND a data-dump bullet. Should
+            // get the more specific ACTIONS data-dump message, not the
+            // generic assumption-only one.
+            const body = [
+                'Assumption: combined view across regions.',
+                '1. **Region Central:** Sales $24K, Profit -$1.4K',
+                '2. **Region East:** Sales $213K, Profit $33K',
+            ].join('\n');
+            const html = renderToStaticMarkup(
+                <>{__insightsRenderForTest.renderSectionBody(body, 'RECOMMENDED ACTIONS')}</>
+            );
+            expect(html).toContain('data summary');
+            expect(html).not.toContain('assumption note but no analysis');
+        });
+    });
 });

@@ -1073,6 +1073,12 @@ export function buildHybridInsightsStagePrompts(
             namingFidelity,
             timeScope,
             metricDirection,
+            // Wave 27 — agent audit fix: custom stages were missing
+            // authorPrecedence (HEADLINE/TRENDS/RISKS/ACTIONS all have it).
+            // Without this, an author-supplied number-format / abbreviation
+            // convention (e.g., Roman M/MM/B) was honoured in universal
+            // stages but silently ignored in custom sections.
+            authorPrecedence,
             "",
             "Produce EXACTLY one markdown section and nothing else.",
             "",

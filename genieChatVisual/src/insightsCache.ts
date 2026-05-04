@@ -91,6 +91,19 @@ export interface InsightsSettingsFingerprintInput {
     sendContextToGenie?: boolean;
     host?: string;
     apiBaseUrl?: string;
+    /** Wave 27 — governance fields. Wave 22 cycle 5a docs the load-bearing
+     *  contract: visual prepends buildRuntimeScopePrefix() to every Genie
+     *  message. If author flips runtimeForbiddenColumns / sqlCtePreamble /
+     *  runtimeReadOnlyEnforced AFTER seeing cached output, they expected a
+     *  fresh pipeline run respecting the new governance. Without these in
+     *  the fingerprint, the cache returned the OLD output and the author
+     *  silently saw stale, non-governed data. */
+    runtimeForbiddenColumns?: string;
+    runtimeMandatoryRowFilter?: string;
+    runtimeReadOnlyEnforced?: boolean;
+    sqlCtePreamble?: string;
+    sqlForbiddenTables?: string;
+    sqlRlsHintEnabled?: boolean;
 }
 
 export function composeInsightsSettingsFingerprint(input: InsightsSettingsFingerprintInput): string {
@@ -105,7 +118,15 @@ export function composeInsightsSettingsFingerprint(input: InsightsSettingsFinger
         `gf:${(input.genieFields || "").trim()}`,
         `sendCtx:${input.sendContextToGenie ? 1 : 0}`,
         `host:${(input.host || "").trim()}`,
-        `api:${(input.apiBaseUrl || "").trim()}`
+        `api:${(input.apiBaseUrl || "").trim()}`,
+        // Wave 27 — governance fields (see InsightsSettingsFingerprintInput
+        // jsdoc for why these were missing and the silent-stale-cache risk).
+        `rfc:${(input.runtimeForbiddenColumns || "").trim()}`,
+        `rmrf:${(input.runtimeMandatoryRowFilter || "").trim()}`,
+        `rro:${input.runtimeReadOnlyEnforced ? 1 : 0}`,
+        `cte:${(input.sqlCtePreamble || "").trim()}`,
+        `sft:${(input.sqlForbiddenTables || "").trim()}`,
+        `rls:${input.sqlRlsHintEnabled ? 1 : 0}`,
     ].join("|");
 }
 

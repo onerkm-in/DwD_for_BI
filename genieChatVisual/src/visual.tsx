@@ -822,7 +822,16 @@ function App(props: AppProps) {
             genieFields: props.settings.genieFields,
             sendContextToGenie: props.settings.sendContextToGenie,
             host: props.settings.host,
-            apiBaseUrl: props.settings.apiBaseUrl
+            apiBaseUrl: props.settings.apiBaseUrl,
+            // Wave 27 — governance fields. Without these, toggling Section C
+            // forbidden columns or Section H CTE preamble while a cached
+            // Insights run was visible would silently return the OLD output.
+            runtimeForbiddenColumns: props.settings.runtimeForbiddenColumns,
+            runtimeMandatoryRowFilter: props.settings.runtimeMandatoryRowFilter,
+            runtimeReadOnlyEnforced: props.settings.runtimeReadOnlyEnforced,
+            sqlCtePreamble: props.settings.sqlCtePreamble,
+            sqlForbiddenTables: props.settings.sqlForbiddenTables,
+            sqlRlsHintEnabled: props.settings.sqlRlsHintEnabled,
         });
         const promptHead = insightsCustomPrompt || props.settings.insightsPrompt.trim();
         const effectivePromptText = promptHead
@@ -839,7 +848,7 @@ function App(props: AppProps) {
             customPromptText: effectivePromptText,
             kbFlags
         });
-    }, [activeSpaces, roleMode, selectedFilters, insightsActivePromptId, insightsCustomPrompt, props.settings.insightsPrompt, props.settings.insightsDomain, props.settings.insightsCustomSections, props.settings.insightsAuthoringMode, props.settings.insightsDomainGuidance, props.settings.metricDirectionRules, props.settings.insightsMetricDirections, props.settings.domainGuidance, props.settings.genieFields, props.settings.sendContextToGenie, props.settings.host, props.settings.apiBaseUrl, kbFlags]);
+    }, [activeSpaces, roleMode, selectedFilters, insightsActivePromptId, insightsCustomPrompt, props.settings.insightsPrompt, props.settings.insightsDomain, props.settings.insightsCustomSections, props.settings.insightsAuthoringMode, props.settings.insightsDomainGuidance, props.settings.metricDirectionRules, props.settings.insightsMetricDirections, props.settings.domainGuidance, props.settings.genieFields, props.settings.sendContextToGenie, props.settings.host, props.settings.apiBaseUrl, props.settings.runtimeForbiddenColumns, props.settings.runtimeMandatoryRowFilter, props.settings.runtimeReadOnlyEnforced, props.settings.sqlCtePreamble, props.settings.sqlForbiddenTables, props.settings.sqlRlsHintEnabled, kbFlags]);
     const sessionLogRef = useRef<string[]>([]);
     const [sessionLogVersion, setSessionLogVersion] = useState(0);
     const logSession = useCallback((level: "INFO" | "ERROR" | "WARN", message: string) => {
@@ -4658,7 +4667,7 @@ function renderMessageBody(
     );
 }
 
-function GenieTable(props: { columns: string[]; rows: any[][]; isNarrative?: boolean; sectionTitle?: string }) {
+function GenieTable(props: { columns: string[]; rows: any[][]; isNarrative?: boolean; sectionTitle?: string; metricRules?: InlineMetricRules }) {
     const rows = props.rows.slice(0, 25);
     const numericColumns = detectNumericColumns(props.columns, props.rows);
     return (
@@ -4669,7 +4678,12 @@ function GenieTable(props: { columns: string[]; rows: any[][]; isNarrative?: boo
                         <tr>
                             {props.columns.map((column, ci) => (
                                 <th key={column} className={numericColumns.has(ci) ? "gn-cell-numeric" : ""}>
-                                    {props.isNarrative ? inlineFormat(column, props.sectionTitle) : column}
+                                    {/* Wave 27 — metricRules threaded so chat-mode tables
+                                        get the same Wave 24 metric-direction colouring as
+                                        Insights tables. Without this, Return Rate / Days-
+                                        to-Ship pills silently revert to physical direction
+                                        in chat-tab Genie responses. */}
+                                    {props.isNarrative ? inlineFormat(column, props.sectionTitle, props.metricRules) : column}
                                 </th>
                             ))}
                         </tr>
@@ -4679,7 +4693,7 @@ function GenieTable(props: { columns: string[]; rows: any[][]; isNarrative?: boo
                             <tr key={`row-${rowIndex}`}>
                                 {props.columns.map((column, columnIndex) => (
                                     <td key={`${column}-${rowIndex}`} className={numericColumns.has(columnIndex) ? "gn-cell-numeric" : ""}>
-                                        {props.isNarrative ? inlineFormat(row[columnIndex] || "", props.sectionTitle) : formatCell(row[columnIndex])}
+                                        {props.isNarrative ? inlineFormat(row[columnIndex] || "", props.sectionTitle, props.metricRules) : formatCell(row[columnIndex])}
                                     </td>
                                 ))}
                             </tr>
@@ -5054,7 +5068,7 @@ function renderNarrative(text: string, sectionTitle?: string, metricRules?: Inli
                 i++;
             }
             elements.push(
-                <GenieTable key={`tbl-${elements.length}`} columns={headerCells} rows={tableRows} isNarrative={true} sectionTitle={sectionTitle} />
+                <GenieTable key={`tbl-${elements.length}`} columns={headerCells} rows={tableRows} isNarrative={true} sectionTitle={sectionTitle} metricRules={metricRules} />
             );
             continue;
         }
@@ -5618,32 +5632,35 @@ function renderSectionBody(body: string, sectionTitle?: string, options?: Insigh
         bodyLines.length > 0
         && bodyLines.length <= 2
         && /^(assumption|note|caveat)\s*[:\-]/i.test(bodyLines[0]);
-    if (hasOnlyAssumption) {
-        return (
-            <>
-                <div className="gn-insights-incomplete" role="status" aria-live="polite">
-                    ℹ Section returned an assumption note but no analysis body. Click <strong>Refresh</strong> to retry — the AI sometimes truncates after the assumption line on first run.
-                </div>
-                <div className="gn-msg-body">{renderNarrative(trimmedBody, sectionTitle, metricRules)}</div>
-            </>
-        );
-    }
-
-    // Wave 26: detect non-actionable RECOMMENDED ACTIONS bodies. The model
-    // sometimes emits a data table or "Profit margins vary…" recap instead
-    // of imperative actions ("Reallocate…", "Audit…"). Wave 20 + this
-    // session strengthened the prompt; renderer adds a yellow advisory
-    // badge so the author sees the failure and can hit Refresh.
-    // Heuristic: if title is RECOMMENDED ACTIONS / ACTIONS / NEXT STEPS /
-    // NEXT BEST ACTIONS AND the body contains zero lines starting with
-    // an imperative verb (the same verb set the prompt asks for) → flag.
+    // Wave 26 + 27: detect non-actionable RECOMMENDED ACTIONS bodies
+    // BEFORE the assumption-only check so a section that's both ("Assumption
+    // line + numbered data dump") gets the more specific ACTIONS advisory
+    // instead of the generic "assumption-only" message. The ACTIONS detector
+    // requires title-match + has list items + zero imperative verbs;
+    // assumption-only catches the no-body fallback case below.
     if (sectionTitle && /^(RECOMMENDED ACTIONS|ACTIONS|NEXT STEPS|NEXT BEST ACTIONS)$/i.test(sectionTitle.trim())) {
-        const IMPERATIVE_VERBS = /\b(reallocate|reduce|pilot|prioritize|audit|cut|shift|renegotiate|launch|investigate|restructure|replace|test|roll out|defend|expand|consolidate|eliminate|increase|decrease|improve|fix|address|focus|target|deploy|introduce|implement|adopt|monitor|optimi[sz]e|review|scale|refine|streamline|tighten)\b/i;
-        const numberedItems = bodyLines.filter(l => /^[0-9]+[.)]\s+/.test(l) || /^[-*•]\s+/.test(l));
+        // Wave 27: expanded verb whitelist + widened list-marker pattern.
+        // Added: negotiate, execute, establish, validate, trial, sunset,
+        // migrate, refactor, communicate, accelerate, simplify, automate,
+        // diversify, harden, instrument, mitigate, qualify, rebalance,
+        // recover. Catches more legit imperatives without false-flagging.
+        const IMPERATIVE_VERBS = /\b(reallocate|reduce|pilot|prioriti[sz]e|audit|cut|shift|renegotiate|negotiate|launch|investigate|restructure|replace|test|roll\s*out|defend|expand|consolidate|eliminate|increase|decrease|improve|fix|address|focus|target|deploy|introduce|implement|adopt|monitor|optimi[sz]e|review|scale|refine|streamline|tighten|execute|establish|validate|trial|sunset|migrate|refactor|communicate|accelerate|simplify|automate|diversify|harden|instrument|mitigate|qualify|rebalance|recover|build|grow|drive|prevent|enforce|standardi[sz]e)\b/i;
+        // Wave 27: widened list-marker regex to also match `1:` `(1)` `[1]`
+        // patterns some LLMs emit, in addition to the canonical `1.` `1)`.
+        const LIST_MARKER = /^(?:[0-9]+[.):]|\([0-9]+\)|\[[0-9]+\])\s+|^[-*•]\s+/;
+        const numberedItems = bodyLines.filter(l => LIST_MARKER.test(l));
         const hasImperative = numberedItems.some(item => {
-            // Strip leading "1. " / "- " / "* " markers + any **bold** prefix to find the action verb.
-            const stripped = item.replace(/^[0-9]+[.)]\s+|^[-*•]\s+/, "").replace(/^\*\*[^*]+\*\*\s*[:\-]?\s*/, "");
-            return IMPERATIVE_VERBS.test(stripped.split(/\s+/).slice(0, 4).join(" "));
+            // Strip leading marker + UNWRAP **bold** markers (keep the text
+            // inside — the verb is often the bolded word, e.g. "1. **Reallocate**
+            // budget…"). DON'T drop a leading bold-name+colon segment ("1.
+            // **Region:** …") — that's the data-dump pattern we WANT to flag.
+            const withoutMarker = item.replace(LIST_MARKER, "");
+            const isNameColonDataDump = /^\*\*[^*]+\*\*\s*:/.test(withoutMarker);
+            const stripped = isNameColonDataDump
+                ? "" // intentionally empty: data-dump pattern, no imperative possible
+                : withoutMarker.replace(/\*\*([^*]+)\*\*/g, "$1").replace(/^_+|_+$/g, "");
+            // Look at first 5 words (verb may be preceded by an adverb like "Aggressively reallocate…")
+            return IMPERATIVE_VERBS.test(stripped.split(/\s+/).slice(0, 5).join(" "));
         });
         const looksLikeDataDump = numberedItems.length > 0 && !hasImperative;
         if (looksLikeDataDump) {
@@ -5656,6 +5673,17 @@ function renderSectionBody(body: string, sectionTitle?: string, options?: Insigh
                 </>
             );
         }
+    }
+
+    if (hasOnlyAssumption) {
+        return (
+            <>
+                <div className="gn-insights-incomplete" role="status" aria-live="polite">
+                    ℹ Section returned an assumption note but no analysis body. Click <strong>Refresh</strong> to retry — the AI sometimes truncates after the assumption line on first run.
+                </div>
+                <div className="gn-msg-body">{renderNarrative(trimmedBody, sectionTitle, metricRules)}</div>
+            </>
+        );
     }
 
     // IDEA-039 step 1.1 — KPI SNAPSHOT gets the new tile grid layout per the

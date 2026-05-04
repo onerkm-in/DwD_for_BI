@@ -224,7 +224,9 @@ describe('composeInsightsSettingsFingerprint (IDEA-039 parity)', () => {
             'gf:sales, profit',
             'sendCtx:1',
             'host:https://example.cloud.databricks.com',
-            'api:http://127.0.0.1:8787'
+            'api:http://127.0.0.1:8787',
+            // Wave 27 — governance fields appended (Section C + Section H).
+            'rfc:', 'rmrf:', 'rro:0', 'cte:', 'sft:', 'rls:0',
         ].join('|'));
     });
 
@@ -239,7 +241,14 @@ describe('composeInsightsSettingsFingerprint (IDEA-039 parity)', () => {
         { name: 'genieFields',           mutate: i => ({ ...i, genieFields: 'order_id, customer_id' }) },
         { name: 'sendContextToGenie',    mutate: i => ({ ...i, sendContextToGenie: false }) },
         { name: 'host',                  mutate: i => ({ ...i, host: 'https://other.cloud.databricks.com' }) },
-        { name: 'apiBaseUrl',            mutate: i => ({ ...i, apiBaseUrl: 'http://127.0.0.1:9999' }) }
+        { name: 'apiBaseUrl',            mutate: i => ({ ...i, apiBaseUrl: 'http://127.0.0.1:9999' }) },
+        // Wave 27 — verify each governance field independently busts the key.
+        { name: 'runtimeForbiddenColumns',  mutate: i => ({ ...i, runtimeForbiddenColumns: 'email, ssn' }) },
+        { name: 'runtimeMandatoryRowFilter', mutate: i => ({ ...i, runtimeMandatoryRowFilter: "region = 'APAC'" }) },
+        { name: 'runtimeReadOnlyEnforced',  mutate: i => ({ ...i, runtimeReadOnlyEnforced: true }) },
+        { name: 'sqlCtePreamble',           mutate: i => ({ ...i, sqlCtePreamble: 'WITH x AS (SELECT 1)' }) },
+        { name: 'sqlForbiddenTables',       mutate: i => ({ ...i, sqlForbiddenTables: 'pii_audit' }) },
+        { name: 'sqlRlsHintEnabled',        mutate: i => ({ ...i, sqlRlsHintEnabled: true }) },
     ];
 
     for (const f of fields) {
@@ -261,6 +270,24 @@ describe('composeInsightsSettingsFingerprint (IDEA-039 parity)', () => {
     it('coerces missing string fields to empty (no undefined leaks)', () => {
         const fp = composeInsightsSettingsFingerprint({});
         // Every segment present; missing values become empty after the colon.
-        expect(fp).toBe('mode:preset|domain:|sections:|idg:|mdr:|imd:|dg:|gf:|sendCtx:0|host:|api:');
+        // Wave 27 appended 6 governance segments at the tail.
+        expect(fp).toBe('mode:preset|domain:|sections:|idg:|mdr:|imd:|dg:|gf:|sendCtx:0|host:|api:|rfc:|rmrf:|rro:0|cte:|sft:|rls:0');
+    });
+
+    // Wave 27 — boolean precision for the new toggle fields.
+    it('treats runtimeReadOnlyEnforced boolean precisely (true ≠ false)', () => {
+        const t = composeInsightsSettingsFingerprint({ ...baseInput, runtimeReadOnlyEnforced: true });
+        const f = composeInsightsSettingsFingerprint({ ...baseInput, runtimeReadOnlyEnforced: false });
+        expect(t).not.toBe(f);
+        expect(t).toContain('rro:1');
+        expect(f).toContain('rro:0');
+    });
+
+    it('treats sqlRlsHintEnabled boolean precisely (true ≠ false)', () => {
+        const t = composeInsightsSettingsFingerprint({ ...baseInput, sqlRlsHintEnabled: true });
+        const f = composeInsightsSettingsFingerprint({ ...baseInput, sqlRlsHintEnabled: false });
+        expect(t).not.toBe(f);
+        expect(t).toContain('rls:1');
+        expect(f).toContain('rls:0');
     });
 });
