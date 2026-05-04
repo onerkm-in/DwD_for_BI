@@ -373,6 +373,194 @@ needs its own enforcement layer, which is UC.
 
 ---
 
+## Recommended Security Setup (Production, No-SSO)
+
+True per-viewer SSO is not achievable inside the Power BI custom visual
+sandbox — Microsoft blocks the visual from reading the viewer's identity.
+That is a hard architectural boundary, not a permission gap. If SSO is a
+non-negotiable requirement, you must rebuild the visual as a **PBI Embedded
+sidecar app** where the host page owns the OAuth token (see
+[Embedded Reports](#embedded-reports-service-principal--external-idp) above).
+
+For everyone else — the 95% of deployments that need *defensible* security
+without leaving the custom-visual model — the recommended posture is a
+layered defense that combines a real Databricks identity with prompt-layer
+scoping. Follow these steps in order.
+
+### Step 1 — Replace the shared PAT with a Databricks Service Principal
+
+A PAT is one human's bearer token. When that human leaves, the visual
+breaks. A Service Principal is a non-human identity with rotatable OAuth
+secrets, auditable as itself in Unity Catalog, and grantable to specific
+catalogs/schemas only.
+
+1. In your Databricks workspace, go to **Settings → Identity and access →
+   Service principals → Add service principal**. Give it a name like
+   `dwd-ai-pbi-reader`.
+2. **Generate an OAuth secret** for the SP (client_id + client_secret).
+   Store the secret in your password manager — Databricks will not show
+   it again.
+3. **Grant minimum permissions** in Unity Catalog:
+   ```sql
+   GRANT USE CATALOG ON CATALOG main TO `dwd-ai-pbi-reader`;
+   GRANT USE SCHEMA ON SCHEMA main.superstore TO `dwd-ai-pbi-reader`;
+   GRANT SELECT ON TABLE main.superstore.fct_orders TO `dwd-ai-pbi-reader`;
+   GRANT CAN_USE ON GENIE SPACE `<your-space-id>` TO `dwd-ai-pbi-reader`;
+   ```
+   Grant only the catalogs / schemas / tables this report actually needs.
+   Never grant `ALL PRIVILEGES` or catalog-wide `SELECT`.
+4. In `proxy/config.json`, add the OAuth credentials to the relevant
+   profile:
+   ```json
+   {
+     "profiles": {
+       "sales": {
+         "host": "https://<workspace>.cloud.databricks.com",
+         "spaceId": "01f1...",
+         "authMode": "oauth-m2m",
+         "clientId": "<sp-client-id>",
+         "clientSecret": "<sp-client-secret>",
+         "warehouseId": "..."
+       }
+     }
+   }
+   ```
+   The proxy will exchange these for a short-lived (1 h) access token on
+   startup and auto-refresh before expiry.
+5. Restart the proxy. Confirm `GET /health` reports the profile is
+   reachable. Confirm a Genie call from the visual succeeds. The audit
+   log in Databricks now shows `dwd-ai-pbi-reader` as the actor — not
+   any human's PAT.
+
+### Step 2 — Layer UC governance on top of the Service Principal
+
+With the SP in place, attach Unity Catalog policies that bind to that
+identity. Now governance lives in the database, not the visual.
+
+```sql
+-- Row filter: the SP can only read APAC orders
+CREATE OR REPLACE FUNCTION dwd_region_filter(region STRING)
+RETURNS BOOLEAN
+RETURN region = 'APAC';
+
+ALTER TABLE main.superstore.fct_orders
+  SET ROW FILTER dwd_region_filter ON (region);
+
+-- Column mask: hide PII columns unless granted explicit access
+CREATE OR REPLACE FUNCTION mask_email(v STRING)
+RETURNS STRING
+RETURN CASE
+  WHEN is_member('pii_admins') THEN v
+  ELSE '<redacted>'
+END;
+
+ALTER TABLE main.superstore.dim_customers
+  ALTER COLUMN email SET MASK mask_email;
+```
+
+In Power BI → format pane → **Security & Auth**:
+- Turn ON **Unity Catalog Row Filters Active**
+- Turn ON **Unity Catalog Column Masks Active**
+- Leave **Auth Mode** on `Shared PAT` (the OAuth M2M flow appears as
+  shared-identity to the visual — only the proxy knows the difference)
+
+The header badge will read **🔒 UC-enforced (service)**.
+
+### Step 3 — Add prompt-layer scoping (Section H + Section C)
+
+Even with UC enforcement, you want belt-and-suspenders. Open the in-visual
+**Setup tab** and configure:
+
+**Section C — Security & access (Wave 19 fields):**
+- **Forbidden Columns (runtime)**: comma-separated columns the AI must
+  never reference. Example: `email, phone_number, ssn, credit_card`.
+  Even if the SP could see them, the AI is instructed not to query them.
+- **Mandatory Row Filter (runtime)**: a `WHERE` fragment injected into
+  every Genie request. Example: `status != 'draft' AND deleted_at IS NULL`.
+- **Enforce Read-Only SQL**: ON. Any AI response containing
+  `INSERT/UPDATE/DELETE/DROP/CREATE/ALTER/TRUNCATE` shows a red warning
+  banner in the visual. (UC SELECT-only grants enforce this at the SQL
+  layer too — this is the user-facing tripwire.)
+
+**Section H — SQL Configuration (Wave 21 fields):**
+- **Base CTE / WITH clause**: the most powerful field. Force the AI to
+  build all queries on top of a pre-filtered dataset. Example:
+  ```sql
+  WITH scoped AS (
+    SELECT * FROM main.superstore.fct_orders
+    WHERE region = '{{role}}'
+      AND order_date >= '{{year}}-01-01'
+  )
+  ```
+  Template variables `{{role}}`, `{{currentDate}}`, `{{year}}` substitute
+  at runtime. The AI cannot reach base tables — every SQL it writes must
+  start `FROM scoped`.
+- **Forbidden Tables / views**: comma-separated tables the AI must never
+  touch. Example: `raw_pii, staging_customers, internal_audit_log`.
+- **Inject viewer role into prompt**: ON. Sends `Current viewer role: "<role>"`
+  as context. Pair with `{{role}}` in the CTE for role-based row scoping
+  without real SSO.
+
+### Step 4 — Use viewer roles as the per-user surrogate
+
+True per-viewer identity is not available, but the visual exposes a
+**viewer role selector** (Section A — Dynamic User Roles). When the report
+binds a measure that returns the current viewer's role (driven by PBI
+RLS group membership or `USERPRINCIPALNAME()` in the model), the visual
+substitutes that role into `{{role}}` before sending the prompt.
+
+Result: a viewer in PBI's `APAC-Sales` group sees `WHERE region = 'APAC'`
+in the CTE; a viewer in `EMEA-Sales` sees `WHERE region = 'EMEA'`. The
+PBI semantic model decides who's in which group; the visual carries the
+decision into Genie's SQL.
+
+This is **not** SSO — a malicious viewer who could spoof the role
+measure could change their own scope. It is appropriate for trusted-author
+enterprise BI (the standard PBI trust model), inappropriate for
+untrusted-viewer multi-tenant SaaS.
+
+### Step 5 — Validate
+
+After every posture change:
+
+```powershell
+pwsh -NoProfile -File .\scripts\smoke-rls-ols.ps1
+```
+
+The script does not trust toggles — it issues real Genie probes with
+queries known to violate the policy (e.g., `SELECT email FROM
+dim_customers`) and reports `ENFORCED` only when UC actually rejects
+or masks the result. Re-run after every grant change.
+
+### Posture summary table
+
+| Layer | What it prevents | What it does NOT prevent |
+|---|---|---|
+| Service Principal + UC grants | Querying tables the SP wasn't granted | A clever AI prompt that reads what the SP CAN see but the report shouldn't expose |
+| UC Row Filters / Column Masks | Reading rows/columns outside policy, regardless of SQL | Cross-table joins that the SP IS allowed to perform |
+| Section H CTE preamble | The AI from querying base tables directly | A determined viewer from inspecting the prompt to learn the schema |
+| Section C forbidden columns / read-only | The AI from generating restricted columns or DML | UC violations the AI doesn't know about |
+| Viewer role + `{{role}}` injection | Cross-role data exposure when the role measure is trustworthy | Spoofing if the role measure can be tampered with |
+
+Each layer is independent. Removing one doesn't break the others. Stack
+them all for production.
+
+### When to upgrade to true SSO (PBI Embedded sidecar)
+
+Move to the [Embedded Reports](#embedded-reports-service-principal--external-idp)
+path when you genuinely need:
+- Per-viewer audit trails in Databricks (current actor field shows the
+  end user, not the SP)
+- Per-viewer Unity Catalog policies that the visual cannot stub or proxy
+- Compliance frameworks (SOC 2 Type II for end-user access, HIPAA, etc.)
+  that require the data path to carry the end-user identity end-to-end
+- Multi-tenant SaaS where you cannot trust the report author to
+  faithfully report viewer roles
+
+For everything else, **Steps 1–5 above are the production-grade posture**.
+
+---
+
 ## AI Insights Tab
 
 The **AI Insights** tab is the default landing tab. It automatically generates descriptive analytics when the visual loads:
