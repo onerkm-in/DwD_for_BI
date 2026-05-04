@@ -15,6 +15,38 @@
 
 ---
 
+### Session 59 — beast-mode 4-agent audit + Wave 26-27 (3 commits, +16 net tests)
+
+**Summary:** Live test surfaced the recurring RECOMMENDED ACTIONS data-dump bug (Wave 26 prompt + renderer-side detector landed). Then beast-mode 4-agent parallel audit (renderer drift / ACTIONS prompt regression / supervisor + multispace gaps / test-coverage gaps) reported 31 findings across HIGH+MEDIUM. Cycles 2 + 3 shipped 8 addition-only fixes. **vitest 842 → 858 (+16) · jest still 150 · build still 236 KB.** Both branches synced on GitHub at `b48e331`.
+
+**Commits (chronological):**
+- `afc3fd0` Wave 26 — RECOMMENDED ACTIONS data-dump defence (prompt + renderer two-pronged). Three new ✗ FORBIDDEN worked examples in the ACTIONS prompt (TRENDS narrative leakage / data-dump leakage / numbered ≠ actionable). New `IMPERATIVE_VERBS` whitelist + numbered-item parser in renderSectionBody. Yellow advisory badge when section has list items but zero start with imperative verb. ADDITION-ONLY: original body still renders.
+
+- `22ff192` Wave 27 — 5 HIGH addition-only fixes from agent audit:
+  - **Chat-table pills**: GenieTable was calling inlineFormat without metricRules → Return Rate / Days-to-Ship pills silently reverted to physical-direction in chat-tab Genie response tables. Wave 24 only fixed Insights tables. Now metricRules threads through GenieTable props.
+  - **Cache governance**: Insights cache fingerprint missing 6 governance fields (Wave 22 + Section H). Toggling forbidden columns / CTE preamble while cached run was visible silently returned OLD non-governed output. +6 fingerprint segments + 8 parity tests.
+  - **Custom-stage authorPrecedence**: customStages prompt assembly was missing the authorPrecedence contract that HEADLINE/TRENDS/RISKS/ACTIONS all carry. Author number-format conventions were silently ignored in custom sections.
+  - **ACTIONS detector polish**: precedence reversed (ACTIONS now wins over assumption-only); +19 verbs added (Negotiate / Execute / Establish / Validate / Trial / Sunset / Migrate / Refactor / Communicate / etc.); list-marker regex widened to also accept `1:` `(1)` `[1]`; bold-unwrap fixed (was eating bolded verbs); adverb-prefix window expanded 4→5 words.
+
+- `b48e331` Wave 27 cycle 3 — 3 MEDIUM addition-only fixes:
+  - **SQL formatter race**: lazy-load completion notifier (`subscribeSqlFormatter` + version counter) so "View SQL" panels re-render with prettified SQL when chunk lands. Closes the "first SQL view stays unformatted forever" bug.
+  - **Supervisor + Insights UI banner**: dismissible yellow banner above Insights content on first supervisor-mode launch in a session (was log-only). Authors who never open dev modal now see the perf advisory.
+  - **Multi-space slot inherit warning**: ⚠ badge in Compare-grid column header when a non-primary slot's spaceId silently inherited from primary (label set but spaceId blank). Title attribute explains the cause + fix path.
+
+**4 agents reported 31 findings total**, classified HIGH/MEDIUM/LOW. This session shipped 8 addition-only fixes covering all 4 HIGH items + 4 MEDIUM. Remaining LOW items deferred (compare-mode KPI tile overflow at narrow widths, provenance-footer "default" duplication in compare, structured-JSON LLM response-format note, RISKS/HEADLINE/TRENDS ✗ examples parity).
+
+**Open follow-ups (deferred, not blockers):**
+- Tier B Days 2-4 (real fetch-mocked OAuth M2M unit tests, 401-invalidation wiring, SP-identity audit log hashing).
+- IDEA-040 Phase 2 (Bedrock variant + retry-on-bad-SQL + INFORMATION_SCHEMA auto-introspection).
+- IDEA-044 Phase 2 (PNG/Excel/PDF exports beyond CSV).
+- LOW polish from agent audit: KPI-tile compare-grid overflow guard, structured-JSON ACTIONS response-format, RISKS/HEADLINE/TRENDS ✗-example parity.
+
+**[TRIPWIRE]** `composeInsightsSettingsFingerprint` field order is locked by the parity test (`tests/insightsCache.test.ts`). Reordering — including the 6 new Wave 27 governance fields at the tail — requires bumping `CACHE_PREFIX` to invalidate every cached entry on existing user installs. Don't reorder; only append.
+
+**[TRIPWIRE]** Wave 26/27 ACTIONS detector: precedence MUST stay ACTIONS-first, assumption-only-second. The data-dump pattern is more specific and gives the author a more actionable retry message. Reversing precedence re-opens the agent-flagged badge clash.
+
+---
+
 ### Session 58 — beast-mode full-backlog sweep (3 commits, Waves 23-25 + Tier B Day 1 + IDEA-040 scaffold + IDEA-044 MVP)
 
 **Summary:** Cleared every item the user agreed to address from the Session 57 backlog (item 12 PBI Embedded Tier C parked per direction). 3 atomic commits + final push. Bundle dropped 309.9 → 234.3 KB (−24%) from sql-formatter lazy-load. **vitest 754 → 842 (+88 net) · jest 112 → 150 (+38 net) across both sessions.** Both branches in sync on GitHub at `a321c68`.
