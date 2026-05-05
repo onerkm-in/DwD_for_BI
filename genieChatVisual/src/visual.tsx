@@ -2448,11 +2448,56 @@ function App(props: AppProps) {
                     const title = (props.settings.headerTitle || "").trim();
                     const subtitle = (props.settings.headerSubtitle || "").trim();
                     if (!title) return null;
+                    // Wave 30 cycle 3 — header icon picker. 6 inline SVG presets
+                    // (no remote URLs to keep the PBI sandbox happy). Each path is
+                    // sized to a 20x20 viewBox so the existing .gn-logo container
+                    // CSS layout doesn't change.
+                    const iconStyle = props.settings.headerIconStyle || "default";
+                    const renderIcon = (): React.ReactNode => {
+                        switch (iconStyle) {
+                            case "none":
+                                return null;
+                            case "chat":
+                                return (
+                                    <svg viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
+                                        <path d="M3 3h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-4l-3 3v-3H3a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" fill="currentColor"/>
+                                    </svg>
+                                );
+                            case "sparkle":
+                                return (
+                                    <svg viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
+                                        <path d="M10 1.5l1.7 5.3L17 8.5l-5.3 1.7L10 15.5l-1.7-5.3L3 8.5l5.3-1.7L10 1.5z" fill="currentColor"/>
+                                        <circle cx="16" cy="4" r="1.2" fill="currentColor"/>
+                                        <circle cx="4" cy="16" r="1" fill="currentColor"/>
+                                    </svg>
+                                );
+                            case "brain":
+                                return (
+                                    <svg viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
+                                        <path d="M6 3a3 3 0 0 0-3 3v1.5a2.5 2.5 0 0 0-1 2c0 .9.5 1.7 1.2 2.1A2.5 2.5 0 0 0 4 14a3 3 0 0 0 3 3h1V3H6zm8 0a3 3 0 0 1 3 3v1.5a2.5 2.5 0 0 1 1 2c0 .9-.5 1.7-1.2 2.1A2.5 2.5 0 0 1 16 14a3 3 0 0 1-3 3h-1V3h2z" fill="currentColor"/>
+                                        <path d="M9 6.5a1 1 0 1 1 2 0 1 1 0 0 1-2 0zm0 7a1 1 0 1 1 2 0 1 1 0 0 1-2 0z" fill="#fff"/>
+                                    </svg>
+                                );
+                            case "bolt":
+                                return (
+                                    <svg viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
+                                        <path d="M11 1L3 11h5l-1 8 9-11h-5l1-7z" fill="currentColor"/>
+                                    </svg>
+                                );
+                            case "default":
+                            default:
+                                return (
+                                    <svg viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
+                                        <path d="M3 3h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-4l-3 3v-3H3a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" fill="currentColor"/>
+                                        <path d="M10 5l.9 2.1L13 8l-2.1.9L10 11l-.9-2.1L7 8l2.1-.9L10 5z" fill="#fff"/>
+                                    </svg>
+                                );
+                        }
+                    };
+                    const iconNode = renderIcon();
                     return (
                         <div className="gn-header-left">
-                            <span className="gn-logo" aria-hidden="true">
-                                <svg viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M3 3h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-4l-3 3v-3H3a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" fill="currentColor"/><path d="M10 5l.9 2.1L13 8l-2.1.9L10 11l-.9-2.1L7 8l2.1-.9L10 5z" fill="#fff"/></svg>
-                            </span>
+                            {iconNode && <span className="gn-logo" aria-hidden="true">{iconNode}</span>}
                             <div className="gn-header-titles">
                                 <span className="gn-header-title">{title}</span>
                                 {subtitle && <span className="gn-header-subtitle">{subtitle}</span>}

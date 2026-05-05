@@ -449,6 +449,20 @@
                     "displayName": "Show Visual Header",
                     "description": "When ON (default), the visual shows its own title row (icon + Header Title + Header Subtitle). When OFF, that block is hidden — useful when the surrounding report already provides a title. The connection status pill, toolbar, and tab strip stay visible.",
                     "type": { "bool": true }
+                },
+                "headerIconStyle": {
+                    "displayName": "Header Icon",
+                    "description": "Choose the icon shown to the left of the Header Title. 'Default' is the original chat-bubble + sparkle. Pick a different shape for brand variety, or 'None' to hide the icon while keeping the title text.",
+                    "type": {
+                        "enumeration": [
+                            { "value": "default", "displayName": "Chat bubble + sparkle  (default)" },
+                            { "value": "chat",    "displayName": "Chat bubble (plain)" },
+                            { "value": "sparkle", "displayName": "Sparkle / star" },
+                            { "value": "brain",   "displayName": "Brain / mind" },
+                            { "value": "bolt",    "displayName": "Bolt / lightning" },
+                            { "value": "none",    "displayName": "None  —  hide the icon" }
+                        ]
+                    }
                 }
             }
         },

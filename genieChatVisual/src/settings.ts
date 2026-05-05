@@ -235,6 +235,11 @@ export interface GenieVisualSettings {
      *  pill stays visible in both states so viewers can always see the
      *  connection state and reach Developer Tools. */
     showHeader: boolean;
+    /** Wave 30 cycle 3 — header icon picker. Authors pick one of 6 inline
+     *  SVG presets (no remote loads, no file upload — keeps the PBI sandbox
+     *  happy). "default" = the original chat-bubble + sparkle. "none" hides
+     *  just the icon while keeping the title text. */
+    headerIconStyle: "default" | "chat" | "sparkle" | "brain" | "bolt" | "none";
     // Section G — Genie space sync (IDEA-022 follow-up).
     // Stored as JSON strings because the format pane only accepts primitives.
     /** JSON-stringified TextInstruction[] — domain guidance pushed upstream. */
@@ -853,7 +858,25 @@ class HeaderGroup extends FormattingSettingsGroup {
         value: true
     });
 
-    slices = [this.headerTitle, this.headerSubtitle, this.uiScale, this.compactMode, this.showSetupAccess, this.showHeader];
+    // Wave 30 cycle 3 — header icon style picker. Six inline SVG presets;
+    // "none" hides just the icon while keeping the title text. All inline
+    // SVGs (no remote URLs, no file upload) keep the PBI sandbox happy.
+    headerIconStyle = new formattingSettings.ItemDropdown({
+        name: "headerIconStyle",
+        displayName: "Header Icon",
+        description: "The icon shown to the left of the Header Title. 'Default' is the original chat-bubble + sparkle. Pick a different shape for brand variety, or 'None' to hide the icon entirely while keeping the title text.",
+        items: [
+            { value: "default", displayName: "Chat bubble + sparkle  (default)" },
+            { value: "chat",    displayName: "Chat bubble (plain)" },
+            { value: "sparkle", displayName: "Sparkle / star" },
+            { value: "brain",   displayName: "Brain / mind" },
+            { value: "bolt",    displayName: "Bolt / lightning" },
+            { value: "none",    displayName: "None  —  hide the icon" }
+        ],
+        value: { value: "default", displayName: "Chat bubble + sparkle  (default)" }
+    });
+
+    slices = [this.headerTitle, this.headerSubtitle, this.uiScale, this.compactMode, this.showSetupAccess, this.showHeader, this.headerIconStyle];
 }
 
 // ─── Group 6 · Analytics Knowledge Base ──────────────────────────────────────
@@ -1419,6 +1442,7 @@ export function toGenieVisualSettings(model: VisualFormattingSettingsModel): Gen
         compactMode:           (g.header.compactMode.value?.value ?? "auto") as CompactMode,
         showSetupAccess:       g.header.showSetupAccess.value,
         showHeader:            g.header.showHeader.value,
+        headerIconStyle:       (g.header.headerIconStyle.value?.value ?? "default") as "default" | "chat" | "sparkle" | "brain" | "bolt" | "none",
         // Section G — Genie space sync (JSON-stringified storage)
         genieTextInstructionsJson: g.genieSpaceSync.genieTextInstructionsJson.value,
         genieSampleQuestionsJson:  g.genieSpaceSync.genieSampleQuestionsJson.value,
