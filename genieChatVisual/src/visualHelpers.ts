@@ -1351,6 +1351,67 @@ export function formatRelativeTime(then: number, now: number = Date.now()): stri
     return new Date(then).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
+// ─── Wave 29 — locale-aware formatters ─────────────────────────────────────────
+// PBI passes the host culture via `host.locale` (e.g. "en-US", "de-DE",
+// "ja-JP"). When we call .toLocaleString() with no args the browser default
+// kicks in — which is "en-US" for many users running PBI Desktop in English
+// even when their report is targeted at German / Japanese / Spanish viewers.
+// These helpers thread an explicit locale through so a German viewer sees
+// "1.234,56" instead of "1,234.56" without any extra wiring at call sites.
+//
+// Default fallback: detect via `Intl.DateTimeFormat().resolvedOptions().locale`
+// when no locale is supplied. Caller passes `host.locale` through `props.host`
+// where available; everywhere else the helper degrades gracefully.
+
+let _detectedLocale: string | null = null;
+function detectLocale(): string {
+    if (_detectedLocale !== null) return _detectedLocale;
+    try {
+        _detectedLocale = new Intl.DateTimeFormat().resolvedOptions().locale || "en-US";
+    } catch {
+        _detectedLocale = "en-US";
+    }
+    return _detectedLocale;
+}
+
+/** Format a number using the supplied locale (or detected fallback).
+ *  Use this anywhere we previously called `n.toLocaleString()` for a
+ *  user-facing display. Pass `opts` for currency / fraction-digit control. */
+export function formatNumberLocale(n: number, locale?: string, opts?: Intl.NumberFormatOptions): string {
+    const loc = locale && locale.trim() ? locale.trim() : detectLocale();
+    try {
+        return new Intl.NumberFormat(loc, opts).format(n);
+    } catch {
+        return String(n);
+    }
+}
+
+/** Format a date/timestamp using the supplied locale (or detected fallback).
+ *  Accepts Date object or epoch ms. */
+export function formatDateLocale(d: Date | number, locale?: string, opts?: Intl.DateTimeFormatOptions): string {
+    const loc = locale && locale.trim() ? locale.trim() : detectLocale();
+    const date = typeof d === "number" ? new Date(d) : d;
+    try {
+        return new Intl.DateTimeFormat(loc, opts).format(date);
+    } catch {
+        return date.toLocaleString();
+    }
+}
+
+/** Format a time-only stamp (h:mm) using the supplied locale (or detected
+ *  fallback). Defaults to short hour+minute style. */
+export function formatTimeLocale(d: Date | number, locale?: string, opts?: Intl.DateTimeFormatOptions): string {
+    const defaultOpts: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit" };
+    return formatDateLocale(d, locale, opts || defaultOpts);
+}
+
+/** Test-only reset of the detected-locale memo. Production code should
+ *  not call this; tests use it to assert deterministic behaviour across
+ *  Node environments with different default locales. */
+export function __resetDetectedLocaleForTest(): void {
+    _detectedLocale = null;
+}
+
 /* ── Actions & filters ───────────────────────────────────────────── */
 
 export function dedupeActions(actions: AssistantAction[]): AssistantAction[] {

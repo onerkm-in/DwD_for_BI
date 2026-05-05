@@ -1245,3 +1245,71 @@ describe('INSIGHTS_PROMPT_SUGGESTIONS', () => {
         }
     });
 });
+
+// ─── Wave 29 — locale-aware formatters (i18n quick-win) ──────────────────────
+import {
+    formatNumberLocale,
+    formatDateLocale,
+    formatTimeLocale,
+    __resetDetectedLocaleForTest,
+} from '../src/visualHelpers';
+
+describe('formatNumberLocale', () => {
+    beforeEach(() => __resetDetectedLocaleForTest());
+
+    it('en-US — 1234.56 with 2 decimals → "1,234.56"', () => {
+        expect(formatNumberLocale(1234.56, 'en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
+            .toBe('1,234.56');
+    });
+
+    it('de-DE — 1234.56 with 2 decimals → "1.234,56"', () => {
+        expect(formatNumberLocale(1234.56, 'de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
+            .toBe('1.234,56');
+    });
+
+    it('fr-FR — 1234567 → contains a thousands separator (NBSP or regular space)', () => {
+        const out = formatNumberLocale(1234567, 'fr-FR');
+        // French uses U+202F NARROW NO-BREAK SPACE between thousands. Just check
+        // the output isn't the same as the en-US comma form.
+        expect(out).not.toBe('1,234,567');
+        expect(out).toMatch(/1\D234\D567/);
+    });
+
+    it('falls back to detected locale when locale is undefined', () => {
+        const out = formatNumberLocale(1000);
+        expect(out).toBeTruthy();
+        expect(typeof out).toBe('string');
+    });
+
+    it('coerces to plain string when Intl.NumberFormat throws (invalid locale)', () => {
+        // 'xx-INVALID' is rejected by Intl in some engines; helper should not crash.
+        const out = formatNumberLocale(42, 'xx-INVALID-AAAA-BBBB');
+        expect(out).toBeTruthy();
+    });
+});
+
+describe('formatDateLocale + formatTimeLocale', () => {
+    beforeEach(() => __resetDetectedLocaleForTest());
+
+    it('en-US date — produces a string containing the year', () => {
+        const out = formatDateLocale(new Date(2026, 4, 4, 15, 42), 'en-US');
+        expect(out).toMatch(/2026/);
+    });
+
+    it('de-DE date — uses dot as date separator', () => {
+        const out = formatDateLocale(new Date(2026, 4, 4), 'de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
+        expect(out).toContain('04.05.2026');
+    });
+
+    it('formatTimeLocale defaults to short hour:minute', () => {
+        const out = formatTimeLocale(new Date(2026, 4, 4, 15, 42), 'en-US');
+        expect(out).toMatch(/3:42|15:42/);
+    });
+
+    it('accepts epoch ms input as well as Date object', () => {
+        const ts = Date.UTC(2026, 4, 4, 12, 0);
+        const a = formatDateLocale(ts, 'en-US');
+        const b = formatDateLocale(new Date(ts), 'en-US');
+        expect(a).toBe(b);
+    });
+});

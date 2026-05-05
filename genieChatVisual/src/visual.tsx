@@ -62,7 +62,7 @@ import {
 } from "./rendering/insightsTone";
 import { getMetricTone } from "./rendering/metricDirections";
 import { SetupDraft, setupDraftFromSettings } from "./setupDraft";
-import { SetupStep5 } from "./setupStep5";
+import { SetupStep5, countCustomisedTotal } from "./setupStep5";
 import {
     ALL_FILTER_VALUE,
     AREA_PROMPTS,
@@ -4316,6 +4316,23 @@ function SetupEditFlow(props: {
                 setNum={setNum}
                 onSuggestInsightsConfig={props.onSuggestInsightsConfig}
             />
+
+            {/* Wave 29 — unsaved-changes badge. Counts customised fields across
+                all sections; renders only when > 0 so the chrome stays clean
+                when nothing has been touched. Authors who close the modal via
+                Cancel without clicking Apply now see this warning first. */}
+            {(() => {
+                const dirty = countCustomisedTotal(draft);
+                if (dirty === 0) return null;
+                return (
+                    <div className="gn-setup-dirty-badge" role="status" aria-live="polite">
+                        <span className="gn-setup-dirty-badge-label">⚠ Unsaved changes</span>
+                        <span className="gn-setup-dirty-badge-count">
+                            {dirty} field{dirty === 1 ? "" : "s"} customised — click <strong>Apply Changes</strong> to save, or <strong>Cancel</strong> to discard.
+                        </span>
+                    </div>
+                );
+            })()}
 
             <div className="gn-setup-actions">
                 <button className="gn-btn" onClick={props.onCancel}>Cancel</button>

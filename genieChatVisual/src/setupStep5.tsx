@@ -521,6 +521,15 @@ export function countCustomised(section: Step5Section, draft: SetupDraft): numbe
     return STEP5_FIELDS.filter(f => f.section === section && isFieldCustomised(f, draft)).length;
 }
 
+/**
+ * Wave 29 — dirty-form total. Counts customised fields across ALL sections.
+ * Used by the Setup modal's unsaved-changes badge so authors see at a glance
+ * how many edits are pending Apply. Zero means the form matches saved state.
+ */
+export function countCustomisedTotal(draft: SetupDraft): number {
+    return STEP5_FIELDS.filter(f => isFieldCustomised(f, draft)).length;
+}
+
 // ────────────────────────────────────────────────────────────────────────
 // Shared primitives
 //
@@ -1840,13 +1849,25 @@ export function SetupStep5(props: SetupStep5Props) {
 
     // Per-section reset: only reset this section's fields to their declared
     // defaults. Steps 1-3 connection fields and other sections untouched.
+    // Wave 29 — added confirm-modal gate (was destructive on a single click).
+    const [confirmSectionReset, setConfirmSectionReset] = React.useState<SectionValidation["section"] | null>(null);
     const onSectionReset = (section: SectionValidation["section"]) => {
+        // If the section has zero customised fields, skip the modal — there's
+        // nothing to lose. Otherwise gate behind the confirm dialog so a
+        // misclick can't destroy 20 minutes of authoring work.
+        if (countCustomised(section, draft) === 0) {
+            return;
+        }
+        setConfirmSectionReset(section);
+    };
+    const performSectionReset = (section: SectionValidation["section"]) => {
         for (const f of STEP5_FIELDS.filter(f => f.section === section)) {
             const v = f.defaultValue;
             if (typeof v === "boolean") setBool(f.name, v);
             else if (typeof v === "number") setNum(f.name, v);
             else if (typeof v === "string") setField(f.name, v);
         }
+        setConfirmSectionReset(null);
     };
 
     // ── 48.15 + 48.16 — Section G sync state ─────────────────────────────
@@ -2315,6 +2336,28 @@ export function SetupStep5(props: SetupStep5Props) {
                         <div className="gn-setup-step-modal-actions">
                             <button type="button" className="gn-btn" onClick={() => setConfirmReset(false)}>Cancel</button>
                             <button type="button" className="gn-btn gn-btn--primary" onClick={onResetAll}>Reset all to defaults</button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Wave 29 — per-section reset confirm modal. Mirrors the reset-all
+                pattern but scoped to a single section. Without this, a single
+                misclick on the section "Reset" button used to silently destroy
+                all customised fields in that section. */}
+            {confirmSectionReset && (
+                <div className="gn-setup-step-modal" role="dialog" aria-label="Confirm section reset">
+                    <div className="gn-setup-step-modal-card">
+                        <div className="gn-setup-step-modal-header">
+                            <strong>
+                                Reset Section {confirmSectionReset} ({countCustomised(confirmSectionReset, draft)} customised field{countCustomised(confirmSectionReset, draft) === 1 ? "" : "s"}) to defaults?
+                            </strong>
+                            <button type="button" className="gn-btn gn-btn--compact" onClick={() => setConfirmSectionReset(null)}>Close</button>
+                        </div>
+                        <p className="gn-setup-field-hint">This resets only the fields in this section to their declared defaults. Other sections, connection fields (Steps 1–3), and the saved settings on disk are not touched. Cannot be undone — use Export JSON first if you want a backup.</p>
+                        <div className="gn-setup-step-modal-actions">
+                            <button type="button" className="gn-btn" onClick={() => setConfirmSectionReset(null)}>Cancel</button>
+                            <button type="button" className="gn-btn gn-btn--primary" onClick={() => performSectionReset(confirmSectionReset)}>Reset section</button>
                         </div>
                     </div>
                 </div>

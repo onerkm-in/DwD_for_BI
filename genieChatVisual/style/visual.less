@@ -8037,6 +8037,36 @@
     &.gn-setup-charcount--cap  { color: @gn-error;   font-weight: 700; }
 }
 
+// Wave 29 — unsaved-changes badge above Setup actions footer. Renders only
+// when one or more fields are customised vs declared defaults so the chrome
+// stays clean for a freshly-loaded modal.
+.gn-setup-dirty-badge {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin: 12px 0 6px;
+    padding: 8px 12px;
+    background: rgba(217, 145, 0, 0.10);
+    border: 1px solid @gn-warning;
+    border-left: 3px solid @gn-warning;
+    border-radius: @gn-radius-sm;
+    font-size: 12px;
+    line-height: 1.45;
+
+    .gn-setup-dirty-badge-label {
+        color: @gn-warning;
+        font-weight: 700;
+        flex: 0 0 auto;
+    }
+    .gn-setup-dirty-badge-count {
+        color: @gn-text;
+        flex: 1 1 auto;
+        min-width: 0;
+        strong { font-weight: 600; }
+    }
+}
+
 // ── Compact-mode CSS media-query fallback (polish) ───────────────────────────
 // The visual already toggles a `gn-shell--compact` class via a JS
 // ResizeObserver. This media-query adds a CSS-only fallback for environments
