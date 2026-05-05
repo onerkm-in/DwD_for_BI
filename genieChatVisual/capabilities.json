@@ -444,6 +444,11 @@
                     "displayName": "Show Setup in Status Panel",
                     "description": "When enabled, the Connected / status capsule opens a Setup tab inside Developer Tools for author/admin configuration. Keep disabled for clutter-free consumer reports.",
                     "type": { "bool": true }
+                },
+                "showHeader": {
+                    "displayName": "Show Visual Header",
+                    "description": "When ON (default), the visual shows its own title row (icon + Header Title + Header Subtitle). When OFF, that block is hidden — useful when the surrounding report already provides a title. The connection status pill, toolbar, and tab strip stay visible.",
+                    "type": { "bool": true }
                 }
             }
         },

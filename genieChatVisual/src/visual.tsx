@@ -2437,9 +2437,14 @@ function App(props: AppProps) {
                 <div className="gn-header-row gn-header-row--top">
                 {(() => {
                     // Logo + title only render when the author has set a header
-                    // title. Default is no title so the header stays compact.
-                    // Subtitle is opt-in (settings.headerSubtitle) — never falls
-                    // back to space label so a single bold line is the norm.
+                    // title AND the new Wave 30 `showHeader` toggle is ON
+                    // (default). When OFF, the title block is suppressed but
+                    // the connection-status pill on the right stays visible
+                    // so viewers can always see connection state + reach
+                    // Developer Tools. Subtitle is opt-in (settings.headerSubtitle)
+                    // — never falls back to space label so a single bold line
+                    // is the norm.
+                    if (props.settings.showHeader === false) return null;
                     const title = (props.settings.headerTitle || "").trim();
                     const subtitle = (props.settings.headerSubtitle || "").trim();
                     if (!title) return null;

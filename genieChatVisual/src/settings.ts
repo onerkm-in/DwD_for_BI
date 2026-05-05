@@ -229,6 +229,12 @@ export interface GenieVisualSettings {
     uiScale: UiScale;
     compactMode: CompactMode;
     showSetupAccess: boolean;
+    /** Wave 30 — when ON (default), the visual's title row (icon + headerTitle
+     *  + headerSubtitle) renders. When OFF, the title block is hidden and the
+     *  toolbar starts at the connection-status row. The "Connected | Managed"
+     *  pill stays visible in both states so viewers can always see the
+     *  connection state and reach Developer Tools. */
+    showHeader: boolean;
     // Section G — Genie space sync (IDEA-022 follow-up).
     // Stored as JSON strings because the format pane only accepts primitives.
     /** JSON-stringified TextInstruction[] — domain guidance pushed upstream. */
@@ -834,7 +840,20 @@ class HeaderGroup extends FormattingSettingsGroup {
         value: false
     });
 
-    slices = [this.headerTitle, this.headerSubtitle, this.uiScale, this.compactMode, this.showSetupAccess];
+    // Wave 30 — show/hide the visual's internal title row (icon + Header Title
+    // + Header Subtitle). Default ON for backward-compat. When OFF, the title
+    // block is suppressed; the connection-status pill, Adjust dropdown,
+    // toolbar (CSV / refresh / step indicator), and tab strip all remain
+    // visible. Useful when the report already has a card title above the
+    // visual and the duplicate header looks cluttered.
+    showHeader = new formattingSettings.ToggleSwitch({
+        name: "showHeader",
+        displayName: "Show Visual Header",
+        description: "When ON (default), the visual shows its own title row (icon + Header Title + Header Subtitle) at the top. When OFF, that block is hidden — useful when the surrounding report already provides a title. The connection status pill, toolbar, and tab strip stay visible in both states.",
+        value: true
+    });
+
+    slices = [this.headerTitle, this.headerSubtitle, this.uiScale, this.compactMode, this.showSetupAccess, this.showHeader];
 }
 
 // ─── Group 6 · Analytics Knowledge Base ──────────────────────────────────────
@@ -1399,6 +1418,7 @@ export function toGenieVisualSettings(model: VisualFormattingSettingsModel): Gen
         uiScale:               (g.header.uiScale.value?.value ?? "normal") as UiScale,
         compactMode:           (g.header.compactMode.value?.value ?? "auto") as CompactMode,
         showSetupAccess:       g.header.showSetupAccess.value,
+        showHeader:            g.header.showHeader.value,
         // Section G — Genie space sync (JSON-stringified storage)
         genieTextInstructionsJson: g.genieSpaceSync.genieTextInstructionsJson.value,
         genieSampleQuestionsJson:  g.genieSpaceSync.genieSampleQuestionsJson.value,
