@@ -5396,7 +5396,13 @@ function inlineFormat(text: string, sectionTitle?: string, metricRules?: InlineM
             if (suppressTrends || !isMeasurementNumber(match[9])) {
                 parts.push(<React.Fragment key={match.index}>{parseBold(match[0])}</React.Fragment>);
             } else {
-                const dir = match[8] === "🟢" ? "up" : match[8] === "🔴" ? "down" : "up"; // fallback to up for yellow
+                // Wave 29 cycle 2 fix: 🟡 (yellow) is a NEUTRAL/WARN status
+                // indicator the model emits for at-risk values, NOT a directional
+                // delta. Previous fallback painted yellow as green-up which was
+                // factually wrong (e.g., a 13.43%→12.74% margin DECLINE rendered
+                // as TWO green ▲ pills). Now: 🟡 → flat (neutral grey pill,
+                // flat glyph). 🟢 → up, 🔴 → down (unchanged).
+                const dir: "up" | "down" | "flat" = match[8] === "🟢" ? "up" : match[8] === "🔴" ? "down" : "flat";
                 // Author-emitted emoji is an explicit semantic signal — keep
                 // its color literal, do not let metric-rules re-interpret it.
                 const cls = `gn-trend-pill gn-trend-${dir}`;
@@ -5699,9 +5705,17 @@ function renderSectionBody(body: string, sectionTitle?: string, options?: Insigh
     // is still rendered below so no information is lost.
     const trimmedBody = body.trim();
     const bodyLines = trimmedBody.split("\n").map(l => l.trim()).filter(Boolean);
+    // Wave 29 cycle 2 — tightened the assumption-only detector. Previous
+    // version fired on ≤2 lines, which produced false positives on real
+    // sections that prefix an Assumption line then a substantive paragraph
+    // (e.g., OPPORTUNITIES with "Assumption: ...\n\nBottom Line: $124K
+    // sales growth..."). New rule: trigger ONLY when there is literally
+    // ONE meaningful line AND it matches the assumption pattern. The
+    // 2-line case where the trailer was a continuation of the assumption
+    // itself is now allowed to render without a badge — under-trigger is
+    // safer than false-positive.
     const hasOnlyAssumption =
-        bodyLines.length > 0
-        && bodyLines.length <= 2
+        bodyLines.length === 1
         && /^(assumption|note|caveat)\s*[:\-]/i.test(bodyLines[0]);
     // Wave 26 + 27: detect non-actionable RECOMMENDED ACTIONS bodies
     // BEFORE the assumption-only check so a section that's both ("Assumption

@@ -335,4 +335,83 @@ describe('insights renderer DOM output', () => {
             expect(html).not.toContain('assumption note but no analysis');
         });
     });
+
+    describe('Wave 29 cycle 2 — assumption-only false-positive guard', () => {
+        // Pre-fix: an OPPORTUNITIES section with "Assumption: ...\n\nBottom Line:
+        // $124K sales growth..." was wrongly flagged. Now: only fires if there's
+        // literally ONE meaningful line.
+
+        it('does NOT badge when Assumption is followed by a substantive paragraph', () => {
+            const body = [
+                'Assumption: combined view across all regions, categories, and segments for 2017 vs 2016.',
+                '',
+                'Bottom Line: **Total Sales grew by $124,009.66 (+20.36%) to $733,215.26** and **Total Profit increased by $11,644.10 (+14.24%) to $93,439.27**. The strong sales and profit growth are offset by a slight drop in margin.',
+            ].join('\n');
+            const html = renderToStaticMarkup(
+                <>{__insightsRenderForTest.renderSectionBody(body, 'OPPORTUNITIES')}</>
+            );
+            expect(html).not.toContain('assumption note but no analysis');
+            // Body content actually rendered
+            expect(html).toContain('Bottom Line');
+        });
+
+        it('STILL badges when Assumption is the only line in the body', () => {
+            const body = 'Assumption: combined view across categories.';
+            const html = renderToStaticMarkup(
+                <>{__insightsRenderForTest.renderSectionBody(body, 'CATEGORY MIX')}</>
+            );
+            expect(html).toContain('assumption note but no analysis');
+        });
+
+        it('STILL badges when Note: or Caveat: is the only line', () => {
+            const a = renderToStaticMarkup(
+                <>{__insightsRenderForTest.renderSectionBody('Note: data not available.', 'TRENDS')}</>
+            );
+            const b = renderToStaticMarkup(
+                <>{__insightsRenderForTest.renderSectionBody('Caveat: figures rounded.', 'RISKS')}</>
+            );
+            expect(a).toContain('assumption note but no analysis');
+            expect(b).toContain('assumption note but no analysis');
+        });
+    });
+
+    describe('Wave 29 cycle 2 — yellow emoji 🟡 maps to FLAT pill (not green up)', () => {
+        // Pre-fix: 🟢→up, 🔴→down, 🟡→up (fallback). A 🟡 13.43% → 🟡 12.74%
+        // pair was rendering as TWO green ▲ pills, suggesting both went up
+        // (false). Now: 🟡 → flat (neutral grey, flat glyph).
+
+        it('🟡 yellow emoji renders as gn-trend-flat pill', () => {
+            const html = renderToStaticMarkup(
+                <>{__insightsRenderForTest.inlineFormat('Profit margin at 🟡 12.74%', 'TRENDS')}</>
+            );
+            expect(html).toContain('gn-trend-flat');
+            expect(html).not.toContain('gn-trend-up');
+            expect(html).not.toContain('gn-trend-down');
+        });
+
+        it('🟢 green still renders as gn-trend-up', () => {
+            const html = renderToStaticMarkup(
+                <>{__insightsRenderForTest.inlineFormat('Profit margin at 🟢 17.51%', 'TRENDS')}</>
+            );
+            expect(html).toContain('gn-trend-up');
+            expect(html).not.toContain('gn-trend-flat');
+        });
+
+        it('🔴 red still renders as gn-trend-down', () => {
+            const html = renderToStaticMarkup(
+                <>{__insightsRenderForTest.inlineFormat('Profit margin at 🔴 -5.35%', 'TRENDS')}</>
+            );
+            expect(html).toContain('gn-trend-down');
+            expect(html).not.toContain('gn-trend-flat');
+        });
+
+        it('mixed 🟡/🟢/🔴 in the same line each get the correct tone', () => {
+            const html = renderToStaticMarkup(
+                <>{__insightsRenderForTest.inlineFormat('Margins: 🔴 -5%, 🟡 8%, 🟢 17%', 'TRENDS')}</>
+            );
+            expect(html).toContain('gn-trend-down');
+            expect(html).toContain('gn-trend-flat');
+            expect(html).toContain('gn-trend-up');
+        });
+    });
 });
