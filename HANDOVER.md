@@ -15,6 +15,31 @@
 
 ---
 
+### Session 61 — beast-mode 4-agent audit + Wave 29 (3 fixes shipped, 2 Phase 2 plans filed)
+
+**Summary:** 4 fresh investigation agents (Setup tab unsaved-changes / IDEA-040 Phase 2 prep / IDEA-044 Phase 2 prep / i18n locale-pass-through quick-win) reported 4 actionable items + 2 detailed multi-day implementation plans. Shipped 3 addition-only fixes in Wave 29; the 2 multi-day plans (IDEA-040 Bedrock + IDEA-044 PNG/Excel) filed for next session with file paths + LOC + tests. **vitest 858 → 867 (+9 net) · jest still 152 · build 236.7 KB.** Both branches synced at `ddee641`.
+
+Earlier in session: shipped Wave 28 cycle 4 CORS fix (`cb2faf2`) — proxy's `Access-Control-Allow-Headers` was missing `X-Request-Id` after Wave 28 added it to outbound visual XHRs, causing PBI Desktop browser to reject the preflight and surface false "Proxy Offline" errors. Fix: appended `X-Request-Id` to Allow-Headers + added Expose-Headers. Verified via `curl -I -X OPTIONS` returning 204 with the header in the allowed list.
+
+**Commits:**
+- `cb2faf2` — Wave 28 cycle 4: proxy CORS Allow-Headers + Expose-Headers must include X-Request-Id (self-inflicted regression from Wave 28).
+- `ddee641` — Wave 29: 3 addition-only fixes:
+  - **i18n locale helpers** (`visualHelpers.ts`) — three new exports `formatNumberLocale` / `formatDateLocale` / `formatTimeLocale` thread an explicit BCP-47 locale through to `Intl.*`. Detected-locale fallback memoised; graceful degradation on invalid locale. New `__resetDetectedLocaleForTest` for hermetic tests. Foundation for the broader 14-call-site migration — call sites can now adopt one at a time without further infra work.
+  - **Setup unsaved-changes badge** (`visual.tsx`) — yellow advisory above Apply/Cancel footer renders only when one or more fields are customised vs declared defaults. Reads "⚠ Unsaved changes — N field(s) customised — click Apply Changes to save, or Cancel to discard." `aria-live="polite"`. Powered by new `countCustomisedTotal()` export in `setupStep5.tsx`.
+  - **Per-section reset confirm modal** (`setupStep5.tsx`) — section-level Reset button now opens a confirmation dialog mirroring the existing reset-all pattern. Skips modal entirely when section has zero customised fields. Closes the "one misclick destroys 20min of work" defect.
+
+**Phase 2 plans filed (deferred to next session, ~30h combined):**
+- **IDEA-040 Phase 2 (15h)** — Bedrock variant via `InvokeModel` (RetrieveAndGenerate is KB-coupled, wrong shape) + retry-on-bad-SQL (single-retry, syntactic-error gate) + `INFORMATION_SCHEMA` auto-introspection with 6h TTL cache. New `proxy/lib/schemaIntrospector.js` (60 LOC), extends `llmOrchestrator.js` (+65 LOC), new route `/bedrock/conversations/start` (+70 LOC in server.js). +8 jest cases. Zero breaking changes to Phase 1 happy path.
+- **IDEA-044 Phase 2 (15h)** — PNG via lazy-loaded `html2canvas` (mirrors Wave 25 sql-formatter pattern, captures `gn-insights-section` card at 2× retina scale) + Excel via lazy-loaded SheetJS (single-sheet workbook, auto-width columns, provenance footer) + unified dropdown toolbar pill replacing the CSV-only button. +6-8 vitest cases.
+
+**Open follow-ups:**
+- Tier B Days 2-4 (real fetch-mocked OAuth tests with module.exports, 401-invalidation wiring at all call sites, audit log SP-identity hashing).
+- 14 user-facing `.toLocaleString()` call sites can now migrate to the new locale helpers — incremental work, ~1.5h to grep-and-replace + verify.
+- High-contrast `@media (prefers-contrast: more)` rules — 1 day polish from Session 60 i18n+a11y agent.
+- Modal close → return-focus to trigger across remaining 4 modals.
+
+---
+
 ### Session 60 — beast-mode 4-agent audit + Wave 28 (1 commit, 9 fixes, +2 net tests)
 
 **Summary:** Fresh 4-agent parallel audit (Setup tab UX / proxy hardening / i18n+a11y / observability+errors) reported 47 findings. Shipped 9 addition-only fixes covering all 5 HIGH proxy/observability items + 4 MEDIUM items in one focused commit. Live-verified the X-Request-Id correlation flow via `curl -I` against the restarted proxy.
