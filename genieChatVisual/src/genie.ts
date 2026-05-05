@@ -474,11 +474,46 @@ export class GenieClient implements SingleSpaceBackend, SupervisorBackend, Backe
         return parts.length ? parts.join("\n\n") : "";
     }
 
+    // Wave 30 cycle 4 — friendly status mapping for direct-mode XHR. We never
+    // surface raw Databricks error bodies to the user (PII / token leak risk).
+    private mapDirectStatusToMessage(status: number, rawText: string): string {
+        if (status === 401 || status === 403) {
+            return "Authentication failed. Verify the Databricks PAT is valid, not expired, and has Genie space access.";
+        }
+        if (status === 404) {
+            return "Resource not found. Check workspace host and Genie space ID in Setup.";
+        }
+        if (status === 429) {
+            return "Rate limited by Databricks. Wait a moment and retry.";
+        }
+        if (status >= 500) {
+            return `Databricks service error (${status}). Retry; if persistent, check workspace status.`;
+        }
+        // 4xx other than above — try to extract a short, sanitized message.
+        try {
+            const parsed = JSON.parse(rawText);
+            const msg = String(parsed?.message || parsed?.error || "").trim();
+            if (msg && msg.length < 200 && !/Bearer|dapi[a-z0-9]{8,}/i.test(msg)) {
+                return `Request failed (${status}): ${msg}`;
+            }
+        } catch { /* fall through */ }
+        return `Request failed with status ${status}`;
+    }
+
     // Direct-mode XHR straight to Databricks REST. No X-Genie-Key /
     // X-Assistant-Profile — those are proxy-only. PAT goes in the standard
     // Authorization Bearer header.
     private directRequest<T>(method: string, path: string, body?: any): Promise<T> {
         return new Promise((resolve, reject) => {
+            // Wave 30 cycle 4 — guard against obviously-malformed tokens before
+            // we make a request that will only ever 401. Databricks PATs start
+            // with "dapi"; warn early so the user gets actionable feedback
+            // instead of an opaque auth error.
+            if (this.config.token && !/^dapi/.test(this.config.token)) {
+                reject(new Error("Invalid Databricks PAT shape. Tokens must start with 'dapi'. Re-paste from Databricks > User Settings > Developer > Access tokens."));
+                return;
+            }
+
             const xhr = new XMLHttpRequest();
             this.activeXhrs.push(xhr);
 
@@ -499,17 +534,14 @@ export class GenieClient implements SingleSpaceBackend, SupervisorBackend, Backe
                         reject(new Error("Failed to parse response"));
                     }
                 } else {
-                    try {
-                        const error = JSON.parse(xhr.responseText);
-                        reject(new Error(error.message || error.error || `Request failed with status ${xhr.status}`));
-                    } catch {
-                        reject(new Error(`Request failed with status ${xhr.status}`));
-                    }
+                    reject(new Error(this.mapDirectStatusToMessage(xhr.status, xhr.responseText || "")));
                 }
             };
             xhr.onerror = () => {
                 this.activeXhrs = this.activeXhrs.filter(x => x !== xhr);
-                reject(new Error("Network error"));
+                // Status 0 in onerror almost always = CORS or DNS. PBI Desktop
+                // sandbox blocks anything not in capabilities.json WebAccess.
+                reject(new Error("Network error or CORS block. If using PBI Desktop, ensure the Databricks host is in the WebAccess allowlist (capabilities.json) and the workspace URL is correct."));
             };
             xhr.send(body ? JSON.stringify(body) : null);
         });

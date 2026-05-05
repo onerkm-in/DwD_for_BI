@@ -1,6 +1,20 @@
 # Genie for Power BI — Report Author Guide
 
-> Last updated: 2026-04-26
+> Last updated: 2026-05-04 (Wave 30 cycle 4)
+
+## What's New (Waves 22–30 — May 2026)
+
+- **Wave 22 — Runtime-scope hardening**: Section C custom inputs are sanitized (newlines, quotes, DML keywords stripped) before joining the Genie prompt. 41 new security tests in `genieChatVisual/tests/security.test.ts`.
+- **Wave 23 — Compare view**: AI Insights gained a side-by-side Compare panel (e.g., region vs region) lazy-loaded to keep the .pbiviz under cap.
+- **Wave 24 — Metric direction**: ▲/▼/▬ trend glyphs are now data-driven from a numeric `metric_direction` field rather than emoji parsing.
+- **Wave 25 — Lazy load**: Compare and supervisor panels are dynamic-imported (`tsconfig.module=esnext` required).
+- **Wave 26 — RECOMMENDED ACTIONS**: AI Insights cards surface a structured action list, not just narrative.
+- **Wave 27 — Cache governance**: Insights cache fingerprint is locked at `${spaceId}|${stageHash}|${schemaHash}|${themeIndependent}` — theme switches no longer invalidate cache.
+- **Wave 28 — Tier B + tracing**: OAuth M2M / Service Principal is shipped on the proxy; cross-system `X-Request-Id` flows visual → proxy → Databricks for log correlation.
+- **Wave 29 — i18n + unsaved-changes guard**: Locale-aware number/date formatters; Setup tab warns before discarding edits; Reset to defaults per section.
+- **Wave 30 — Header presentation controls**: Independent `showHeader` toggle + 6-option `headerIconStyle` SVG picker (chat / sparkle / brain / bolt / chat+sparkle / none). Direct-mode error mapping is friendly and PII-redacted.
+
+See [SECTION_H_SQL_CONFIGURATION.md](SECTION_H_SQL_CONFIGURATION.md) for the CTE preamble + viewer role injection mechanics introduced in Wave 21.
 
 ## What's New (April 2026)
 

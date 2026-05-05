@@ -88,6 +88,31 @@ The "Scope-only" / "Unrestricted" badge in the visual is informational only. It 
 **Session 16 "Commits: pending" note**
 Session 16 changes (aria-hidden SVGs, solution blueprint docs) were committed as part of `c0d9cd3` and earlier. The "pending" note in HANDOVER.md Session 16 is stale by design (LIFO entries are never edited).
 
+## Tripwires from Waves 22–30 (Sessions 56–62)
+
+These are load-bearing constraints introduced by recent waves. Re-read the originating commit before changing any of them.
+
+**Wave 22 — runtime-scope sanitization is the prompt-injection moat**
+Section C custom-instruction inputs (forbidden tables, security context, custom prompts) flow through a sanitization pipeline that strips control characters, neutralizes quotes/newlines, blocks DML keywords (`DROP|DELETE|UPDATE|INSERT|TRUNCATE|ALTER|GRANT|REVOKE`), and escapes template variables. Tests live in [genieChatVisual/tests/security.test.ts](genieChatVisual/tests/security.test.ts). Do not relax the regex — it is the only barrier between user-supplied YAML/text and the Genie prompt.
+
+**Wave 25 — visual.tsx dynamic imports rely on `tsconfig.module=esnext`**
+The Compare-mode and supervisor-mode panels are lazy-loaded via `import("./...")`. Switching tsconfig back to CommonJS will silently inline the modules and bloat the .pbiviz past the 350 KB cap.
+
+**Wave 27 — insights cache fingerprint key ordering is locked**
+Cache key is `${spaceId}|${stageHash}|${schemaHash}|${themeIndependent}`. Reordering breaks every existing localStorage entry (no migration). If you add a new component, append at the end and bump the version prefix in [feature_insights_cache.md](C:\Users\rajes\.claude\projects\d--Working-Folder-Projects-DwD-AI-Assistant-for-PBI\memory\feature_insights_cache.md).
+
+**Wave 28 — proxy CORS headers must include X-Request-Id**
+Cross-system tracing depends on the visual generating an `X-Request-Id` and the proxy echoing it in `Access-Control-Expose-Headers`. Removing it silently breaks log correlation across visual / proxy / Databricks.
+
+**Wave 29 — i18n locale formatters are server-injected**
+Number/date formatting uses `Intl.NumberFormat` / `Intl.DateTimeFormat` with locale derived from the proxy's interpolation pass, not browser `navigator.language`. Tests assume the proxy is reachable; smoke-rls-ols.ps1 is the canonical check.
+
+**Wave 30 — Header presentation has two independent toggles**
+`showHeader` (visibility of the entire header strip) and `headerIconStyle` (6-option SVG picker, default `chat+sparkle`) are independent in [genieChatVisual/src/settings.ts](genieChatVisual/src/settings.ts). When `showHeader=false` the icon picker is rendered inert (still saves but invisible). Don't conflate them.
+
+**Direct mode error mapping is intentionally redacted**
+[genieChatVisual/src/genie.ts](genieChatVisual/src/genie.ts) `mapDirectStatusToMessage()` maps Databricks REST errors to friendly user-facing strings (Wave 30 cycle 4). Raw error bodies are NOT propagated — they may carry PII or token fragments. If you need diagnostics, log to console; never to the chat bubble.
+
 ## Connection modes
 
 1. **Direct** — PAT auth straight to Databricks Genie REST API

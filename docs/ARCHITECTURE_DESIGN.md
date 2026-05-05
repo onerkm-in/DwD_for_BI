@@ -291,7 +291,7 @@ For internal-only deployment with normal business-hours operation: **none of the
 | 19 | Runtime scope injection (forbidden cols, row filter, read-only) | Done | ✅ shipped |
 | 20 | Setup field preview badge fix + CATEGORY PROFITABILITY prompt | Done | ✅ shipped |
 | 21 | Section H SQL Configuration (CTE + forbidden tables + role injection) | Done | ✅ shipped |
-| 22 | Tier B proxy upgrade — OAuth M2M / Service Principal | 3-4 days | 📋 planned next |
+| 22 | Tier B proxy upgrade — OAuth M2M / Service Principal | 3-4 days | ✅ shipped Session 60 (Wave 28) |
 | 23 | sql-formatter lazy load (~40-80 KB savings) | 1 day | 📋 polish |
 | 24 | Adaptive Genie poll backoff (currently fixed 2s) | 1 day | 📋 polish |
 | 25 | Compact mode CSS media-query fallback | 1 day | 📋 polish |
