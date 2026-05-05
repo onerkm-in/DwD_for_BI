@@ -2887,17 +2887,27 @@ export function SetupStep5(props: SetupStep5Props) {
                             <FieldRow
                                 name={fShowProvenanceFooter.name as string}
                                 label={fShowProvenanceFooter.label}
-                                hint={<>Adds compact review metadata to each AI Insights card.</>}
+                                kind="toggle"
+                                hint={<>Adds compact review metadata (source profile + generated timestamp) to each AI Insights card.</>}
                                 preview={fShowProvenanceFooter.preview?.(draft)}
+                                helpBody={
+                                    <>
+                                        <p><strong>What it adds:</strong> a thin grey footer line below each Insights section card that reads <code>AI-generated · Source: &lt;profile&gt; · &lt;relative-time&gt;</code>. Helps reviewers + auditors trace which AI workspace produced the output and when.</p>
+                                        <p><strong>When to turn OFF:</strong> if the report is for a polished executive view where the footer chrome is visual noise. The provenance is still available in Developer Tools → Diagnostics regardless of this toggle.</p>
+                                    </>
+                                }
                             >
-                                <label className="gn-toggle-row">
-                                    <input
-                                        type="checkbox"
-                                        checked={draft.insightsShowProvenanceFooter}
-                                        onChange={e => setBool("insightsShowProvenanceFooter", e.target.checked)}
-                                    />
-                                    <span>Show source and generated-time footer on Insights cards</span>
-                                </label>
+                                {/* Wave 30 cycle 2 — moved long secondary label "Show source
+                                    and generated-time footer on Insights cards" OUT of the
+                                    toggle row (it was rendering vertically character-by-
+                                    character on narrow PBI panels). The toggle now uses
+                                    kind="toggle" + helpBody pattern; the long context
+                                    lives in the (i) popover where it has room to breathe. */}
+                                <input
+                                    type="checkbox"
+                                    checked={draft.insightsShowProvenanceFooter}
+                                    onChange={e => setBool("insightsShowProvenanceFooter", e.target.checked)}
+                                />
                             </FieldRow>
 
                             <FieldRow
