@@ -15,6 +15,55 @@
 
 ---
 
+### Session 62 — Wave 30 cycles 2-5 + 5 iterative beast-mode shipments (5 commits, 14 fixes in cycle 5 alone)
+
+**Summary:** Continued live-test iteration on Setup tab + AI Insights, then ran two beast-mode cycles (4-agent audits each). Shipped Wave 30 cycles 2-5: provenance-footer vertical-text fix + Section H docs (cycle 2), Header Icon picker with 6 SVG presets (cycle 3), direct-mode error UX + multi-line bubble + Wave 22-30 doc tripwires (cycle 4), and a 14-fix triage from cycle 5's 4-agent audit covering Setup UX / Insights cache / Proxy security / a11y. **vitest 867 → 874 (+7 net) · jest 152 → 152 · build 236.7 → 239.6 KB.** Both branches synced. Proxy /health 200 + X-Request-Id end-to-end roundtrip live-confirmed mid-session.
+
+**Commits (chronological):**
+- `1fbc241` feat(wave30): Show/Hide Visual Header toggle (settings.showHeader, default ON).
+- `c3ad469` fix(wave30-cycle2): provenance-footer toggle vertical-text fix (gn-toggle-row + helpBody pattern); new docs/SECTION_H_SQL_CONFIGURATION.md (~261 lines, 8-row coverage matrix + 3 worked examples + 6-step live-test runbook).
+- `f2dac6f` feat(wave30-cycle3): Header Icon picker — 6 inline-SVG presets (chat / sparkle / brain / bolt / chat+sparkle / none) wired through capabilities.json + settings.ts + visual.tsx.
+- `c73d45b` fix(wave30-cycle4): direct-mode error UX + multi-line bubble + Wave 22-30 doc tripwires.
+  - genie.ts: PAT shape validation (must start with 'dapi'); new mapDirectStatusToMessage() with friendly + sanitized 401/403/404/429/5xx mapping; CORS-aware xhr.onerror.
+  - visual.less: .gn-msg--user .gn-bubble white-space:pre-wrap + word-break:break-word so multi-line user prompts render correctly.
+  - CLAUDE.md: new "Tripwires from Waves 22-30 (Sessions 56-62)" section with 7 load-bearing constraints.
+  - docs/ARCHITECTURE_DESIGN.md: row 294 Tier B OAuth M2M updated planned→shipped.
+  - docs/REPORT_AUTHOR_GUIDE.md: "What's New (Waves 22-30 — May 2026)" one-liner per wave.
+- `6702d12` beast-mode(wave30 cycle5): 14 addition-only fixes from 4-agent audit.
+  - **Setup UX (4)**: Section H validator (was hard-wired []) now flags WITH-prefix / trailing-semicolon / undocumented {{tokens}} / {{role}}-vs-rlsHint mismatch. Dirty badge compares against edit-session baseline (captured on SetupEditFlow mount via useState(()=>...)) — eliminates false alarm on every modal open. Forbidden-tables preview tells truth about post-sanitization count via inline IDENTIFIER_RE mirror. Multi-space slot inputs + supervisor endpoint trim whitespace+NBSP on blur.
+  - **Insights cache+perf (3)**: CACHE_PREFIX bumped v4→v5 with new schemaHash field (djb2 of sorted measure+dimension keys) — closes silent-stale-cache footgun where swapping bound fields silently served OLD output. Inter-batch 2s pause now surfaces "Pacing requests…" status. localStorage write failures log WARN instead of swallowed catch.
+  - **Proxy security (3)**: `_databricksRequestOnce` error path strips Bearer / dapi[hex] / Authorization-header echoes (defence in depth). X-Request-Id propagated downstream via optional 5th arg through databricksRequest — wired into start-conversation + message-send. `/admin/*` rate-limited + admin endpoint + sharedKeyMiddleware now use `crypto.timingSafeEqual` instead of plain !== for shared-key compare.
+  - **A11y (3)**: Chat composer textarea aria-label + aria-describedby pointing to hidden Enter/Shift+Enter hint. Chat conversation gn-chat-area now role="log" + aria-live="polite". Windows High Contrast / forced-colors @media block adds borders to controls + Highlight focus outlines + forced-color-adjust:none on semantic status dots.
+
+**Live validation mid-session:**
+- Section H smoke test: POST `/assistant/conversations/start` with full Section H prefix returned conversation_id `01f1482098a71826a0327170a6f0c783` SUBMITTED. CTE preamble joined into the Genie message, not bypassed.
+- Proxy /health probe: HTTP 200 + 6 profiles + X-Request-Id round-tripped end-to-end (visual → proxy → echo).
+- Header icon picker: 6 options work, "None" cleanly hides the icon span.
+- Provenance footer: long secondary label moved into helpBody popover; vertical-text rendering eliminated.
+
+**Open follow-ups (deferred per cycle-5 triage):**
+- **Insights #3+#4 (partial-cache slot)**: persisted partial outputs on stage failure with per-stage prompt-hash invalidation; would let stages 1-3 survive when stage 4 returns empty. Bigger surface than addition-only — separate session.
+- **Setup #5 (Section G push-confirm)**: top-N modified labels inline + workspace-ID type-to-confirm gate.
+- **Proxy #4 (/confidence req.on('close'))**: client-disconnect guard for the NDJSON stream. Single-file MEDIUM.
+- **Proxy #5/#6/#7**: x-genie-target-host audit log, structured auditLog on cost-bearing routes, env-driven CORS allowlist.
+- **A11y #4 (disabled-state contrast)**: opacity:0.32/0.38 fails WCAG 1.4.11; needs explicit color/background overrides on .gn-send:disabled / .gn-header-tab:disabled / .gn-pill:disabled.
+- **A11y #5 (Setup modal aria-modal + Esc)**: Import-JSON + Diff-vs-defaults dialogs lack aria-modal + Escape listener + focus management.
+- Tier B Days 2-4 (real fetch-mocked OAuth tests + audit log SP-identity hashing).
+- IDEA-040 Phase 2 (Bedrock variant + retry-on-bad-SQL + INFORMATION_SCHEMA).
+- IDEA-044 Phase 2 (PNG/Excel via lazy-loaded html2canvas + SheetJS).
+
+**[TRIPWIRE]** `CACHE_PREFIX` bumped v4→v5 — every existing localStorage entry from Session 61 and earlier is invalidated on first read. Authors will pay one fresh pipeline run after this deployment.
+
+**[TRIPWIRE]** `req.requestId` now flows DOWNSTREAM to Databricks for /assistant/start-conversation and /assistant/.../messages routes only. Other routes (/warehouse, /supervisor, /space-fetch, /openai, /bedrock) still don't propagate. If you add a new cost-bearing route, pass `req.requestId` as the 5th arg to `databricksRequest()` so the Wave 28 correlation chain isn't broken on day one.
+
+**[TRIPWIRE]** Setup-tab dirty badge baseline is captured on SetupEditFlow MOUNT (via useState init function). Don't move the baseline-capture into SetupPanel — that would re-snapshot every time the parent re-renders, defeating the point. SetupEditFlow only mounts when isEditing flips true; that's the right mount boundary.
+
+**Tests:** vitest 874/874 (21 files); jest 152/152 (3 suites). The CACHE_PREFIX parity test uses `_internals.CACHE_PREFIX` so it survived the v5 bump without edits.
+
+**Build:** 236.7 KB → 239.6 KB (+2.9 KB total across 5 cycles).
+
+---
+
 ### Session 61 — beast-mode 4-agent audit + Wave 29 (3 fixes shipped, 2 Phase 2 plans filed)
 
 **Summary:** 4 fresh investigation agents (Setup tab unsaved-changes / IDEA-040 Phase 2 prep / IDEA-044 Phase 2 prep / i18n locale-pass-through quick-win) reported 4 actionable items + 2 detailed multi-day implementation plans. Shipped 3 addition-only fixes in Wave 29; the 2 multi-day plans (IDEA-040 Bedrock + IDEA-044 PNG/Excel) filed for next session with file paths + LOC + tests. **vitest 858 → 867 (+9 net) · jest still 152 · build 236.7 KB.** Both branches synced at `ddee641`.
