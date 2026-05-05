@@ -18,7 +18,11 @@
 // v3 → v4 bump: user closed PBI Desktop and asked for a guaranteed fresh
 // cache state after the streaming-hang debug session. Invalidates every
 // v3 entry (what was just written during the most recent test session).
-const CACHE_PREFIX = "dwd-ai-insights:v4:";
+// v4 → v5 bump (Wave 30 cycle 5): added `schemaHash` to the key. Without
+// it, swapping a bound measure or dimension in the PBI Visualizations pane
+// (no Setup edit) silently served the cached output of the OLD schema for
+// up to 30 min — see CLAUDE.md "Tripwires from Waves 22-30 / Wave 27".
+const CACHE_PREFIX = "dwd-ai-insights:v5:";
 /** Default TTL when the caller doesn't pass an override (IDEA-009). */
 const DEFAULT_CACHE_TTL_MS = 30 * 60 * 1000;
 
@@ -44,6 +48,11 @@ export interface InsightsCacheKeyArgs {
     customPromptId: string | null;
     customPromptText: string;
     kbFlags: unknown;
+    /** Wave 30 cycle 5 — stable hash of sorted measure + dimension keys
+     *  bound in the visual. Closes the silent-stale-cache footgun when the
+     *  author swaps fields in the PBI Visualizations pane without touching
+     *  Setup. Pass empty string to opt out (legacy callers). */
+    schemaHash?: string;
 }
 
 function djb2(s: string): string {
@@ -144,9 +153,24 @@ export function buildInsightsCacheKey(args: InsightsCacheKeyArgs): string {
         args.roleMode || "",
         djb2(safeJson(args.kbFlags)),
         args.customPromptId || (args.customPromptText ? djb2(args.customPromptText) : "default"),
-        djb2(filterStr)
+        djb2(filterStr),
+        args.schemaHash || "" // Wave 30 cycle 5 — schema fingerprint
     ].join(":");
     return CACHE_PREFIX + composite;
+}
+
+/**
+ * Wave 30 cycle 5 — stable schema fingerprint for the bound fields. Sorts
+ * the measure + dimension keys so column-pane reordering doesn't bust the
+ * cache, but any add/remove/rename triggers a fresh pipeline run.
+ */
+export function computeSchemaHash(
+    measures: Record<string, unknown> | undefined | null,
+    dimensions: Record<string, unknown> | undefined | null
+): string {
+    const m = Object.keys(measures || {}).sort();
+    const d = Object.keys(dimensions || {}).sort();
+    return djb2(`m:${m.join(",")}|d:${d.join(",")}`);
 }
 
 const memoryCache = new Map<string, CachedInsightsEntry>();

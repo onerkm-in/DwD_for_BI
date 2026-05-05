@@ -35,7 +35,7 @@ import {
 // they are used by visualHelpers.ts (where the chat-prompt is assembled),
 // not by visual.tsx directly. Verified by grep across src/ + tests/.
 import { getKBSystemPrompt, getSupervisorSystemPrompt } from "./knowledgeBase";
-import { buildInsightsCacheKey, readInsightsCache, writeInsightsCache, clearInsightsCache, pruneInsightsCache, composeInsightsSettingsFingerprint } from "./insightsCache";
+import { buildInsightsCacheKey, readInsightsCache, writeInsightsCache, clearInsightsCache, pruneInsightsCache, composeInsightsSettingsFingerprint, computeSchemaHash } from "./insightsCache";
 import {
     Backend,
     BACKEND_LABELS,
@@ -62,7 +62,7 @@ import {
 } from "./rendering/insightsTone";
 import { getMetricTone } from "./rendering/metricDirections";
 import { SetupDraft, setupDraftFromSettings } from "./setupDraft";
-import { SetupStep5, countCustomisedTotal } from "./setupStep5";
+import { SetupStep5, countCustomisedTotal, countDirtyVsBaseline } from "./setupStep5";
 import {
     ALL_FILTER_VALUE,
     AREA_PROMPTS,
@@ -857,6 +857,10 @@ function App(props: AppProps) {
         const effectivePromptText = promptHead
             ? `${promptHead}${settingsFingerprint}`
             : settingsFingerprint;
+        // Wave 30 cycle 5 — schema fingerprint closes the silent-stale-cache
+        // footgun where swapping a bound measure/dimension in the PBI Visualizations
+        // pane (no Setup edit) silently served the OLD cached output for up to 30 min.
+        const schemaHash = computeSchemaHash(props.context.measures, props.context.dimensions);
         return buildInsightsCacheKey({
             spaceKey,
             assistantProfile: space?.genieConfig.assistantProfile || "",
@@ -866,9 +870,10 @@ function App(props: AppProps) {
             selectedFilters,
             customPromptId: insightsActivePromptId,
             customPromptText: effectivePromptText,
-            kbFlags
+            kbFlags,
+            schemaHash
         });
-    }, [activeSpaces, roleMode, selectedFilters, insightsActivePromptId, insightsCustomPrompt, props.settings.insightsPrompt, props.settings.insightsDomain, props.settings.insightsCustomSections, props.settings.insightsAuthoringMode, props.settings.insightsDomainGuidance, props.settings.metricDirectionRules, props.settings.insightsMetricDirections, props.settings.domainGuidance, props.settings.genieFields, props.settings.sendContextToGenie, props.settings.host, props.settings.apiBaseUrl, props.settings.runtimeForbiddenColumns, props.settings.runtimeMandatoryRowFilter, props.settings.runtimeReadOnlyEnforced, props.settings.sqlCtePreamble, props.settings.sqlForbiddenTables, props.settings.sqlRlsHintEnabled, kbFlags]);
+    }, [activeSpaces, roleMode, selectedFilters, insightsActivePromptId, insightsCustomPrompt, props.settings.insightsPrompt, props.settings.insightsDomain, props.settings.insightsCustomSections, props.settings.insightsAuthoringMode, props.settings.insightsDomainGuidance, props.settings.metricDirectionRules, props.settings.insightsMetricDirections, props.settings.domainGuidance, props.settings.genieFields, props.settings.sendContextToGenie, props.settings.host, props.settings.apiBaseUrl, props.settings.runtimeForbiddenColumns, props.settings.runtimeMandatoryRowFilter, props.settings.runtimeReadOnlyEnforced, props.settings.sqlCtePreamble, props.settings.sqlForbiddenTables, props.settings.sqlRlsHintEnabled, kbFlags, props.context.measures, props.context.dimensions]);
     const sessionLogRef = useRef<string[]>([]);
     const [sessionLogVersion, setSessionLogVersion] = useState(0);
     const logSession = useCallback((level: "INFO" | "ERROR" | "WARN", message: string) => {
@@ -2161,12 +2166,21 @@ function App(props: AppProps) {
                     //   well under the 5 req/min/workspace rate limit.
                     const INTER_BATCH_DELAY_MS = 2000;
                     await runStage(0);
+                    // Wave 30 cycle 5 — surface the inter-batch pause so the
+                    // UI doesn't read "Pulling the data…" while nothing is
+                    // in flight. Author sees what's happening between stages.
+                    setSpaceInsightsResult(spaceKey, prev => prev
+                        ? { ...prev, currentStatus: "Pacing requests to stay under the workspace rate limit (≈2s pause)…" }
+                        : prev);
                     await new Promise(r => setTimeout(r, INTER_BATCH_DELAY_MS));
                     for (let b = 1; b < prompts.length; b += 2) {
                         const batch = [runStage(b)];
                         if (b + 1 < prompts.length) batch.push(runStage(b + 1));
                         await Promise.all(batch);
                         if (b + 2 < prompts.length) {
+                            setSpaceInsightsResult(spaceKey, prev => prev
+                                ? { ...prev, currentStatus: "Pacing requests to stay under the workspace rate limit (≈2s pause)…" }
+                                : prev);
                             await new Promise(r => setTimeout(r, INTER_BATCH_DELAY_MS));
                         }
                     }
@@ -2188,7 +2202,12 @@ function App(props: AppProps) {
                             stageStatuses: contentParts.map(p => p ? "done" : "error"),
                             generatedAt
                         }, ttlMs);
-                    } catch { /* cache write best-effort */ }
+                    } catch (e: any) {
+                        // Wave 30 cycle 5 — surface localStorage write failures
+                        // (quota / private mode) so the author knows the next
+                        // page-switch will re-burn the pipeline.
+                        try { logSession("WARN", `Insights cache write failed (${e?.name || "Error"}: ${String(e?.message || "").slice(0, 80)}). Rehydrate after page-switch will re-run the pipeline.`); } catch { /* swallow */ }
+                    }
                 }
             } catch (error: any) {
                 // User-initiated stop — distinguish from real failures so the
@@ -3260,7 +3279,19 @@ function App(props: AppProps) {
                             </div>
                         </div>
                     )}
-                    <div className="gn-chat-area" ref={activeTab === "chat" ? chatRef : undefined}>
+                    {/* Wave 30 cycle 5 — chat conversation needs a live region so
+                        screen readers announce new assistant messages as they
+                        arrive. Mirrors the AI Insights pattern. role="log" with
+                        polite announcement avoids interrupting the user. */}
+                    <div
+                        className="gn-chat-area"
+                        ref={activeTab === "chat" ? chatRef : undefined}
+                        role="log"
+                        aria-live="polite"
+                        aria-relevant="additions"
+                        aria-atomic="false"
+                        aria-label="Chat conversation"
+                    >
                         {syncMode && activeSpaces.length > 1 ? (
                             // ── Multi-pane: one column per space, side-by-side ──
                             <div className="gn-multi-pane">
@@ -3514,7 +3545,15 @@ function App(props: AppProps) {
                                 }}
                                 placeholder={syncMode && activeSpaces.length > 1 ? "Ask all spaces simultaneously…" : "Ask a question about your data..."}
                                 rows={1}
+                                /* Wave 30 cycle 5 — accessible name + keyboard hint
+                                   for screen readers. The wrapping div title=… is
+                                   not announced for the inner control. */
+                                aria-label={syncMode && activeSpaces.length > 1
+                                    ? "Ask all configured AI spaces simultaneously"
+                                    : "Ask a question about your data"}
+                                aria-describedby="gn-compose-input-hint"
                             />
+                            <span id="gn-compose-input-hint" className="gn-sr-only">Press Enter to send. Press Shift plus Enter to insert a new line.</span>
                             <button
                                 className="gn-send"
                                 disabled={busy || !question.trim() || !isConfigured}
@@ -4026,6 +4065,11 @@ function SetupEditFlow(props: {
     onSuggestInsightsConfig?: () => Promise<InsightsConfigSuggestion | null>;
 }) {
     const { draft, setDraft, profiles, isFetchingProfiles, fetchError, revealToken, setRevealToken } = props;
+    // Wave 30 cycle 5 — capture the draft as it was when edit mode began so
+    // the unsaved-changes badge compares against the actual persisted state,
+    // not the documented defaults. SetupEditFlow only mounts when isEditing
+    // becomes true, so first-render `draft` IS the persisted snapshot.
+    const [baselineDraft] = useState<SetupDraft>(() => ({ ...draft }));
     const view = decodeConnection(draft.connectionMode);
     const transport = view.transport;
     const backend = view.backend;
@@ -4372,13 +4416,15 @@ function SetupEditFlow(props: {
                 when nothing has been touched. Authors who close the modal via
                 Cancel without clicking Apply now see this warning first. */}
             {(() => {
-                const dirty = countCustomisedTotal(draft);
+                // Wave 30 cycle 5 — compare against the edit-session baseline,
+                // falling back to defaults only when no baseline is captured.
+                const dirty = countDirtyVsBaseline(draft, baselineDraft);
                 if (dirty === 0) return null;
                 return (
                     <div className="gn-setup-dirty-badge" role="status" aria-live="polite">
                         <span className="gn-setup-dirty-badge-label">⚠ Unsaved changes</span>
                         <span className="gn-setup-dirty-badge-count">
-                            {dirty} field{dirty === 1 ? "" : "s"} customised — click <strong>Apply Changes</strong> to save, or <strong>Cancel</strong> to discard.
+                            {dirty} field{dirty === 1 ? "" : "s"} edited — click <strong>Apply Changes</strong> to save, or <strong>Cancel</strong> to discard.
                         </span>
                     </div>
                 );

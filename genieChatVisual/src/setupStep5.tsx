@@ -530,6 +530,22 @@ export function countCustomisedTotal(draft: SetupDraft): number {
     return STEP5_FIELDS.filter(f => isFieldCustomised(f, draft)).length;
 }
 
+/**
+ * Wave 30 cycle 5 — baseline-aware dirty count. Compares draft against the
+ * snapshot captured when the modal entered edit mode, NOT the documented
+ * defaults. Without this, opening a long-configured report lit up the
+ * unsaved-changes badge instantly because every customised value differs
+ * from its default. Returns 0 when draft is byte-equal to baseline.
+ */
+export function countDirtyVsBaseline(draft: SetupDraft, baseline: SetupDraft | null): number {
+    if (!baseline) return countCustomisedTotal(draft);
+    let n = 0;
+    for (const f of STEP5_FIELDS) {
+        if ((draft as any)[f.name] !== (baseline as any)[f.name]) n++;
+    }
+    return n;
+}
+
 // ────────────────────────────────────────────────────────────────────────
 // Shared primitives
 //
@@ -3296,7 +3312,19 @@ WITH scoped AS (
                                 label={fForbidTables.label}
                                 hint={<>Comma-separated table or view names the AI must never reference. Applied in addition to Forbidden Columns in Section C. <em>Sanitization at runtime:</em> only valid SQL identifiers (bare/dotted/bracketed/quoted/backticked, max 64 chars each) pass through; multi-word phrases or prose entries are dropped.</>}
                                 example={fForbidTables.example}
-                                preview={(draft.sqlForbiddenTables || "").trim() ? `${(draft.sqlForbiddenTables || "").split(",").map(s => s.trim()).filter(Boolean).length} table(s) blocked` : null}
+                                preview={(() => {
+                                    // Wave 30 cycle 5 — preview must reflect post-sanitization
+                                    // count, not raw split count. Mirrors IDENTIFIER_RE in
+                                    // genie.ts:259 — keep in sync if that regex changes.
+                                    const raw = String(draft.sqlForbiddenTables || "").trim();
+                                    if (!raw) return null;
+                                    const IDENT_RE = /^(?:[A-Za-z_][\w.]{0,63}|`[\w.]{1,63}`|\[[\w.]{1,63}\]|"[\w.]{1,63}"|'[\w.]{1,63}')$/;
+                                    const entries = raw.split(",").map(s => s.trim()).filter(Boolean);
+                                    const accepted = entries.filter(e => e.length <= 65 && IDENT_RE.test(e));
+                                    const dropped = entries.length - accepted.length;
+                                    if (dropped === 0) return `${accepted.length} table(s) blocked`;
+                                    return `${accepted.length} of ${entries.length} entries will pass sanitization · ${dropped} dropped`;
+                                })()}
                                 helpBody={
                                     <>
                                         <p><strong>Strict identifier validation:</strong> Each comma-separated entry must match a SQL identifier pattern: bare (<code>raw_pii</code>), dotted (<code>schema.audit_log</code>), bracketed (<code>[my-table]</code>), quoted (<code>"raw"</code>), or backticked (<code>`staging`</code>).</p>
@@ -3500,19 +3528,21 @@ WITH scoped AS (
                                                             type="text"
                                                             value={String(draft[fns.profile] ?? "")}
                                                             onChange={e => setField(fns.profile, e.target.value)}
+                                                            onBlur={e => { const t = e.target.value.replace(/[ ]/g, " ").trim(); if (t !== e.target.value) setField(fns.profile, t); }}
                                                             placeholder="default"
                                                         />
                                                         <span className="gn-setup-field-hint">Profile name from the proxy's <code>config.json</code>. Leave blank to use the proxy's default profile.</span>
                                                     </div>
                                                     <div className="gn-setup-field">
-                                                        <label>AI Workspace ID  <span className="gn-setup-field-optional">(Direct/Gateway only)</span></label>
+                                                        <label>AI Workspace ID  <span className="gn-setup-field-optional">(Direct/Gateway only · 32-char lowercase hex)</span></label>
                                                         <input
                                                             type="text"
                                                             value={String(draft[fns.spaceId] ?? "")}
                                                             onChange={e => setField(fns.spaceId, e.target.value)}
+                                                            onBlur={e => { const t = e.target.value.replace(/[ \s]+/g, "").trim(); if (t !== e.target.value) setField(fns.spaceId, t); }}
                                                             placeholder="01f1••••••••••••••••••••••••••••"
                                                         />
-                                                        <span className="gn-setup-field-hint">Required for Direct and Gateway transports. In Proxy mode the profile resolves this server-side.</span>
+                                                        <span className="gn-setup-field-hint">Required for Direct and Gateway transports. In Proxy mode the profile resolves this server-side. Whitespace and NBSP from clipboard pastes are stripped on blur.</span>
                                                     </div>
                                                     <div className="gn-setup-field">
                                                         <label>Workspace URL  <span className="gn-setup-field-optional">(inherits primary if blank)</span></label>
@@ -3520,6 +3550,7 @@ WITH scoped AS (
                                                             type="text"
                                                             value={String(draft[fns.host] ?? "")}
                                                             onChange={e => setField(fns.host, e.target.value)}
+                                                            onBlur={e => { const t = e.target.value.replace(/[ \s]+/g, "").trim(); if (t !== e.target.value) setField(fns.host, t); }}
                                                             placeholder="(inherits primary)"
                                                         />
                                                         <span className="gn-setup-field-hint">Override only for cross-workspace setups. Leave blank to share the primary connection's host.</span>
@@ -3530,6 +3561,7 @@ WITH scoped AS (
                                                             type="password"
                                                             value={String(draft[fns.token] ?? "")}
                                                             onChange={e => setField(fns.token, e.target.value)}
+                                                            onBlur={e => { const t = e.target.value.replace(/[ \s]+/g, "").trim(); if (t !== e.target.value) setField(fns.token, t); }}
                                                             placeholder="(inherits primary)"
                                                         />
                                                         <span className="gn-setup-field-hint">Direct mode only. Leave blank to share the primary connection's PAT. ⚠ Stored in the .pbix file — prefer Proxy mode for production.</span>
@@ -3598,6 +3630,7 @@ WITH scoped AS (
                                     type="text"
                                     value={draft.supervisorEndpoint}
                                     onChange={e => setField("supervisorEndpoint", e.target.value)}
+                                    onBlur={e => { const t = e.target.value.replace(/[ \s]+/g, "").trim(); if (t !== e.target.value) setField("supervisorEndpoint", t); }}
                                     placeholder="https://dbc-xxx.cloud.databricks.com/serving-endpoints/dwd-supervisor/invocations"
                                 />
                             </FieldRow>

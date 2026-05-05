@@ -8082,3 +8082,49 @@
         .gn-space-compare-toggle { display: none; } /* compare needs width */
     }
 }
+
+/* Wave 30 cycle 5 — Windows High Contrast / forced-colors support.
+   Without this block, every coloured capsule, status dot, and pill
+   collapses to the user's single forced colour and becomes
+   indistinguishable. We add explicit borders to controls (so they keep
+   their click-target shape under forced colours), set focus outlines to
+   the system Highlight colour, and opt the semantic status dots out of
+   forced-colour adjustment so red/amber/green still mean what they mean. */
+@media (forced-colors: active) {
+    .gn-pill,
+    .gn-btn,
+    .gn-send,
+    .gn-feedback-btn,
+    .gn-header-tab,
+    .gn-modal,
+    .gn-setup-step-modal,
+    .gn-setup-modal,
+    .gn-card,
+    .gn-bubble {
+        border: 1px solid CanvasText;
+    }
+    .gn-header-tab--active {
+        border: 2px solid Highlight;
+    }
+    :focus-visible,
+    .gn-btn:focus,
+    .gn-send:focus,
+    .gn-input:focus,
+    .gn-pill:focus,
+    .gn-feedback-btn:focus {
+        outline: 2px solid Highlight;
+        outline-offset: 2px;
+    }
+    /* Status indicator semantic colours must survive forced-colors. */
+    .gn-status-dot,
+    .gn-proxy-banner-dot,
+    .gn-proxy-banner-dot--ok,
+    .gn-proxy-banner-dot--warn,
+    .gn-proxy-banner-dot--error,
+    .gn-confidence-entry-dot,
+    .gn-trend-up,
+    .gn-trend-down,
+    .gn-trend-flat {
+        forced-color-adjust: none;
+    }
+}

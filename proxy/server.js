@@ -575,7 +575,7 @@ function isTransientNetError(err) {
     return /econnreset|epipe|etimedout|socket hang up/.test(msg);
 }
 
-function _databricksRequestOnce(profile, method, urlPath, body) {
+function _databricksRequestOnce(profile, method, urlPath, body, requestId) {
     return new Promise(async (resolve, reject) => {
         let token;
         try {
@@ -604,6 +604,10 @@ function _databricksRequestOnce(profile, method, urlPath, body) {
             headers: {
                 'Authorization': `Bearer ${token}`,
                 'Content-Type': 'application/json',
+                // Wave 30 cycle 5 — propagate X-Request-Id downstream so the
+                // visual → proxy → Databricks chain is correlatable in DBR
+                // request logs (Wave 28 tripwire was incomplete; this closes it).
+                ...(requestId ? { 'X-Request-Id': String(requestId).slice(0, 80) } : {}),
                 ...(bodyStr ? { 'Content-Length': Buffer.byteLength(bodyStr) } : {})
             },
             timeout: 35000,
@@ -615,15 +619,25 @@ function _databricksRequestOnce(profile, method, urlPath, body) {
             resp.on('data', c => chunks.push(c));
             resp.on('end', () => {
                 const raw = Buffer.concat(chunks).toString('utf8');
+                // Wave 30 cycle 5 — defence-in-depth token redaction. Strip
+                // any inadvertent echo of Bearer / dapi / Authorization
+                // before the body slice flows into the propagated Error
+                // message. Some Databricks 4xx paths reflect inbound headers
+                // back in the response body — without this they could surface
+                // in the visual's chat bubble.
+                const safeRaw = raw
+                    .replace(/dapi[A-Fa-f0-9]{8,}/g, 'dapi[redacted]')
+                    .replace(/Bearer\s+[A-Za-z0-9._\-]+/gi, 'Bearer [redacted]')
+                    .replace(/(["']?[Aa]uthorization["']?\s*[:=]\s*)[^\s,"'}]+/g, '$1[redacted]');
                 try {
                     const json = JSON.parse(raw);
                     if (resp.statusCode >= 200 && resp.statusCode < 300) {
                         resolve(json);
                     } else {
-                        reject(new Error(`Databricks ${resp.statusCode}: ${raw.slice(0, 400)}`));
+                        reject(new Error(`Databricks ${resp.statusCode}: ${safeRaw.slice(0, 400)}`));
                     }
                 } catch {
-                    reject(new Error(`Non-JSON from Databricks (${resp.statusCode}): ${raw.slice(0, 200)}`));
+                    reject(new Error(`Non-JSON from Databricks (${resp.statusCode}): ${safeRaw.slice(0, 200)}`));
                 }
             });
         });
@@ -642,7 +656,7 @@ function _databricksRequestOnce(profile, method, urlPath, body) {
  * server is unsafe. Long-poll callers (e.g. message status) only ever GET,
  * so this fully covers the AI Insights stale-keep-alive failure mode.
  */
-async function databricksRequest(profile, method, urlPath, body) {
+async function databricksRequest(profile, method, urlPath, body, requestId) {
     const upper = String(method || '').toUpperCase();
     // 429 retry-with-exponential-backoff. Genie enforces ~5 req/min/workspace;
     // supervisor fan-out across 3-4 helpers reliably trips this on the second
@@ -653,7 +667,7 @@ async function databricksRequest(profile, method, urlPath, body) {
     let attempt = 0;
     for (;;) {
         try {
-            return await _databricksRequestOnce(profile, method, urlPath, body);
+            return await _databricksRequestOnce(profile, method, urlPath, body, requestId);
         } catch (rawErr) {
             /** @type {any} */
             const err = rawErr;
@@ -671,7 +685,7 @@ async function databricksRequest(profile, method, urlPath, body) {
                 // Brief pause so the keep-alive pool has a chance to drop the
                 // bad socket before we redial.
                 await new Promise(r => setTimeout(r, 250));
-                return _databricksRequestOnce(profile, method, urlPath, body);
+                return _databricksRequestOnce(profile, method, urlPath, body, requestId);
             }
             throw err;
         }
@@ -818,7 +832,16 @@ function sharedKeyMiddleware(req, res, next) {
     const required = cfg().sharedKey;
     if (!required || !String(required).trim()) return next();
     const provided = req.headers['x-genie-key'];
-    if (provided && String(provided) === String(required)) return next();
+    // Wave 30 cycle 5 — constant-time comparison (see /admin/health-summary
+    // for rationale). Required > provided length never matches; same direct fail.
+    if (provided) {
+        try {
+            const cryptoMod = require('crypto');
+            const a = Buffer.from(String(provided), 'utf8');
+            const b = Buffer.from(String(required), 'utf8');
+            if (a.length === b.length && cryptoMod.timingSafeEqual(a, b)) return next();
+        } catch { /* fall through to 401 */ }
+    }
     return res.status(401).json({
         error: 'Missing or invalid X-Genie-Key header. Set the Proxy Shared Key in the visual format pane.'
     });
@@ -867,6 +890,10 @@ app.use('/bedrock', rateLimitMiddleware);
 // sharedKey gates auth; rate-limit caps damage post-auth.
 app.use('/feedback', rateLimitMiddleware);
 app.use('/history', rateLimitMiddleware);
+// Wave 30 cycle 5 — /admin endpoints are gated by sharedKey but were not
+// rate-limited, leaving the same key as a brute-force target. Apply the
+// rate limit here too so a runaway probe can't spam /admin/health-summary.
+app.use('/admin', rateLimitMiddleware);
 
 // Wave 28 — X-Request-Id correlation. Visual sets `X-Request-Id` on every
 // outbound request; we echo it back in the response so the visual + proxy
@@ -992,7 +1019,19 @@ app.get('/admin/health-summary', (req, res) => {
     const expected = process.env.PROXY_SHARED_KEY || c.sharedKey;
     if (expected) {
         const provided = req.headers['x-genie-key'];
-        if (provided !== expected) {
+        // Wave 30 cycle 5 — constant-time comparison closes a timing oracle
+        // on the shared key. Plain `!==` leaks per-byte equality timing,
+        // measurable over enough probes; timingSafeEqual normalizes work.
+        // Lengths must match before comparison; mismatching lengths is a
+        // direct fail (and itself a length-only oracle, which is acceptable).
+        let ok = false;
+        try {
+            const cryptoMod = require('crypto');
+            const a = Buffer.from(String(provided || ''), 'utf8');
+            const b = Buffer.from(String(expected), 'utf8');
+            ok = a.length === b.length && cryptoMod.timingSafeEqual(a, b);
+        } catch { ok = false; }
+        if (!ok) {
             return res.status(401).json({ error: 'Unauthorized' });
         }
     }
@@ -1209,7 +1248,8 @@ app.post('/assistant/conversations/start', async (req, res) => {
         const data = await databricksRequest(
             resolved.profile, 'POST',
             `/api/2.0/genie/spaces/${targetSpaceId}/start-conversation`,
-            { content: fullContent }
+            { content: fullContent },
+            req.requestId  // Wave 30 cycle 5 — propagate correlation id downstream
         );
         const convId = data.conversation_id ?? data.conversation?.id;
         storeConversation(convId, targetSpaceId, resolved.name);
@@ -1241,7 +1281,8 @@ app.post('/assistant/conversations/:conversationId/messages', async (req, res) =
         const data = await databricksRequest(
             resolved.profile, 'POST',
             `/api/2.0/genie/spaces/${targetSpaceId}/conversations/${conversationId}/messages`,
-            { content: fullContent }
+            { content: fullContent },
+            req.requestId  // Wave 30 cycle 5 — propagate correlation id downstream
         );
         storeConversation(conversationId, targetSpaceId, resolved.name);
         console.log(`[send] profile=${resolved.name} space=${targetSpaceId} conv=${conversationId}`);

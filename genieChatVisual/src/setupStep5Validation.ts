@@ -236,12 +236,62 @@ function validateSectionF(d: SetupDraft): FieldValidation[] {
     return out;
 }
 
+// Wave 30 cycle 5 — Section H structural pre-checks. The CTE preamble is
+// the highest-blast-radius field in setup (injected into every Genie
+// request), so flag obvious syntax / variable-mismatch issues before save.
+function validateSectionH(d: SetupDraft): FieldValidation[] {
+    const out: FieldValidation[] = [];
+    const cte = String((d as any).sqlCtePreamble || "").trim();
+    const rlsHint = !!(d as any).sqlRlsHintEnabled;
+    if (!cte) return out;
+
+    if (!/^with\b/i.test(cte)) {
+        out.push({
+            name: "sqlCtePreamble" as keyof SetupDraft,
+            severity: "warn",
+            message: "CTE preamble should start with WITH (case-insensitive). Genie will append a SELECT after this — non-WITH prefixes usually break.",
+        });
+    }
+    if (/;\s*$/.test(cte)) {
+        out.push({
+            name: "sqlCtePreamble" as keyof SetupDraft,
+            severity: "warn",
+            message: "CTE preamble ends with a semicolon. Remove it — the runtime concatenates SELECT… after, which would produce a syntax error.",
+        });
+    }
+    const tokens = (cte.match(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g) || []).map(t => t.replace(/\{\{|\}\}|\s/g, ""));
+    const documented = new Set(["role", "user", "viewer"]);
+    const undocumented = tokens.filter(t => !documented.has(t));
+    if (undocumented.length) {
+        out.push({
+            name: "sqlCtePreamble" as keyof SetupDraft,
+            severity: "warn",
+            message: `Unknown template variables: ${undocumented.slice(0, 3).join(", ")}. Documented ones are {{role}}, {{user}}, {{viewer}}.`,
+        });
+    }
+    if (tokens.includes("role") && !rlsHint) {
+        out.push({
+            name: "sqlRlsHintEnabled" as keyof SetupDraft,
+            severity: "info",
+            message: "CTE references {{role}} but RLS hint is OFF. The viewer role will not be injected at runtime.",
+        });
+    }
+    if (!tokens.includes("role") && rlsHint) {
+        out.push({
+            name: "sqlRlsHintEnabled" as keyof SetupDraft,
+            severity: "info",
+            message: "RLS hint is ON but CTE never references {{role}}. The injection will be a no-op until you reference the variable.",
+        });
+    }
+    return out;
+}
+
 const VALIDATORS: Record<SectionValidation["section"], (d: SetupDraft) => FieldValidation[]> = {
     "0": validateSection0,
     "A": validateSectionA,
     "B": validateSectionB,
     "C": validateSectionC,
-    "H": () => [],  // Section H: SQL config — no mandatory fields, validation is advisory only
+    "H": validateSectionH,
     "D": validateSectionD,
     "E": validateSectionE,
     "F": validateSectionF,
