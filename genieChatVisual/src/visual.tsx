@@ -60,9 +60,10 @@ import {
     stripStatusGlyphs,
     Tone
 } from "./rendering/insightsTone";
-import { getMetricTone } from "./rendering/metricDirections";
+import { getMetricTone, parseMetricDirectionsJson, migrateLegacyMetricDirectionRules } from "./rendering/metricDirections";
 import { SetupDraft, setupDraftFromSettings } from "./setupDraft";
 import { SetupStep5, countCustomisedTotal, countDirtyVsBaseline } from "./setupStep5";
+import { SetupWizard, shouldShowWizard, WizardDraft } from "./setupWizard";
 import {
     ALL_FILTER_VALUE,
     AREA_PROMPTS,
@@ -77,6 +78,7 @@ import {
     buildInsightsStagePrompts,
     buildHybridInsightsStagePrompts,
     parseCustomSections,
+    getDisabledTrendPillSectionTitles,
     buildLinePoints,
     buildLocalHomeModel,
     CHART_OPTIONS,
@@ -158,6 +160,12 @@ interface InsightsRenderOptions {
     generatedAt?: number;
     sourceLabel?: string;
     showProvenanceFooter?: boolean;
+    /** Wave 33 — UPPER-CASED section titles for which the renderer must
+     *  suppress trend pills (author opted out via `disableTrendPills: true`
+     *  on a HybridCustomSection). Threaded into `InlineMetricRules` per
+     *  call so `inlineFormat` can short-circuit pill emission for that
+     *  section's body without changing pill behavior elsewhere. */
+    disabledTrendPillSections?: Set<string>;
 }
 
 interface ParsedSessionLogEntry {
@@ -3080,7 +3088,9 @@ function App(props: AppProps) {
                                                                 legacyMetricDirectionRules: props.settings.metricDirectionRules,
                                                                 generatedAt: insightsGeneratedAtMap[space.key],
                                                                 sourceLabel: space.genieConfig.assistantProfile || props.settings.assistantProfile || "default",
-                                                                showProvenanceFooter: props.settings.insightsShowProvenanceFooter
+                                                                showProvenanceFooter: props.settings.insightsShowProvenanceFooter,
+                                                                // Wave 33 — per-section pill opt-out from custom-section authors.
+                                                                disabledTrendPillSections: getDisabledTrendPillSectionTitles(props.settings.insightsCustomSections)
                                                             })
                                                         ) : (
                                                             <div className="gn-insights-compare-empty">
@@ -3129,7 +3139,9 @@ function App(props: AppProps) {
                                                     legacyMetricDirectionRules: props.settings.metricDirectionRules,
                                                     generatedAt: insightsGeneratedAtMap[activeSpaceKey],
                                                     sourceLabel: activeSpace?.genieConfig.assistantProfile || props.settings.assistantProfile || "default",
-                                                    showProvenanceFooter: props.settings.insightsShowProvenanceFooter
+                                                    showProvenanceFooter: props.settings.insightsShowProvenanceFooter,
+                                                    // Wave 33 — per-section pill opt-out from custom-section authors.
+                                                    disabledTrendPillSections: getDisabledTrendPillSectionTitles(props.settings.insightsCustomSections)
                                                 })}
                                             </>
                                         )}
@@ -3715,7 +3727,49 @@ function App(props: AppProps) {
                                     )}
                                 </>
                             )}
-                            {setupPanelVisible && (
+                            {setupPanelVisible && shouldShowWizard(props.settings, activeGenieConfig) && (
+                                // Wave 32 Phase 1 — first-time setup wizard.
+                                // Renders in place of the legacy SetupPanel for brand-new
+                                // visuals (no spaceId, wizardDismissed=false). Existing
+                                // configured visuals never see this branch — shouldShowWizard
+                                // returns false the moment spaceId or (host+token) is set.
+                                <SetupWizard
+                                    onCommit={(draft: WizardDraft) => {
+                                        // Phase 1: persist the 3 connect fields + chosen
+                                        // backend. Validate is stubbed; commit just writes
+                                        // the draft so subsequent renders see a configured
+                                        // visual and the wizard self-gates off. Phase 2 will
+                                        // expand this to a full registry-driven payload.
+                                        const cfgPayload: Record<string, unknown> = {
+                                            host: draft.host,
+                                            token: draft.token,
+                                            spaceId: draft.spaceId
+                                        };
+                                        if (draft.connectionMode) {
+                                            cfgPayload.connectionMode = draft.connectionMode;
+                                        }
+                                        props.host.persistProperties({
+                                            merge: [{
+                                                objectName: "genieSettings",
+                                                selector: null,
+                                                properties: cfgPayload
+                                            }]
+                                        });
+                                    }}
+                                    onSkip={() => {
+                                        // Persist wizardDismissed=true so the wizard never
+                                        // re-appears for this visual instance.
+                                        props.host.persistProperties({
+                                            merge: [{
+                                                objectName: "genieSettings",
+                                                selector: null,
+                                                properties: { wizardDismissed: true }
+                                            }]
+                                        });
+                                    }}
+                                />
+                            )}
+                            {setupPanelVisible && !shouldShowWizard(props.settings, activeGenieConfig) && (
                                 <SetupPanel
                                     settings={props.settings}
                                     status={computeConnectionStatus(props.settings, props.configIssues, props.configWarnings)}
@@ -5400,6 +5454,38 @@ const INLINE_REGEX = new RegExp(
 export interface InlineMetricRules {
     structured?: string;
     legacy?: string;
+    /** Wave 33 — UPPER-CASED section titles where pills must be suppressed
+     *  per author opt-out (`disableTrendPills: true` on a custom section).
+     *  Checked alongside the built-in SECTIONS_WITHOUT_TREND_PILLS set. */
+    disabledSections?: Set<string>;
+}
+
+// Wave 33 — fuzzy metric-name aliases. When the upstream metric-rule lookup
+// returns no match, but the candidate metric name (text immediately before
+// the pill) matches one of these well-known finance/ops phrases, we render
+// the pill with a low-confidence neutral tone (grey). Signals to the reader
+// that the value is *being tracked* even though no semantic rule was bound.
+//
+// ADDITION-ONLY: this only triggers in the rule-aware branch of
+// pillColorClass (when `rules` was supplied) AND when no concrete rule
+// matched. It never overrides an existing match.
+const FUZZY_METRIC_ALIASES: ReadonlyArray<RegExp> = [
+    // YoY %, Year over Year, growth %, growth rate
+    /\b(yo[\s-]?y|year[\s-]?over[\s-]?year|growth(?:\s+(?:%|rate|percent))?)\b/i,
+    // Change vs Plan / Budget / Forecast / Target → variance %
+    /\bchange\s+vs\.?\s+(plan|budget|forecast|target)\b/i,
+    /\bvariance(?:\s+(?:%|to|vs\.?))?\b/i,
+    // QoQ / MoM / WoW deltas
+    /\b(qo[\s-]?q|mo[\s-]?m|wo[\s-]?w)\b/i,
+    // vs prior / vs LY / vs last (year|period|quarter|month)
+    /\bvs\.?\s+(prior|ly|last\s+(?:year|period|quarter|month))\b/i,
+    // delta / Δ (caller may pass either)
+    /\b(delta|change\s+%|pct\s+change)\b/i,
+];
+
+function matchesFuzzyAlias(metricName: string): boolean {
+    if (!metricName) return false;
+    return FUZZY_METRIC_ALIASES.some(re => re.test(metricName));
 }
 
 // Heuristic: extract the metric name candidate from the text immediately
@@ -5441,17 +5527,140 @@ function pillColorClass(physicalDir: "up" | "down" | "flat", text: string, pillI
         structuredJson: rules.structured,
         legacyText: rules.legacy,
     });
-    if (!tone.matchedRule) return `gn-trend-pill gn-trend-${physicalDir}`;
+    // Wave 33 — fuzzy alias fallback. When the metric name didn't bind to a
+    // concrete rule but it reads like a well-known delta phrase ("YoY %",
+    // "change vs plan", "variance %"), render with a low-confidence neutral
+    // pill so the reader sees CONSISTENT pill chrome across the section even
+    // though the semantic tone is unknown. Existing rule-matched and no-rule
+    // physical-mapping paths are unchanged.
+    if (!tone.matchedRule) {
+        if (matchesFuzzyAlias(metricName) || matchesFuzzyAlias(text.slice(Math.max(0, pillIndex - 60), pillIndex))) {
+            return "gn-trend-pill gn-trend-flat";
+        }
+        return `gn-trend-pill gn-trend-${physicalDir}`;
+    }
     if (tone.semanticTone === "good") return "gn-trend-pill gn-trend-up";
     if (tone.semanticTone === "bad") return "gn-trend-pill gn-trend-down";
     return `gn-trend-pill gn-trend-${physicalDir}`;
 }
 
+// Wave 33 — extract every metric name + alias from the rules sources, ready
+// for substring matching. Names are kept in their original casing so the
+// regex assembled below can be case-insensitive (`i` flag) without altering
+// the source text. Order is preserved from JSON for deterministic
+// match priority.
+function extractRuleMetricNames(structuredJson?: string, legacyText?: string): string[] {
+    const names: string[] = [];
+    const seen = new Set<string>();
+    const push = (raw: string) => {
+        const trimmed = raw.trim();
+        if (!trimmed) return;
+        const key = trimmed.toLowerCase();
+        if (seen.has(key)) return;
+        seen.add(key);
+        names.push(trimmed);
+    };
+    for (const rule of parseMetricDirectionsJson(structuredJson)) {
+        push(rule.name);
+        if (rule.aliases) for (const a of rule.aliases) push(a);
+    }
+    for (const rule of migrateLegacyMetricDirectionRules(legacyText)) {
+        push(rule.name);
+        if (rule.aliases) for (const a of rule.aliases) push(a);
+    }
+    // Sort by length desc so multi-word names match before their substrings
+    // ("Days to Ship" before "Days"). Avoids the regex engine binding the
+    // shorter name first on greedy alternation.
+    return names.sort((a, b) => b.length - a.length);
+}
+
+// Wave 33 — neutral-pill fallback. Scans `slice` for occurrences of any
+// rule-known metric name immediately followed by a measurement-shaped value
+// (e.g., `Sales: $12K`, `Margin is 8.4%`, `Return Rate at 4.2%`). When found,
+// wraps the value in a neutral grey pill — signalling that the metric is
+// TRACKED even though no prior-period delta was emitted by the model. The
+// metric name itself stays as plain prose with bold spans preserved.
+//
+// Conservative on purpose:
+//   - Only fires when `ruleNames` is non-empty (caller already gated on
+//     `metricRules` + `!suppressTrends`).
+//   - Requires a separator (`:` / ` is ` / ` was ` / ` at ` / ` of ` / `=`
+//     / `→` / `:` / `–` / em-dash) between the name and the value to avoid
+//     false positives on metric names that simply appear in prose.
+//   - Value must satisfy `isMeasurementNumber` (currency, %, K/M/B, sign,
+//     pp, decimal) — bare integers and bare years are still rejected.
+//   - Numbers already inside an INLINE_REGEX match cannot reach this
+//     function (caller routes only uncovered slices here).
+function decorateNeutralRulePills(slice: string, ruleNames: string[]): React.ReactNode {
+    if (!slice || ruleNames.length === 0) return parseBold(slice);
+    // Build one alternation of escaped names. Word boundary on each side
+    // keeps `Sales` from matching `WholesaleSales`. Whitespace inside multi-
+    // word names becomes \s+ so spacing in the source is forgiving.
+    const escaped = ruleNames
+        .map(n => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+"))
+        .join("|");
+    const NEUTRAL_RE = new RegExp(
+        // Group 1: metric name (case-insensitive). Group 2: separator.
+        // Group 3: candidate measurement value.
+        `\\b(${escaped})\\b\\s*(:|=|→|–|—|\\bis\\b|\\bwas\\b|\\bat\\b|\\bof\\b)\\s*([+-]?[$€£₹¥]?\\d[\\d,.]*(?:%|pp|[KMBT])?)`,
+        "gi"
+    );
+    const out: React.ReactNode[] = [];
+    let cursor = 0;
+    let m: RegExpExecArray | null;
+    NEUTRAL_RE.lastIndex = 0;
+    while ((m = NEUTRAL_RE.exec(slice)) !== null) {
+        const value = m[3];
+        if (!isMeasurementNumber(value)) continue;
+        if (m.index > cursor) {
+            out.push(<React.Fragment key={`np-pre-${cursor}`}>{parseBold(slice.slice(cursor, m.index))}</React.Fragment>);
+        }
+        // Re-emit name + separator + space verbatim, then wrap value in pill.
+        const valueStart = m.index + m[0].length - value.length;
+        out.push(
+            <React.Fragment key={`np-name-${m.index}`}>
+                {parseBold(slice.slice(m.index, valueStart))}
+                <span className="gn-trend-pill gn-trend-flat" data-source="ai" data-pill-source="neutral-fallback">
+                    <TrendPyramid direction="flat" />{value}
+                </span>
+            </React.Fragment>
+        );
+        cursor = m.index + m[0].length;
+    }
+    if (cursor === 0) return parseBold(slice);
+    if (cursor < slice.length) {
+        out.push(<React.Fragment key={`np-post-${cursor}`}>{parseBold(slice.slice(cursor))}</React.Fragment>);
+    }
+    return <>{out}</>;
+}
+
 function inlineFormat(text: string, sectionTitle?: string, metricRules?: InlineMetricRules): React.ReactNode {
     const sourceText = normaliseDirectionalGlyphs(text);
-    const suppressTrends = sectionTitle
-        ? SECTIONS_WITHOUT_TREND_PILLS.has(sectionTitle.trim().toUpperCase())
+    // Wave 33 — combine the built-in suppressed-section list with the
+    // author-supplied per-custom-section opt-out (`disableTrendPills: true`).
+    // Either one suppresses pills for this body verbatim — same effect, two
+    // sources. ADDITION-ONLY: an undefined `disabledSections` set keeps the
+    // pre-Wave-33 behavior intact.
+    const upperTitle = sectionTitle ? sectionTitle.trim().toUpperCase() : "";
+    const suppressTrends = upperTitle
+        ? (SECTIONS_WITHOUT_TREND_PILLS.has(upperTitle)
+            || (metricRules?.disabledSections?.has(upperTitle) ?? false))
         : false;
+
+    // Wave 33 — pre-build the rule-known metric-name list once. Used by the
+    // neutral-pill fallback to detect "matched rule + no prior-period delta"
+    // values that should still be pilled (grey, no arrow) for VISUAL
+    // CONSISTENCY across sections. Skip when pills are suppressed for this
+    // section, or when no rules were supplied at all (purest happy-path).
+    const ruleNames = (!suppressTrends && metricRules)
+        ? extractRuleMetricNames(metricRules.structured, metricRules.legacy)
+        : [];
+    const renderPlainSlice = (slice: string, key: string): React.ReactNode => {
+        if (suppressTrends || ruleNames.length === 0) {
+            return <React.Fragment key={key}>{parseBold(slice)}</React.Fragment>;
+        }
+        return <React.Fragment key={key}>{decorateNeutralRulePills(slice, ruleNames)}</React.Fragment>;
+    };
 
     // Reset shared regex state — /g flag makes RegExp.lastIndex stateful
     // across calls; without this reset, sequential inlineFormat() calls
@@ -5464,7 +5673,7 @@ function inlineFormat(text: string, sectionTitle?: string, metricRules?: InlineM
 
     while ((match = inlineRegex.exec(sourceText)) !== null) {
         if (match.index > lastIndex) {
-            parts.push(<React.Fragment key={`raw-${lastIndex}`}>{parseBold(sourceText.slice(lastIndex, match.index))}</React.Fragment>);
+            parts.push(renderPlainSlice(sourceText.slice(lastIndex, match.index), `raw-${lastIndex}`));
         }
 
         if (match[2] !== undefined) {
@@ -5583,10 +5792,21 @@ function inlineFormat(text: string, sectionTitle?: string, metricRules?: InlineM
     }
 
     if (lastIndex < text.length) {
-        parts.push(<React.Fragment key={`raw-${lastIndex}`}>{parseBold(sourceText.slice(lastIndex))}</React.Fragment>);
+        parts.push(renderPlainSlice(sourceText.slice(lastIndex), `raw-${lastIndex}`));
     }
 
-    return parts.length > 0 ? <>{parts}</> : parseBold(sourceText);
+    // Wave 33 — when no INLINE_REGEX matches fired AND we have rule-known
+    // metric names, give the entire text one shot at the neutral-pill
+    // decorator (the post-loop branch above only fires when at least one
+    // pill was emitted). Preserves the legacy `parseBold(sourceText)` final
+    // fallback when no rules / no decoration.
+    if (parts.length === 0) {
+        if (!suppressTrends && ruleNames.length > 0) {
+            return <>{decorateNeutralRulePills(sourceText, ruleNames)}</>;
+        }
+        return parseBold(sourceText);
+    }
+    return <>{parts}</>;
 }
 
 
@@ -5831,8 +6051,16 @@ function renderSectionBody(body: string, sectionTitle?: string, options?: Insigh
     if (!body) return null;
     // Wave 24: extract metric-direction rules from render options so the
     // pill colorizer can flip tone for lower-is-better metrics.
-    const metricRules: InlineMetricRules | undefined = (options?.metricDirectionsJson || options?.legacyMetricDirectionRules)
-        ? { structured: options.metricDirectionsJson, legacy: options.legacyMetricDirectionRules }
+    // Wave 33: also forward the per-section `disableTrendPills` opt-out set so
+    // `inlineFormat` can suppress pills for author-flagged custom sections.
+    const hasRules = Boolean(options?.metricDirectionsJson || options?.legacyMetricDirectionRules);
+    const hasDisabledSet = Boolean(options?.disabledTrendPillSections && options.disabledTrendPillSections.size > 0);
+    const metricRules: InlineMetricRules | undefined = (hasRules || hasDisabledSet)
+        ? {
+            structured: options?.metricDirectionsJson,
+            legacy: options?.legacyMetricDirectionRules,
+            disabledSections: options?.disabledTrendPillSections
+        }
         : undefined;
 
     // Wave 22 cycle 5b: detect "assumption-only" empty sections — when the
@@ -6115,4 +6343,8 @@ export const __insightsRenderForTest = {
     // Wave 24 — metric-direction pill helpers exposed for unit testing only.
     metricNameBeforePill,
     pillColorClass,
+    // Wave 33 — neutral-pill fallback + fuzzy alias helpers exposed for tests.
+    extractRuleMetricNames,
+    decorateNeutralRulePills,
+    matchesFuzzyAlias,
 };

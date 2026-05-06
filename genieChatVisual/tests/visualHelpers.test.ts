@@ -85,6 +85,8 @@ import {
     type FormatRule,
     type ChartSeriesPoint,
     type ChartRange,
+    parseCustomSections,
+    getDisabledTrendPillSectionTitles,
 } from '../src/visualHelpers';
 import type { ContextSummary, FilterDimension } from '../src/contextBuilder';
 import type { GenieMessage } from '../src/genie';
@@ -1311,5 +1313,52 @@ describe('formatDateLocale + formatTimeLocale', () => {
         const a = formatDateLocale(ts, 'en-US');
         const b = formatDateLocale(new Date(ts), 'en-US');
         expect(a).toBe(b);
+    });
+});
+
+// ── Wave 33 — disableTrendPills opt-out plumbing ─────────────────────────────
+
+describe('Wave 33 — parseCustomSections + getDisabledTrendPillSectionTitles', () => {
+    it('parseCustomSections preserves disableTrendPills=true', () => {
+        const json = JSON.stringify([
+            { name: 'Customer Pulse', instruction: 'Summarise sentiment', disableTrendPills: true },
+            { name: 'Inventory Watch', instruction: 'Stock-out risks' }
+        ]);
+        const parsed = parseCustomSections(json);
+        expect(parsed).toHaveLength(2);
+        expect(parsed[0].disableTrendPills).toBe(true);
+        // Default: undefined when not explicitly true (NOT false — keeps payload lean).
+        expect(parsed[1].disableTrendPills).toBeUndefined();
+    });
+
+    it('parseCustomSections ignores non-true disableTrendPills values', () => {
+        const json = JSON.stringify([
+            { name: 'A', instruction: 'a', disableTrendPills: 'yes' },
+            { name: 'B', instruction: 'b', disableTrendPills: 1 },
+            { name: 'C', instruction: 'c', disableTrendPills: false },
+        ]);
+        const parsed = parseCustomSections(json);
+        expect(parsed).toHaveLength(3);
+        for (const s of parsed) expect(s.disableTrendPills).toBeUndefined();
+    });
+
+    it('getDisabledTrendPillSectionTitles returns UPPER-CASED names of opted-out sections', () => {
+        const json = JSON.stringify([
+            { name: 'Customer Pulse', instruction: 'x', disableTrendPills: true },
+            { name: 'inventory watch', instruction: 'y' },
+            { name: 'Quality Spotlight', instruction: 'z', disableTrendPills: true }
+        ]);
+        const set = getDisabledTrendPillSectionTitles(json);
+        expect(set.has('CUSTOMER PULSE')).toBe(true);
+        expect(set.has('QUALITY SPOTLIGHT')).toBe(true);
+        expect(set.has('INVENTORY WATCH')).toBe(false);
+        expect(set.size).toBe(2);
+    });
+
+    it('getDisabledTrendPillSectionTitles handles empty / malformed input safely', () => {
+        expect(getDisabledTrendPillSectionTitles('').size).toBe(0);
+        expect(getDisabledTrendPillSectionTitles(undefined).size).toBe(0);
+        expect(getDisabledTrendPillSectionTitles('not json').size).toBe(0);
+        expect(getDisabledTrendPillSectionTitles('{"not":"array"}').size).toBe(0);
     });
 });

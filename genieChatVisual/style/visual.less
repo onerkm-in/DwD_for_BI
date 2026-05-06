@@ -2508,6 +2508,21 @@
 }
 .gn-shell--light .gn-trend-flat { color: #666; }
 
+/* Wave 33 — neutral-fallback pill (matched-rule but no prior-period delta,
+ * or fuzzy-alias match). Same colour family as .gn-trend-flat but with a
+ * subtle dotted underline so authors can visually distinguish "tracked
+ * metric, no comparison" from "no-change measurement". A11y: title /
+ * aria-label are not added here because the text inside the pill (e.g.
+ * "$12K") is already the only signal — the underline is a chrome cue, not a
+ * semantic gate. */
+.gn-trend-pill[data-pill-source="neutral-fallback"] {
+    text-decoration: underline dotted rgba(170, 170, 170, 0.55);
+    text-underline-offset: 3px;
+}
+.gn-shell--light .gn-trend-pill[data-pill-source="neutral-fallback"] {
+    text-decoration-color: rgba(102, 102, 102, 0.45);
+}
+
 /* ── Bar chart ── */
 
 .gn-chart-bars {
@@ -8127,4 +8142,196 @@
     .gn-trend-flat {
         forced-color-adjust: none;
     }
+}
+
+// ─── Wave 32 Phase 1 — first-time setup wizard ────────────────────────────────
+// Minimal scaffold styling. Cards reuse the existing .gn-setup-card aesthetic
+// for visual continuity but we don't import those classes — keeps the wizard
+// self-contained so a CSS extraction later (Wave 33+) only touches this block.
+.gn-wizard {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 16px;
+    background: @gn-surface;
+    color: @gn-text;
+    font-family: inherit;
+}
+
+.gn-wizard-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    border-bottom: 1px solid @gn-border;
+    padding-bottom: 10px;
+}
+
+.gn-wizard-rail {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    gap: 12px;
+    align-items: center;
+}
+
+.gn-wizard-rail-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: @gn-text-muted;
+    text-transform: capitalize;
+
+    &.gn-wizard-rail-item--active {
+        color: var(--gn-accent, #2563eb);
+        font-weight: 600;
+    }
+    &.gn-wizard-rail-item--done {
+        color: @gn-text;
+    }
+}
+
+.gn-wizard-rail-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--gn-surface-muted, rgba(0, 0, 0, 0.05));
+    color: inherit;
+    font-size: 11px;
+    font-weight: 700;
+    .gn-wizard-rail-item--active & { background: var(--gn-accent, #2563eb); color: #fff; }
+    .gn-wizard-rail-item--done   & { background: var(--gn-success, #10b981); color: #fff; }
+}
+
+.gn-wizard-skip {
+    background: transparent;
+    border: 1px solid @gn-border;
+    border-radius: @gn-radius-sm;
+    padding: 4px 10px;
+    font-size: 12px;
+    color: @gn-text-muted;
+    cursor: pointer;
+    &:hover { color: @gn-text; border-color: var(--gn-accent, #2563eb); }
+}
+
+.gn-wizard-title {
+    font-size: 15px;
+    font-weight: 600;
+    margin: 0 0 4px 0;
+}
+
+.gn-wizard-subtitle {
+    font-size: 12.5px;
+    color: @gn-text-muted;
+    margin: 0 0 12px 0;
+}
+
+.gn-wizard-stub-note {
+    font-style: italic;
+    color: @gn-text-muted;
+}
+
+.gn-wizard-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 10px;
+}
+
+.gn-wizard-card {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 12px 14px;
+    border: 1px solid @gn-border;
+    border-radius: @gn-radius-sm;
+    background: @gn-surface;
+    color: @gn-text;
+    text-align: left;
+    cursor: pointer;
+    font-family: inherit;
+    transition: border-color 120ms ease, background 120ms ease, box-shadow 120ms ease;
+
+    &:hover { border-color: var(--gn-accent, #2563eb); background: var(--gn-accent-soft, rgba(37, 99, 235, 0.06)); }
+    &.gn-wizard-card--selected {
+        border-color: var(--gn-accent, #2563eb);
+        background: var(--gn-accent-soft, rgba(37, 99, 235, 0.08));
+        box-shadow: 0 0 0 2px var(--gn-accent-soft, rgba(37, 99, 235, 0.18));
+    }
+}
+
+.gn-wizard-card-title { font-size: 13px; font-weight: 600; }
+.gn-wizard-card-hint  { font-size: 11.5px; color: @gn-text-muted; line-height: 1.4; }
+
+.gn-wizard-form {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 10px;
+}
+
+.gn-wizard-label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+    color: @gn-text-muted;
+}
+
+.gn-wizard-input {
+    padding: 6px 8px;
+    border: 1px solid @gn-border;
+    border-radius: @gn-radius-sm;
+    font: inherit;
+    color: @gn-text;
+    background: @gn-surface;
+    &:focus { outline: 2px solid var(--gn-accent, #2563eb); outline-offset: 1px; }
+}
+
+.gn-wizard-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 12px;
+}
+
+.gn-wizard-checks {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.gn-wizard-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: @gn-text-muted;
+    &.gn-wizard-check--pass { color: var(--gn-success, #10b981); font-weight: 600; }
+    &.gn-wizard-check--fail { color: var(--gn-error, #dc2626); font-weight: 600; }
+}
+
+.gn-wizard-check-icon {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--gn-surface-muted, rgba(0, 0, 0, 0.05));
+    .gn-wizard-check--pass & { background: var(--gn-success, #10b981); color: #fff; }
+    .gn-wizard-check--fail & { background: var(--gn-error, #dc2626); color: #fff; }
+}
+
+.gn-wizard-done-banner {
+    padding: 14px;
+    border: 1px solid var(--gn-success, #10b981);
+    background: var(--gn-success-soft, rgba(16, 185, 129, 0.08));
+    border-radius: @gn-radius-sm;
 }

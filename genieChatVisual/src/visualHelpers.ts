@@ -841,6 +841,12 @@ export interface HybridCustomSection {
     name: string;
     /** Instruction text that tells the AI what to put in the section. */
     instruction: string;
+    /** Wave 33 — when true, the renderer suppresses trend pills (▲/▼/▬ +
+     *  green/red/grey) inside this section's body. Authors opt out when their
+     *  custom section emits non-directional values that the pill regex would
+     *  otherwise miscolour (e.g. cohort sizes, ratios, target counts). The flag
+     *  is purely a rendering hint — prompt assembly ignores it. */
+    disableTrendPills?: boolean;
 }
 
 /**
@@ -854,14 +860,39 @@ export function parseCustomSections(raw: string | undefined | null): HybridCusto
         const parsed = JSON.parse(raw);
         if (!Array.isArray(parsed)) return [];
         return parsed
-            .filter((s: unknown): s is { name?: unknown; instruction?: unknown } =>
+            .filter((s: unknown): s is { name?: unknown; instruction?: unknown; disableTrendPills?: unknown } =>
                 typeof s === "object" && s !== null)
-            .map(s => ({
-                name: String((s as { name?: unknown }).name ?? "").trim(),
-                instruction: String((s as { instruction?: unknown }).instruction ?? "").trim()
-            }))
+            .map(s => {
+                const src = s as { name?: unknown; instruction?: unknown; disableTrendPills?: unknown };
+                const out: HybridCustomSection = {
+                    name: String(src.name ?? "").trim(),
+                    instruction: String(src.instruction ?? "").trim()
+                };
+                // Wave 33 — only set the flag when explicitly true. Keeps
+                // serialised output clean for sections that never opted out.
+                if (src.disableTrendPills === true) out.disableTrendPills = true;
+                return out;
+            })
             .filter(s => s.name && s.instruction);
     } catch { return []; }
+}
+
+/**
+ * Wave 33 — derive the set of section titles (UPPER-CASED to match the
+ * renderer's normalised heading) where trend pills should be suppressed
+ * because the author opted out via `disableTrendPills: true`.
+ *
+ * Pure helper — caller passes the raw `insightsCustomSections` JSON; we
+ * return a `Set<string>` ready to be threaded into `InsightsRenderOptions`
+ * → `InlineMetricRules`. Empty/malformed input yields an empty set, never
+ * throws.
+ */
+export function getDisabledTrendPillSectionTitles(raw: string | undefined | null): Set<string> {
+    const out = new Set<string>();
+    for (const s of parseCustomSections(raw)) {
+        if (s.disableTrendPills) out.add(s.name.trim().toUpperCase());
+    }
+    return out;
 }
 
 /**

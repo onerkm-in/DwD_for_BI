@@ -250,6 +250,14 @@ export interface GenieVisualSettings {
     genieExampleSqlsJson: string;
     /** Epoch ms of the last Push-to-AI write. 0 = never written through. */
     lastSpaceSyncAt: number;
+    // Wave 32 — first-time setup wizard
+    /** Set true once the author dismisses the first-time-setup wizard via
+     *  the Skip button. Defaults to false; once true the wizard is never
+     *  shown again on this visual instance. Additive — existing visuals
+     *  with no persisted value default to false but never see the wizard
+     *  because they already have spaceId populated (gating defends both
+     *  ways). */
+    wizardDismissed: boolean;
 }
 
 // ─── Group 1 · Connection ──────────────────────────────────────────────────────
@@ -975,6 +983,33 @@ class DeveloperGroup extends FormattingSettingsGroup {
     ];
 }
 
+// ─── Group 7b · Advanced (hidden, internal flags) ────────────────────────────
+// Internal toggles that aren't surfaced in the format pane. Each slice is a
+// primitive backing store for an in-visual UX decision (e.g. "did the author
+// dismiss the first-time wizard?"). visible:false at the group level so the
+// format pane never lists these — they are read/written by visual.tsx via
+// host.persistProperties only.
+class AdvancedGroup extends FormattingSettingsGroup {
+    name = "advanced";
+    displayName = "Advanced (internal)";
+    description = "Internal flags managed by the in-visual UI.";
+    visible = false;
+
+    // Wave 32 — first-time setup wizard dismissal flag.
+    // True once the author skipped the wizard. Drives gating in App so the
+    // wizard never re-appears on subsequent renders. Defaults to false; the
+    // wizard self-gates via spaceId/host being unset, so existing visuals
+    // never see it even with this flag at its default.
+    wizardDismissed = new formattingSettings.ToggleSwitch({
+        name: "wizardDismissed",
+        displayName: "First-time wizard dismissed",
+        description: "True once the author skipped the first-time setup wizard.",
+        value: false
+    });
+
+    slices = [this.wizardDismissed];
+}
+
 // ─── Group 8 · Genie Space Sync (Section G) ──────────────────────────────────
 // Local edits to upstream Genie space text_instructions / sample_questions /
 // example_question_sqls — round-tripped through persistProperties as JSON
@@ -1289,6 +1324,7 @@ class GenieSettingsCard extends FormattingSettingsCompositeCard {
     header          = new HeaderGroup({} as any);
     knowledgeBase   = new KnowledgeBaseGroup({} as any);
     developer       = new DeveloperGroup({} as any);
+    advanced        = new AdvancedGroup({} as any);
     genieSpaceSync  = new GenieSpaceSyncGroup({} as any);
 
     // All groups must stay in this array so the Power BI formatting service walks
@@ -1307,6 +1343,7 @@ class GenieSettingsCard extends FormattingSettingsCompositeCard {
         this.header,
         this.knowledgeBase,
         this.developer,
+        this.advanced,
         this.genieSpaceSync
     ];
 }
@@ -1447,7 +1484,9 @@ export function toGenieVisualSettings(model: VisualFormattingSettingsModel): Gen
         genieTextInstructionsJson: g.genieSpaceSync.genieTextInstructionsJson.value,
         genieSampleQuestionsJson:  g.genieSpaceSync.genieSampleQuestionsJson.value,
         genieExampleSqlsJson:      g.genieSpaceSync.genieExampleSqlsJson.value,
-        lastSpaceSyncAt:           Math.max(0, parseInt(String(g.genieSpaceSync.lastSpaceSyncAt.value ?? 0), 10) || 0)
+        lastSpaceSyncAt:           Math.max(0, parseInt(String(g.genieSpaceSync.lastSpaceSyncAt.value ?? 0), 10) || 0),
+        // Wave 32 — first-time setup wizard dismissal
+        wizardDismissed:           g.advanced.wizardDismissed.value
     };
 }
 

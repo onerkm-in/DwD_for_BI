@@ -452,6 +452,39 @@ export class GenieClient implements SingleSpaceBackend, SupervisorBackend, Backe
         return `${base}/assistant`;
     }
 
+    /**
+     * Wave 31 — attach inline-credentials headers when the visual has
+     * host/token/spaceId filled in. These travel alongside the existing
+     * X-Genie-Key + X-Assistant-Profile headers; the proxy uses them as
+     * a transient profile when all three are present, otherwise falls
+     * back to the named-profile lookup.
+     *
+     * Direct mode never reaches this helper — it talks straight to
+     * Databricks with the PAT in the Authorization header. Supervisor
+     * mode uses a synthesised host on the proxy side, so we still
+     * forward the credentials here only when host AND token AND
+     * spaceId are all populated (matching the proxy gate exactly).
+     */
+    private attachInlineCredentialsHeaders(xhr: XMLHttpRequest): void {
+        const host = (this.config.host || "").trim();
+        const token = (this.config.token || "").trim();
+        const spaceId = (this.config.spaceId || "").trim();
+        // Same gate as the proxy — all three required, otherwise no headers.
+        if (!host || !token || !spaceId) return;
+        try {
+            xhr.setRequestHeader("X-Databricks-Host", host);
+            xhr.setRequestHeader("X-Databricks-Token", token);
+            xhr.setRequestHeader("X-Genie-Space-Id", spaceId);
+            // Profile name is informational (audit-log label only).
+            const profileLabel = (this.config.assistantProfile || "").trim();
+            if (profileLabel) xhr.setRequestHeader("X-Profile-Name", profileLabel);
+        } catch {
+            // Defensive — XHR setRequestHeader can throw "InvalidStateError"
+            // if called after send(). Fail closed: drop the inline creds and
+            // let the named-profile path take over.
+        }
+    }
+
     private getDirectBase(): string {
         return (this.config.host || "").replace(/\/$/, "");
     }
@@ -602,6 +635,13 @@ export class GenieClient implements SingleSpaceBackend, SupervisorBackend, Backe
             if (this.config.assistantProfile) {
                 xhr.setRequestHeader("X-Assistant-Profile", this.config.assistantProfile);
             }
+            // Wave 31 — inline credentials. When the visual has been given
+            // host/token/spaceId via the format pane, forward them as
+            // X-Databricks-* headers so the proxy can use them as a
+            // transient profile — no config.json edit required. The proxy
+            // only activates this path when ALL three are present; if any
+            // is missing it falls back to the named-profile lookup.
+            this.attachInlineCredentialsHeaders(xhr);
             // Wave 28 — correlation ID for cross-system tracing. Visual
             // generates a per-request id; proxy echoes it back + writes it
             // into its audit log so a user-reported failure can be traced
@@ -1117,6 +1157,11 @@ export class GenieClient implements SingleSpaceBackend, SupervisorBackend, Backe
             if (this.config.proxyKey) xhr.setRequestHeader("X-Genie-Key", this.config.proxyKey);
             const profile = this.config.assistantProfile?.trim();
             if (profile) xhr.setRequestHeader("X-Assistant-Profile", profile);
+            // Wave 31 — same inline-credentials forwarding as request().
+            // Supervisor streams use a different XHR path so we have to
+            // attach here too; otherwise the streaming endpoint silently
+            // drops back to the named-profile lookup.
+            this.attachInlineCredentialsHeaders(xhr);
 
             let byteOffset = 0;
             let lastResult: SupervisorStreamResult | null = null;

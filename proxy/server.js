@@ -378,9 +378,76 @@ function profileByHost(targetHost) {
     return match ? { profile: match.profile, name: 'host-matched' } : null;
 }
 
+// ── Wave 31 — inline credentials from request headers ──────────────────────────
+// Closes the "no-code deployment overstated" gap: lets a visual author send
+// host/token/spaceId in headers so the proxy doesn't require config.json edits
+// to onboard a new workspace. The token NEVER appears in audit lines or error
+// responses (Wave 28 redaction; Wave 30 cycle 4 sanitization). Existing
+// config.json deployments keep working unchanged — inline is checked first
+// and only activates when ALL three of host/token/spaceId are present.
+const INLINE_HEADER_MAX_LEN = 256;
+
+/**
+ * Sanitize a single inline-credential header value. Mirrors the existing
+ * config-loader rules: strip control characters, drop anything that isn't
+ * in the safe character class, and cap length. Returns '' for nullish or
+ * non-string input so an absent header is indistinguishable from a
+ * fully-stripped one — both fall through to the named-profile path.
+ *
+ * Character class is intentionally permissive enough for:
+ *   - URLs (https://...)        host: schemes, dots, slashes, dashes
+ *   - PATs (dapi…)              token: alnum + dash + underscore + dot
+ *   - UUID-ish space IDs        spaceId: hex + dashes
+ *   - Profile labels            profileName: alnum + dash + underscore + dot
+ * but rejects whitespace, quotes, semicolons, control bytes, and anything
+ * else that could break out of a header value or smuggle a payload.
+ */
+function sanitizeInlineHeader(value) {
+    if (value == null) return '';
+    let s = String(value);
+    // Strip control characters and DEL (0x7F) — header injection / log poisoning vectors.
+    s = s.replace(/[\x00-\x1F\x7F]/g, '');
+    // Whitelist: alnum, dash, underscore, dot, slash, colon (URL-safe).
+    s = s.replace(/[^A-Za-z0-9._:\/\-]/g, '');
+    // Hard cap. Tokens, hosts, and IDs all fit comfortably inside 256 chars.
+    if (s.length > INLINE_HEADER_MAX_LEN) s = s.slice(0, INLINE_HEADER_MAX_LEN);
+    return s;
+}
+
+/**
+ * Pull X-Databricks-Host / X-Databricks-Token / X-Genie-Space-Id /
+ * X-Profile-Name from the request headers and return a transient
+ * { profile, name } shaped exactly like a config.json entry, OR null
+ * when any of the three required fields is missing.
+ *
+ * Profile name is informational only — it appears in audit logs (so an
+ * operator can see "inline" requests) but is NOT used for any registry
+ * lookup; the credentials come straight from headers.
+ */
+function extractInlineCredentials(headers) {
+    if (!headers) return null;
+    const host = sanitizeInlineHeader(headers['x-databricks-host']);
+    const token = sanitizeInlineHeader(headers['x-databricks-token']);
+    const spaceId = sanitizeInlineHeader(headers['x-genie-space-id']);
+    if (!host || !token || !spaceId) return null;
+    const rawName = sanitizeInlineHeader(headers['x-profile-name']);
+    const name = rawName || 'inline';
+    /** @type {ProfileConfig} */
+    const profile = { host, token, spaceId };
+    return { profile, name };
+}
+
 // Returns { profile, name } or null.
-// Resolution order: explicit name → host-header match → default profile.
+// Resolution order: inline-credentials headers (Wave 31) → explicit name →
+// host-header match → default profile.
 function resolveProfile(body, query, headers) {
+    // Wave 31 — inline credentials win when fully specified. Lets an
+    // author run end-to-end without editing proxy/config.json. The
+    // sharedKey gate (sharedKeyMiddleware) still applies upstream of
+    // this function, so this path is NOT a way to bypass auth.
+    const inline = extractInlineCredentials(headers);
+    if (inline) return inline;
+
     const name = body?.assistantProfile || query?.assistantProfile;
     if (name) {
         const byName = profileByName(name);
@@ -817,7 +884,12 @@ app.use(express.json({ limit: '4mb' }));
 app.use((req, res, next) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Genie-Target-Host, X-Genie-Key, X-Assistant-Profile, X-Request-Id');
+    // Wave 31 — added X-Databricks-Host, X-Databricks-Token, X-Genie-Space-Id,
+    // X-Profile-Name for inline-credentials path. Without these in Allow-Headers,
+    // the preflight OPTIONS response would block the headers and the visual would
+    // silently fall through to the named-profile path even when the author
+    // intended to use inline creds.
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Genie-Target-Host, X-Genie-Key, X-Assistant-Profile, X-Request-Id, X-Databricks-Host, X-Databricks-Token, X-Genie-Space-Id, X-Profile-Name');
     res.setHeader('Access-Control-Expose-Headers', 'X-Request-Id');
     if (req.method === 'OPTIONS') return res.sendStatus(204);
     next();
@@ -3048,4 +3120,15 @@ if (require.main === module) {
     }
 }
 
-module.exports = { app, conversationMap, normalizeGenieResponse, loadEnvProfiles, isTransientNetError };
+module.exports = {
+    app,
+    conversationMap,
+    normalizeGenieResponse,
+    loadEnvProfiles,
+    isTransientNetError,
+    // Wave 31 — exported so the inline-credentials unit tests can exercise
+    // the sanitizer directly without spinning up a full request.
+    sanitizeInlineHeader,
+    extractInlineCredentials,
+    INLINE_HEADER_MAX_LEN,
+};

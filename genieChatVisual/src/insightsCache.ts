@@ -22,9 +22,20 @@
 // it, swapping a bound measure or dimension in the PBI Visualizations pane
 // (no Setup edit) silently served the cached output of the OLD schema for
 // up to 30 min — see CLAUDE.md "Tripwires from Waves 22-30 / Wave 27".
-const CACHE_PREFIX = "dwd-ai-insights:v5:";
+// v5 → v6 bump (Wave 35 Phase 1): cache key now appends `sqlHash` for
+// reports that use the new Custom SQL Authoring Mode (kind:"sql"
+// sections). Bumping the prefix invalidates every v5 entry rather than
+// silently colliding the new key shape onto the old one. SQL-section
+// outputs are deterministic, so they ride a 4h TTL via the new
+// SQL_SECTION_CACHE_TTL_MS constant — callers pick which TTL to pass in.
+const CACHE_PREFIX = "dwd-ai-insights:v6:";
 /** Default TTL when the caller doesn't pass an override (IDEA-009). */
 const DEFAULT_CACHE_TTL_MS = 30 * 60 * 1000;
+/** Wave 35 Phase 1 — SQL sections are deterministic (no LLM in the loop)
+ *  so they ride a longer 4h TTL. Caller passes this through `ttlMs` when
+ *  any section in the active key is `kind:"sql"` (mixed sections take
+ *  the longer TTL — invalidation still happens on SQL edit via sqlHash). */
+const SQL_SECTION_CACHE_TTL_MS = 4 * 60 * 60 * 1000;
 
 export interface CachedInsightsEntry {
     content: string;
@@ -53,6 +64,11 @@ export interface InsightsCacheKeyArgs {
      *  author swaps fields in the PBI Visualizations pane without touching
      *  Setup. Pass empty string to opt out (legacy callers). */
     schemaHash?: string;
+    /** Wave 35 Phase 1 — stable hash of every SQL section body in the
+     *  active section list, sorted by section title for stability across
+     *  reorder. Empty string for AI-only configurations (legacy + default).
+     *  Editing any SQL body busts the cache; reordering does not. */
+    sqlHash?: string;
 }
 
 function djb2(s: string): string {
@@ -154,9 +170,40 @@ export function buildInsightsCacheKey(args: InsightsCacheKeyArgs): string {
         djb2(safeJson(args.kbFlags)),
         args.customPromptId || (args.customPromptText ? djb2(args.customPromptText) : "default"),
         djb2(filterStr),
-        args.schemaHash || "" // Wave 30 cycle 5 — schema fingerprint
+        args.schemaHash || "", // Wave 30 cycle 5 — schema fingerprint
+        args.sqlHash || ""     // Wave 35 Phase 1 — SQL section fingerprint
     ].join(":");
     return CACHE_PREFIX + composite;
+}
+
+/**
+ * Wave 35 Phase 1 — stable fingerprint of every SQL-section body in the
+ * active section list. Sections are sorted by title (then by SQL body for
+ * tie-breaking) so column-pane reordering doesn't bust the cache, but any
+ * SQL edit / add / remove / rename triggers a fresh execution.
+ *
+ * Returns "" when no SQL sections exist (the all-AI / legacy path), which
+ * leaves the cache key shape backwards compatible with any caller that
+ * doesn't pass `sqlHash` explicitly.
+ *
+ * Accepts a loose shape on purpose — we don't want to import the full
+ * sqlSection types here (would create a cycle in tree-shaken builds) and
+ * the hash only depends on `kind` + `title` + `sql`.
+ */
+export function computeSqlHash(
+    sections: ReadonlyArray<{ kind?: string; title?: string; sql?: string }> | null | undefined
+): string {
+    if (!sections || sections.length === 0) return "";
+    const sqlSections = sections
+        .filter(s => s && s.kind === "sql" && typeof s.sql === "string" && s.sql.length > 0)
+        .map(s => ({ title: (s.title || "").trim(), sql: (s.sql || "").trim() }))
+        .sort((a, b) => {
+            const t = a.title.localeCompare(b.title);
+            return t !== 0 ? t : a.sql.localeCompare(b.sql);
+        });
+    if (sqlSections.length === 0) return "";
+    const concat = sqlSections.map(s => `${s.title}${s.sql}`).join("");
+    return djb2(concat);
 }
 
 /**
@@ -295,4 +342,5 @@ export function pruneInsightsCache(now: number = Date.now(), ttlMs: number = DEF
     return removed;
 }
 
-export const _internals = { DEFAULT_CACHE_TTL_MS, CACHE_PREFIX };
+export const _internals = { DEFAULT_CACHE_TTL_MS, SQL_SECTION_CACHE_TTL_MS, CACHE_PREFIX };
+export { SQL_SECTION_CACHE_TTL_MS };

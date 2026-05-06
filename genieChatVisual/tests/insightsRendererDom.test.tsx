@@ -414,4 +414,117 @@ describe('insights renderer DOM output', () => {
             expect(html).toContain('gn-trend-up');
         });
     });
+
+    describe('Wave 33 — trend pill consistency (rule + delta / rule no-delta / no rule / fuzzy / opt-out / mixed)', () => {
+        const RULES = JSON.stringify([
+            { name: 'Sales', higherIsBetter: true, aliases: ['Net Sales'] },
+            { name: 'Return Rate', higherIsBetter: false },
+            { name: 'Margin', higherIsBetter: true },
+        ]);
+
+        // Case 1: rule-match + delta → directional pill + arrow + colour (existing happy path).
+        it('Wave 33 case 1 — rule-match + delta renders directional pill with arrow + colour', () => {
+            const html = renderToStaticMarkup(
+                <>{__insightsRenderForTest.inlineFormat('Sales ▲ +12.4% YoY', 'TRENDS', { structured: RULES })}</>
+            );
+            expect(html).toContain('gn-trend-pill');
+            expect(html).toContain('gn-trend-up');
+            // Arrow icon path (TrendPyramid up = M6 1 …) is present for directional pill.
+            expect(html).toMatch(/<path[^>]*d="M6 1/);
+            // Not the neutral fallback pill.
+            expect(html).not.toContain('data-pill-source="neutral-fallback"');
+        });
+
+        // Case 2: rule-match + NO delta → neutral pill (grey, no arrow, dotted underline).
+        it('Wave 33 case 2 — rule-match without prior-period delta renders NEUTRAL pill', () => {
+            const html = renderToStaticMarkup(
+                <>{__insightsRenderForTest.inlineFormat('Sales: $12.4K this period', 'CUSTOMER PULSE', { structured: RULES })}</>
+            );
+            expect(html).toContain('gn-trend-pill');
+            expect(html).toContain('gn-trend-flat');
+            expect(html).toContain('data-pill-source="neutral-fallback"');
+            expect(html).toContain('$12.4K');
+            // No directional up/down classes on the neutral fallback.
+            expect(html).not.toContain('gn-trend-up');
+            expect(html).not.toContain('gn-trend-down');
+        });
+
+        // Case 3: NO matching rule + no delta → plain text (no pill at all).
+        it('Wave 33 case 3 — no rule match and no delta renders plain text (no pill)', () => {
+            const html = renderToStaticMarkup(
+                <>{__insightsRenderForTest.inlineFormat('Headcount: 47 today', 'TEAM SNAPSHOT', { structured: RULES })}</>
+            );
+            expect(html).not.toContain('gn-trend-pill');
+            // The body text still flows through unchanged.
+            expect(html).toContain('Headcount');
+            expect(html).toContain('47');
+        });
+
+        // Case 4: fuzzy alias match (`YoY %`) → low-confidence neutral pill via pillColorClass path.
+        it('Wave 33 case 4 — fuzzy alias (YoY %) on an unmatched metric returns neutral pill colour class', () => {
+            // Use the colour-class helper directly so we exercise the fuzzy branch
+            // independent of the regex match shape. Metric name "YoY %" is NOT in
+            // RULES, but matches the FUZZY_METRIC_ALIASES list.
+            const text = 'YoY % ▲ +5.2%';
+            const idx = text.indexOf('▲');
+            const cls = __insightsRenderForTest.pillColorClass('up', text, idx, '+5.2%', { structured: RULES });
+            expect(cls).toBe('gn-trend-pill gn-trend-flat');
+            // Standalone helper should also flag the alias.
+            expect(__insightsRenderForTest.matchesFuzzyAlias('YoY %')).toBe(true);
+            expect(__insightsRenderForTest.matchesFuzzyAlias('Change vs Plan')).toBe(true);
+            expect(__insightsRenderForTest.matchesFuzzyAlias('Sales')).toBe(false);
+        });
+
+        // Case 5: per-section opt-out via disabledSections → no pills emitted at all.
+        it('Wave 33 case 5 — disableTrendPills opt-out hides pills for the flagged section', () => {
+            const disabled = new Set<string>(['CUSTOMER PULSE']);
+            const html = renderToStaticMarkup(
+                <>{__insightsRenderForTest.inlineFormat('Sales ▲ +12.4% YoY', 'CUSTOMER PULSE', {
+                    structured: RULES,
+                    disabledSections: disabled
+                })}</>
+            );
+            expect(html).not.toContain('gn-trend-pill');
+            // Same input WITHOUT the opt-out still renders a pill — sanity check.
+            const htmlOn = renderToStaticMarkup(
+                <>{__insightsRenderForTest.inlineFormat('Sales ▲ +12.4% YoY', 'CUSTOMER PULSE', { structured: RULES })}</>
+            );
+            expect(htmlOn).toContain('gn-trend-pill');
+        });
+
+        // Case 6: mixed section — both flagged (rule-match) and unflagged (no rule, no delta) values
+        // in the same line render consistently: rule-known value gets a pill, unknown stays plain.
+        it('Wave 33 case 6 — mixed values: rule-known value pills, unknown name stays plain', () => {
+            const html = renderToStaticMarkup(
+                <>{__insightsRenderForTest.inlineFormat(
+                    'Margin: 18.4% across cohorts and Headcount: 47 across teams.',
+                    'PERFORMANCE PULSE',
+                    { structured: RULES }
+                )}</>
+            );
+            // "Margin" matches a rule → neutral pill on 18.4%.
+            expect(html).toContain('gn-trend-pill');
+            expect(html).toContain('gn-trend-flat');
+            expect(html).toContain('data-pill-source="neutral-fallback"');
+            expect(html).toContain('18.4%');
+            // "Headcount" is not in the ruleset → 47 stays unpilled (and is also
+            // not a measurement number, so doubly safe).
+            expect(html).toContain('Headcount');
+            // Only ONE pill in the output.
+            expect((html.match(/gn-trend-pill/g) || []).length).toBe(1);
+        });
+
+        // Bonus: helper-level test — extractRuleMetricNames sorts longest-first
+        // and includes aliases (regression cover for the substring-priority bug).
+        it('Wave 33 helper — extractRuleMetricNames returns names + aliases sorted longest-first', () => {
+            const names = __insightsRenderForTest.extractRuleMetricNames(RULES);
+            expect(names).toContain('Sales');
+            expect(names).toContain('Net Sales');
+            expect(names).toContain('Return Rate');
+            // Multi-word names ordered before their substrings.
+            const idxNet = names.indexOf('Net Sales');
+            const idxSales = names.indexOf('Sales');
+            expect(idxNet).toBeLessThan(idxSales);
+        });
+    });
 });

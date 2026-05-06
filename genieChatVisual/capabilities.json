@@ -240,6 +240,11 @@
                     "description": "Timestamp of the last write-through to the upstream Genie space. 0 = never written.",
                     "type": { "numeric": true }
                 },
+                "wizardDismissed": {
+                    "displayName": "First-time wizard dismissed",
+                    "description": "True once the author skipped the first-time setup wizard. Wave 32 — additive flag; defaults to false.",
+                    "type": { "bool": true }
+                },
                 "ucRowFiltersEnforced": {
                     "displayName": "UC Row Filters Enforced",
                     "description": "Declare that Unity Catalog row filter functions are applied to the tables Genie reads (typically keyed on current_user()). Updates the header security badge and adds a governance hint to every Genie prompt. Does not enforce anything on its own.",
