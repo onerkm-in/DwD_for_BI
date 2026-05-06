@@ -4058,23 +4058,97 @@ function App(props: AppProps) {
                                 </>
                             )}
                             {setupPanelVisible && shouldShowWizard(props.settings, activeGenieConfig) && (
-                                // Wave 32 Phase 1 — first-time setup wizard.
+                                // Wave 32 Phase 1 + 2 — first-time setup wizard.
                                 // Renders in place of the legacy SetupPanel for brand-new
                                 // visuals (no spaceId, wizardDismissed=false). Existing
                                 // configured visuals never see this branch — shouldShowWizard
                                 // returns false the moment spaceId or (host+token) is set.
+                                //
+                                // Phase 2 wires three things into the wizard:
+                                //   - `settings` so the wizard can prefill its draft from any
+                                //     partially-filled fields the author entered in the format
+                                //     pane before opening Setup.
+                                //   - `onValidate` so the validation step actually probes the
+                                //     backend (createBackend(draft).testConnection() →
+                                //     testQuestion()) instead of the Phase 1 1.5 s green stub.
+                                //   - A widened `onCommit` payload that writes every wizard
+                                //     field (host, token, spaceId, apiBaseUrl, assistantProfile,
+                                //     warehouseId, proxyKey) so e.g. the proxy backend's commit
+                                //     doesn't drop the apiBaseUrl on the floor.
                                 <SetupWizard
+                                    settings={props.settings}
+                                    onValidate={async (draft: WizardDraft) => {
+                                        // Build a fresh GenieConfig-shaped object from the
+                                        // wizard draft + the persisted settings. The draft
+                                        // wins on every key it covers; the rest (e.g. SQL
+                                        // policies, runtime scope) inherit from settings so
+                                        // we don't accidentally validate against a half-blank
+                                        // config that wouldn't behave like the real one.
+                                        const targetConfig = {
+                                            ...props.settings,
+                                            ...(draft.connectionMode ? { connectionMode: draft.connectionMode } : {}),
+                                            host: draft.host || props.settings.host,
+                                            token: draft.token || props.settings.token,
+                                            spaceId: draft.spaceId || props.settings.spaceId,
+                                            apiBaseUrl: draft.apiBaseUrl || props.settings.apiBaseUrl,
+                                            assistantProfile: draft.assistantProfile || props.settings.assistantProfile,
+                                            warehouseId: draft.warehouseId || props.settings.warehouseId,
+                                            proxyKey: draft.proxyKey || props.settings.proxyKey,
+                                        } as typeof props.settings;
+                                        try {
+                                            const client = createBackend(targetConfig);
+                                            // Probe 1 — connectivity (mirrors SetupPanel's
+                                            // runConnectivityCheck()). On failure we short-
+                                            // circuit and don't fire the test-question probe
+                                            // because we already know the backend is unreachable
+                                            // and a second failure adds no new information.
+                                            const conn = await client.testConnection();
+                                            if (!conn.ok) {
+                                                return {
+                                                    connectivity: "fail",
+                                                    question: "pending",
+                                                    detail: conn.detail || "Connectivity probe failed."
+                                                };
+                                            }
+                                            // Probe 2 — round-trip a tiny test question
+                                            // (mirrors SetupPanel's runTestQuestion()).
+                                            const tq = await client.testQuestion();
+                                            return {
+                                                connectivity: "pass",
+                                                question: tq.ok ? "pass" : "fail",
+                                                detail: tq.ok ? (conn.detail || "OK") : (tq.detail || "Test question failed.")
+                                            };
+                                        } catch (err: unknown) {
+                                            const msg = err && typeof err === "object" && "message" in err
+                                                ? String((err as Error).message)
+                                                : "Unknown probe error";
+                                            return {
+                                                connectivity: "fail",
+                                                question: "fail",
+                                                detail: msg
+                                            };
+                                        }
+                                    }}
                                     onCommit={(draft: WizardDraft) => {
-                                        // Phase 1: persist the 3 connect fields + chosen
-                                        // backend. Validate is stubbed; commit just writes
-                                        // the draft so subsequent renders see a configured
-                                        // visual and the wizard self-gates off. Phase 2 will
-                                        // expand this to a full registry-driven payload.
-                                        const cfgPayload: Record<string, unknown> = {
-                                            host: draft.host,
-                                            token: draft.token,
-                                            spaceId: draft.spaceId
+                                        // Phase 2 — persist the full set of wizard fields.
+                                        // The draft already merges over INITIAL_WIZARD_STATE
+                                        // (so empty strings are explicit "no value"), but we
+                                        // still skip empty keys so we don't clobber a value
+                                        // the format pane already wrote on a different visit.
+                                        const cfgPayload: Record<string, unknown> = {};
+                                        const writeIfFilled = (key: keyof WizardDraft) => {
+                                            const v = draft[key];
+                                            if (typeof v === "string" && v.trim().length > 0) {
+                                                cfgPayload[key] = v;
+                                            }
                                         };
+                                        writeIfFilled("host");
+                                        writeIfFilled("token");
+                                        writeIfFilled("spaceId");
+                                        writeIfFilled("apiBaseUrl");
+                                        writeIfFilled("assistantProfile");
+                                        writeIfFilled("warehouseId");
+                                        writeIfFilled("proxyKey");
                                         if (draft.connectionMode) {
                                             cfgPayload.connectionMode = draft.connectionMode;
                                         }
@@ -4167,6 +4241,22 @@ function SetupPanel(props: {
 
     const [revealToken, setRevealToken] = useState(false);
 
+    // Wave 30 cycle 9 — save-reminder toast. Power BI's two-step persistence
+    // gotcha: host.persistProperties writes to the visual's runtime state,
+    // but the user must press Ctrl+S to bake those changes into the .pbix
+    // file. Without a hint, authors lose Setup edits when they close PBI
+    // Desktop without saving (an issue surfaced in live testing).
+    // We show a non-blocking toast after the FIRST Apply Changes per session;
+    // subsequent clicks within the same session don't re-show (auto-dismiss
+    // after 12s, or on click).
+    const [saveReminderShown, setSaveReminderShown] = useState(false);
+    const [saveReminderDismissed, setSaveReminderDismissed] = useState(false);
+    useEffect(() => {
+        if (!saveReminderShown) return;
+        const t = setTimeout(() => setSaveReminderShown(false), 12000);
+        return () => clearTimeout(t);
+    }, [saveReminderShown]);
+
     useEffect(() => {
         if (!isEditing || draft.connectionMode === "direct" || draft.connectionMode === "supervisor") {
             setProfiles([]);
@@ -4214,6 +4304,11 @@ function SetupPanel(props: {
             }]
         });
         setIsEditing(false);
+        // Wave 30 cycle 9 — surface the save-reminder toast on the first
+        // Apply Changes per session. Don't re-show if user already dismissed.
+        if (!saveReminderDismissed) {
+            setSaveReminderShown(true);
+        }
     };
 
     // Connectivity + Test Question buttons run against the IN-PROGRESS draft
@@ -4263,6 +4358,24 @@ function SetupPanel(props: {
 
     return (
         <div className="gn-setup-panel">
+            {/* Wave 30 cycle 9 — save-reminder toast (first Apply per session). */}
+            {saveReminderShown && (
+                <div className="gn-save-reminder-toast" role="status" aria-live="polite">
+                    <span aria-hidden="true" className="gn-save-reminder-icon">💾</span>
+                    <div className="gn-save-reminder-text">
+                        <strong>Changes applied — but not yet saved.</strong>
+                        <span>Press <kbd>Ctrl</kbd> + <kbd>S</kbd> in Power BI Desktop to bake these into the .pbix file. Otherwise they'll be lost when you close the report.</span>
+                    </div>
+                    <button
+                        type="button"
+                        className="gn-btn gn-btn--compact"
+                        aria-label="Dismiss save reminder"
+                        onClick={() => { setSaveReminderShown(false); setSaveReminderDismissed(true); }}
+                    >
+                        Got it
+                    </button>
+                </div>
+            )}
             <div className="gn-setup-hero">
                 <div>
                     <span className="gn-setup-kicker">Author setup</span>

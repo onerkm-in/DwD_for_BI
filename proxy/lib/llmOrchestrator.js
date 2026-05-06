@@ -189,6 +189,89 @@ async function orchestrateGroundedAnswer({
     };
 }
 
+// ── Retry-on-bad-SQL wrapper (IDEA-040 Phase 2) ───────────────────────────────
+// When the LLM emits SQL that fails to execute against Databricks with a
+// SYNTACTIC error (column-not-found, table-not-found, syntax-error), we
+// retry ONCE with the error message appended to the user prompt so the
+// model can self-correct. Permission/auth failures are NOT retried — the
+// model can't fix them, and looping wastes tokens.
+//
+// Single retry only. If the second attempt also fails we propagate the
+// failure unchanged. No infinite loops.
+
+const SYNTACTIC_ERROR_PATTERNS = [
+    /UNRESOLVED_COLUMN/i,
+    /COLUMN_NOT_FOUND/i,
+    /column\s+(?:['"`]?[\w.]+['"`]?\s+)?(?:cannot be resolved|is not found|does not exist|not found)/i,
+    /TABLE_OR_VIEW_NOT_FOUND/i,
+    /table\s+(?:['"`]?[\w.]+['"`]?\s+)?(?:cannot be resolved|is not found|does not exist|not found)/i,
+    /no such (?:table|view|column)/i,
+    /PARSE_SYNTAX_ERROR/i,
+    /SYNTAX_ERROR/i,
+    /syntax error/i,
+    /UNRESOLVED_REFERENCE/i,
+    /AMBIGUOUS_REFERENCE/i,
+    /MISSING_COLUMN/i,
+    /AnalysisException/i,
+    /ParseException/i,
+];
+
+const NON_RETRYABLE_PATTERNS = [
+    /UNAUTHORIZED/i,
+    /FORBIDDEN/i,
+    /PERMISSION_DENIED/i,
+    /access (?:denied|forbidden)/i,
+    /authentication failed/i,
+    /\b401\b/,
+    /\b403\b/,
+    /Insufficient privileges/i,
+    /not authorized/i,
+];
+
+function isSyntacticSqlError(message) {
+    if (!message || typeof message !== 'string') return false;
+    // Auth failures ALWAYS dominate — never retry them even if the upstream
+    // response contains a syntax-flavoured word as well.
+    if (NON_RETRYABLE_PATTERNS.some(re => re.test(message))) return false;
+    return SYNTACTIC_ERROR_PATTERNS.some(re => re.test(message));
+}
+
+/**
+ * Wrap a grounded-answer handler so that a single retry is performed when
+ * the SQL fails with a syntactic error. The retry prepends the error to
+ * the user question so the LLM can self-correct.
+ *
+ * @param {function} handler  An (args) => Promise<resultShape> that runs
+ *   the full LLM → SQL → execute → narrative pipeline (e.g. orchestrateGroundedAnswer).
+ * @param {object} args  Same args object passed to the handler. The wrapper
+ *   only mutates a copy of args.question for the retry attempt.
+ * @returns {Promise<{result, attempts, retried}>}
+ */
+async function withRetryOnBadSql(handler, args) {
+    const first = await handler(args);
+    // Result must have status 'FAILED' with an error string for retry to apply.
+    const failed = first && first.status === 'FAILED' && typeof first.error === 'string';
+    if (!failed) {
+        return { result: first, attempts: 1, retried: false };
+    }
+    if (!isSyntacticSqlError(first.error)) {
+        return { result: first, attempts: 1, retried: false };
+    }
+
+    const previousSql = first.sqlQuery || '(unknown)';
+    const trimmedErr = String(first.error).slice(0, 500);
+    // Wave 22 — append the prior failure as opaque text. We do NOT inject
+    // raw error JSON; the orchestrator's prompt template controls quoting.
+    const augmentedQuestion =
+        `${args.question}\n\nNOTE: A previous attempt failed.\n` +
+        `Previous SQL:\n${previousSql}\n\n` +
+        `Error message: ${trimmedErr}\n` +
+        `Please correct the SQL and try again — do not repeat the same error.`;
+
+    const second = await handler({ ...args, question: augmentedQuestion });
+    return { result: second, attempts: 2, retried: true };
+}
+
 module.exports = {
     orchestrateGroundedAnswer,
     extractSqlFromResponse,
@@ -196,4 +279,8 @@ module.exports = {
     renderRowsAsMarkdown,
     SQL_SYSTEM_PROMPT,
     NARRATIVE_SYSTEM_PROMPT,
+    // Phase 2 additions
+    withRetryOnBadSql,
+    isSyntacticSqlError,
+    __retry_internals: { SYNTACTIC_ERROR_PATTERNS, NON_RETRYABLE_PATTERNS },
 };

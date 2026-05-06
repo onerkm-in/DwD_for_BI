@@ -1,29 +1,38 @@
 /**
  * setupWizard.tsx
  *
- * Wave 32 Phase 1 — first-time setup wizard scaffold.
+ * Wave 32 Phase 1 + Phase 2 — first-time setup wizard.
  *
  * Replaces the empty Setup tab seen by an author who drops the visual on a
  * blank canvas. Renders a 4-step linear flow (Backend → Connect → Validate →
- * Done). Phase 1 only ships the structural skeleton + the reducer-backed
- * state machine + the gating predicate — actual `genie.ts` validation +
- * persistProperties wiring lands in Phase 2.
+ * Done).
+ *
+ * Phase 1 (cycle 7, eb88638) shipped the structural skeleton + reducer state
+ * machine + gating predicate + a stub validate that always resolved green.
+ *
+ * Phase 2 (this commit) adds:
+ *   - Real `onValidate` hookup driven from visual.tsx (runConnectivityCheck +
+ *     runTestQuestion against the in-progress draft).
+ *   - Per-backend field rendering driven from `connectorRegistry.ts`. The
+ *     Connect step now reads `getDescriptor(mode).fields` and renders only
+ *     the inputs the chosen backend actually needs. The Next button enables
+ *     once every required field has a non-empty value.
+ *   - Validation-failure UI with a "Back to Connect" button that retains the
+ *     full draft, plus a one-line hint inferred from the failure detail
+ *     (timeout / 401 / CORS).
+ *   - Prefill from existing partial settings — when the wizard mounts, any
+ *     non-empty settings field (host / token / spaceId / apiBaseUrl /
+ *     assistantProfile / warehouseId / proxyKey / connectionMode) seeds the
+ *     wizard's draft so the author can adjust rather than retype.
  *
  * Exports:
  *   - WizardStep, WizardDraft, WizardAction (types)
  *   - INITIAL_WIZARD_STATE, wizardReducer (pure reducer for unit tests)
  *   - shouldShowWizard(settings, activeGenieConfig) (gating predicate)
+ *   - draftFromSettings(settings) (Phase 2 — prefill helper, exported for tests)
+ *   - inferFailureHint(detail) (Phase 2 — error-code → hint mapper, exported for tests)
+ *   - WIZARD_FIELD_KEYS (Phase 2 — keys the wizard accepts in its draft)
  *   - <SetupWizard /> (React component)
- *
- * Phase 1 stubs (intentionally simple — flagged with TODO Phase-2):
- *   - The Validate step resolves green after a 1.5s timer; it does NOT call
- *     a real backend. Real connectivity + test-question come in Phase 2.
- *   - The Connect step exposes 3 generic fields (host / token / spaceId) as
- *     a uniform shape regardless of backend; Phase 2 will switch this to a
- *     registry-driven form (connectorRegistry.ts already has the metadata).
- *   - onCommit is invoked with the in-progress draft; the visual.tsx host is
- *     responsible for translating to persistProperties. Phase 2 will lift
- *     this into the wizard so it can do the write directly.
  *
  * Gating contract (visual.tsx must obey):
  *   The wizard is shown only when:
@@ -34,16 +43,18 @@
  *       Tools modal). Chat / AI Insights tabs are never replaced by the
  *       wizard.
  *
- * Addition-only: existing configured visuals never see this component.
+ * Addition-only: existing configured visuals never see this component, and
+ * the Phase 1 9-test vitest suite continues to pass unchanged.
  */
 
 import * as React from "react";
 import { GenieVisualSettings, ConnectionMode } from "./settings";
+import { CONNECTOR_REGISTRY, getDescriptor, ConnectorFieldSpec } from "./backend/connectorRegistry";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-/** Linear progression. Validate can transition back to "connect" on failure
- *  (Phase 2 — Phase 1 always goes forward to "done"). */
+/** Linear progression. Validate transitions back to "connect" on failure
+ *  (Phase 2 — see RUN_VALIDATION reducer below). */
 export type WizardStep = "backend" | "connect" | "validate" | "done";
 
 /** The 5 selectable backends shown as cards on Step 1. Each maps to a
@@ -65,17 +76,34 @@ export const WIZARD_BACKENDS: BackendCard[] = [
     { id: "bedrock",      label: "AWS Bedrock",               hint: "Bedrock knowledge base via proxy." }
 ];
 
-/** In-progress wizard draft. Phase 1 captures only the 3 universal fields
- *  every backend needs in some form. Phase 2 will widen this to per-backend
- *  schemas driven by connectorRegistry.ts. */
+/** In-progress wizard draft. Phase 2 widens this to the full set of fields
+ *  any registered connector descriptor might ask for. The reducer treats
+ *  every field uniformly (string-typed) and the renderer only shows the
+ *  ones the chosen backend declares in its `fields` array. */
 export interface WizardDraft {
     connectionMode: ConnectionMode | null;
     host: string;
     token: string;
     spaceId: string;
+    apiBaseUrl: string;
+    assistantProfile: string;
+    warehouseId: string;
+    proxyKey: string;
 }
 
-/** Phase-2 placeholder: shape returned by the validate stub. */
+/** All keys the wizard's UPDATE_FIELD action accepts. Exported so tests can
+ *  iterate without duplicating the literal list. */
+export const WIZARD_FIELD_KEYS: ReadonlyArray<keyof Omit<WizardDraft, "connectionMode">> = [
+    "host",
+    "token",
+    "spaceId",
+    "apiBaseUrl",
+    "assistantProfile",
+    "warehouseId",
+    "proxyKey",
+];
+
+/** Validation probe outcome surfaced to the user. */
 export interface WizardValidationResult {
     connectivity: "pass" | "fail" | "pending";
     question: "pass" | "fail" | "pending";
@@ -90,7 +118,16 @@ export interface WizardState {
 
 export const INITIAL_WIZARD_STATE: WizardState = {
     step: "backend",
-    draft: { connectionMode: null, host: "", token: "", spaceId: "" },
+    draft: {
+        connectionMode: null,
+        host: "",
+        token: "",
+        spaceId: "",
+        apiBaseUrl: "",
+        assistantProfile: "",
+        warehouseId: "",
+        proxyKey: "",
+    },
     validation: { connectivity: "pending", question: "pending" }
 };
 
@@ -100,6 +137,8 @@ export type WizardAction =
     | { type: "NEXT" }
     | { type: "BACK" }
     | { type: "RUN_VALIDATION"; result: WizardValidationResult }
+    | { type: "RESET_VALIDATION" }
+    | { type: "GOTO_CONNECT" }
     | { type: "COMMIT" }
     | { type: "SKIP" };
 
@@ -117,9 +156,10 @@ function prevStep(s: WizardStep): WizardStep {
     return idx > 0 ? STEP_ORDER[idx - 1] : s;
 }
 
-/** Phase-1 reducer. Pure. Exported for unit tests. Phase 2 will widen
- *  RUN_VALIDATION to perform side effects via thunks; for now the caller
- *  resolves the stub result and dispatches it. */
+/** Pure reducer. Exported for unit tests. Phase 2 added RESET_VALIDATION
+ *  (called when the user returns to Connect to retry) and GOTO_CONNECT
+ *  (jumps the user to the Connect step from the validation-failure UI
+ *  while preserving the entire draft). */
 export function wizardReducer(state: WizardState, action: WizardAction): WizardState {
     switch (action.type) {
         case "SELECT_BACKEND":
@@ -139,8 +179,9 @@ export function wizardReducer(state: WizardState, action: WizardAction): WizardS
             return { ...state, step: prevStep(state.step) };
         case "RUN_VALIDATION":
             // Auto-advance to "done" iff both probes pass. Failure keeps the
-            // user on "validate" so they see the failed probes inline. (Phase
-            // 2 will surface a "Back to Connect" button driven by this state.)
+            // user on "validate" so they see the failed probes inline; the
+            // failure UI then exposes a "Back to Connect" button that
+            // dispatches GOTO_CONNECT (preserves the draft) + RESET_VALIDATION.
             return {
                 ...state,
                 validation: action.result,
@@ -148,6 +189,13 @@ export function wizardReducer(state: WizardState, action: WizardAction): WizardS
                     ? "done"
                     : state.step
             };
+        case "RESET_VALIDATION":
+            return {
+                ...state,
+                validation: { connectivity: "pending", question: "pending" }
+            };
+        case "GOTO_CONNECT":
+            return { ...state, step: "connect" };
         case "COMMIT":
             return state;
         case "SKIP":
@@ -167,6 +215,10 @@ export interface WizardGatingSettings {
     token?: string;
     spaceId?: string;
     apiBaseUrl?: string;
+    assistantProfile?: string;
+    warehouseId?: string;
+    proxyKey?: string;
+    connectionMode?: ConnectionMode;
 }
 
 export interface WizardGatingActiveConfig {
@@ -202,6 +254,71 @@ export function shouldShowWizard(
     const token = (activeGenieConfig?.token ?? settings.token ?? "").trim();
     if (host.length > 0 && token.length > 0) return false;
     return true;
+}
+
+// ─── Phase 2 helpers ──────────────────────────────────────────────────────────
+
+/** Build a partial WizardDraft from existing settings. Used by the wizard
+ *  on first mount so authors who started in the format pane don't have to
+ *  retype anything. Returns only the keys with non-empty values so the
+ *  caller can spread them over INITIAL_WIZARD_STATE.draft without nulling
+ *  the defaults. Empty/undefined inputs return an empty object. */
+export function draftFromSettings(
+    settings: WizardGatingSettings | null | undefined
+): Partial<WizardDraft> {
+    const out: Partial<WizardDraft> = {};
+    if (!settings) return out;
+    if (settings.connectionMode) out.connectionMode = settings.connectionMode;
+    const copyIfFilled = (key: keyof Omit<WizardDraft, "connectionMode">) => {
+        const v = (settings[key] as string | undefined);
+        if (v && v.trim().length > 0) {
+            (out as Record<string, string>)[key] = v;
+        }
+    };
+    WIZARD_FIELD_KEYS.forEach(copyIfFilled);
+    return out;
+}
+
+/** Map a free-text validation failure detail to a one-line user hint. The
+ *  wizard's StepValidate failure UI shows this under the error so authors
+ *  have a starting point before opening the proxy logs. Pure heuristic —
+ *  case-insensitive substring match against the most common failure modes
+ *  the PBI sandbox throws at us. Returns "" when nothing matches so the
+ *  renderer can omit the hint row. */
+export function inferFailureHint(detail: string | undefined | null): string {
+    const text = (detail || "").toLowerCase();
+    if (!text) return "";
+    if (/timeout|timed out|etimedout/.test(text)) {
+        return "Proxy may be cold-starting. Wait 10 s and retry.";
+    }
+    if (/\b401\b|unauthor|forbidden|\b403\b|pat |token rejected/.test(text)) {
+        return "PAT may be invalid or expired. Re-issue from Databricks → User Settings.";
+    }
+    if (/cors|cross[- ]origin|access[- ]control/.test(text)) {
+        return "Host not in capabilities.json WebAccess allowlist for this visual.";
+    }
+    if (/network error|failed to fetch|ecconnreset|enetunreach|net::err/.test(text)) {
+        return "Proxy unreachable. Check it's running on 127.0.0.1:8787 (not localhost).";
+    }
+    if (/\b404\b|not found/.test(text)) {
+        return "Endpoint or profile not found. Verify the assistant profile name + proxy/config.json.";
+    }
+    if (/\b5\d\d\b|server error/.test(text)) {
+        return "Backend returned a server error. Check the proxy logs (proxy.err.log).";
+    }
+    return "";
+}
+
+/** Build a sanitized, ordered list of fields the StepConnect form should
+ *  render for a given backend. Defers to the connectorRegistry so the
+ *  wizard stays in lockstep with the format-pane Setup form. Filters out
+ *  any fields whose `id` isn't in our WizardDraft schema (defensive — a
+ *  future descriptor that adds a new field key won't crash the wizard,
+ *  it just won't be rendered until WizardDraft is widened). */
+function fieldsForBackend(mode: ConnectionMode): ConnectorFieldSpec[] {
+    const desc = getDescriptor(mode);
+    const allowed = new Set<string>(WIZARD_FIELD_KEYS as readonly string[]);
+    return desc.fields.filter(f => allowed.has(f.id));
 }
 
 // ─── Step components ──────────────────────────────────────────────────────────
@@ -248,50 +365,61 @@ interface StepConnectProps {
 
 function StepConnect(props: StepConnectProps): React.ReactElement {
     const { draft } = props;
-    const allFilled = draft.host.trim().length > 0
-        && draft.token.trim().length > 0
-        && draft.spaceId.trim().length > 0;
+    // Phase 2 — registry-driven field list. Default to a generic 3-field
+    // shape if no backend selected yet (defensive; the reducer normally
+    // routes us through SELECT_BACKEND first so connectionMode is set).
+    const mode: ConnectionMode = draft.connectionMode ?? "proxy";
+    const fields = React.useMemo(() => fieldsForBackend(mode), [mode]);
+
+    // Next-button gate: every REQUIRED field declared by the descriptor must
+    // have a non-empty value. Optional fields don't block. (Phase 1 simply
+    // required all 3 hardcoded fields; Phase 2 lets descriptors mark e.g.
+    // assistantProfile as optional so proxy mode with a default profile is
+    // valid without typing it in.)
+    const allRequiredFilled = fields.every(f => {
+        if (!f.required) return true;
+        const v = (draft as unknown as Record<string, string | null>)[f.id];
+        return typeof v === "string" && v.trim().length > 0;
+    });
+
+    const inputType = (kind: ConnectorFieldSpec["kind"]): string => {
+        switch (kind) {
+            case "secret": return "password";
+            case "url":    return "url";
+            default:       return "text";
+        }
+    };
+
     return (
         <div className="gn-wizard-step gn-wizard-step--connect">
             <h3 className="gn-wizard-title">Connect</h3>
             <p className="gn-wizard-subtitle">
-                Three fields. Phase 1 of the wizard treats every backend the same;
-                Phase 2 will tailor this form per backend.
+                Fill the fields below for the <strong>{getDescriptor(mode).label}</strong> backend.
+                You can revisit any of these later from the format pane.
             </p>
-            <div className="gn-wizard-form">
-                <label className="gn-wizard-label">
-                    <span>Host</span>
-                    <input
-                        type="text"
-                        className="gn-wizard-input"
-                        placeholder="adb-1234567890.12.azuredatabricks.net"
-                        value={draft.host}
-                        onChange={e => props.onChange("host", e.target.value)}
-                        data-field="host"
-                    />
-                </label>
-                <label className="gn-wizard-label">
-                    <span>Token</span>
-                    <input
-                        type="password"
-                        className="gn-wizard-input"
-                        placeholder="dapi…"
-                        value={draft.token}
-                        onChange={e => props.onChange("token", e.target.value)}
-                        data-field="token"
-                    />
-                </label>
-                <label className="gn-wizard-label">
-                    <span>Space ID</span>
-                    <input
-                        type="text"
-                        className="gn-wizard-input"
-                        placeholder="01ef…"
-                        value={draft.spaceId}
-                        onChange={e => props.onChange("spaceId", e.target.value)}
-                        data-field="spaceId"
-                    />
-                </label>
+            <div className="gn-wizard-form" data-backend-mode={mode} data-field-count={fields.length}>
+                {fields.map(field => (
+                    <label className="gn-wizard-label" key={field.id}>
+                        <span>
+                            {field.label}
+                            {field.required && <span className="gn-wizard-required" aria-hidden="true"> *</span>}
+                        </span>
+                        <input
+                            type={inputType(field.kind)}
+                            className="gn-wizard-input"
+                            placeholder={field.placeholder ?? ""}
+                            value={(draft as unknown as Record<string, string>)[field.id] ?? ""}
+                            onChange={e => props.onChange(
+                                field.id as keyof Omit<WizardDraft, "connectionMode">,
+                                e.target.value
+                            )}
+                            data-field={field.id}
+                            data-required={field.required ? "true" : "false"}
+                            aria-required={field.required}
+                        />
+                        {field.hint && <span className="gn-wizard-hint">{field.hint}</span>}
+                    </label>
+                ))}
             </div>
             <div className="gn-wizard-actions">
                 <button type="button" className="gn-btn gn-wizard-back" onClick={props.onBack}>
@@ -301,7 +429,7 @@ function StepConnect(props: StepConnectProps): React.ReactElement {
                     type="button"
                     className="gn-btn gn-btn--primary gn-wizard-next"
                     onClick={props.onNext}
-                    disabled={!allFilled}
+                    disabled={!allRequiredFilled}
                     data-action="next"
                 >
                     Validate
@@ -314,16 +442,22 @@ function StepConnect(props: StepConnectProps): React.ReactElement {
 interface StepValidateProps {
     validation: WizardValidationResult;
     onBack: () => void;
+    /** Phase 2 — explicit retry that jumps back to Connect with the draft
+     *  intact and clears the prior validation result. Distinct from `onBack`
+     *  (a single-step undo) because the user might still have follow-up
+     *  edits to make and shouldn't see a stale "fail" badge in the rail. */
+    onRetry: () => void;
 }
 
 function StepValidate(props: StepValidateProps): React.ReactElement {
     const { validation } = props;
+    const failed = validation.connectivity === "fail" || validation.question === "fail";
+    const hint = failed ? inferFailureHint(validation.detail) : "";
     return (
         <div className="gn-wizard-step gn-wizard-step--validate">
             <h3 className="gn-wizard-title">Validate</h3>
             <p className="gn-wizard-subtitle">
                 Running connectivity + lightweight test question…
-                <span className="gn-wizard-stub-note"> (Phase 1 stub — real probes ship next session.)</span>
             </p>
             <ul className="gn-wizard-checks" aria-live="polite">
                 <li className={`gn-wizard-check gn-wizard-check--${validation.connectivity}`} data-check="connectivity">
@@ -339,10 +473,30 @@ function StepValidate(props: StepValidateProps): React.ReactElement {
                     <span className="gn-wizard-check-label">Test question</span>
                 </li>
             </ul>
+            {failed && (
+                <div className="gn-wizard-failure" role="alert" data-validation-state="fail">
+                    <p className="gn-wizard-failure-detail" data-test-id="failure-detail">
+                        {validation.detail || "Validation failed."}
+                    </p>
+                    {hint && (
+                        <p className="gn-wizard-failure-hint" data-test-id="failure-hint">{hint}</p>
+                    )}
+                </div>
+            )}
             <div className="gn-wizard-actions">
                 <button type="button" className="gn-btn gn-wizard-back" onClick={props.onBack}>
                     Back
                 </button>
+                {failed && (
+                    <button
+                        type="button"
+                        className="gn-btn gn-btn--primary gn-wizard-retry"
+                        onClick={props.onRetry}
+                        data-action="retry"
+                    >
+                        Back to Connect
+                    </button>
+                )}
             </div>
         </div>
     );
@@ -384,6 +538,11 @@ export interface SetupWizardProps {
     initialStep?: WizardStep;
     /** Optional initial draft override — used by tests + Phase 2 partial-prefill. */
     initialDraft?: Partial<WizardDraft>;
+    /** Phase 2 — full settings object passed by visual.tsx so the wizard can
+     *  prefill its draft from any previously-entered values. Optional: tests
+     *  that don't need prefill behaviour can omit it. Anything in
+     *  `initialDraft` wins over values derived from `settings`. */
+    settings?: WizardGatingSettings | null;
     /** Called once the user clicks the final commit button on Step 4. The
      *  caller is responsible for translating the draft into a
      *  host.persistProperties payload. */
@@ -392,7 +551,7 @@ export interface SetupWizardProps {
      *  wizardDismissed flag and unmounts this component. */
     onSkip: () => void;
     /** Phase-2 contract: the host runs real probes against the current draft.
-     *  Phase 1 supplies a stub that resolves green after 1.5s. Promise must
+     *  Phase 1 supplied a stub that resolved green after 1.5s. Promise must
      *  resolve to a final WizardValidationResult so the reducer can decide
      *  whether to advance to "done". */
     onValidate?: (draft: WizardDraft) => Promise<WizardValidationResult>;
@@ -406,28 +565,62 @@ async function defaultValidateStub(_draft: WizardDraft): Promise<WizardValidatio
 }
 
 export function SetupWizard(props: SetupWizardProps): React.ReactElement {
-    const initial: WizardState = React.useMemo(() => ({
-        ...INITIAL_WIZARD_STATE,
-        step: props.initialStep ?? INITIAL_WIZARD_STATE.step,
-        draft: { ...INITIAL_WIZARD_STATE.draft, ...(props.initialDraft ?? {}) }
-    }), []); // freeze on first mount; subsequent prop changes are ignored by design
+    const initial: WizardState = React.useMemo(() => {
+        // Phase 2 — prefill from `settings` first, then let `initialDraft`
+        // override any specific keys (tests use this to pin values without
+        // having to construct a full settings object). If the prefilled
+        // draft already has a connectionMode, jump straight to Connect so
+        // the author sees their fields populated rather than being asked
+        // to pick the backend they've already picked.
+        const prefillFromSettings = draftFromSettings(props.settings);
+        const mergedDraft = {
+            ...INITIAL_WIZARD_STATE.draft,
+            ...prefillFromSettings,
+            ...(props.initialDraft ?? {})
+        };
+        const startStep: WizardStep = props.initialStep
+            ?? (mergedDraft.connectionMode ? "connect" : INITIAL_WIZARD_STATE.step);
+        return {
+            ...INITIAL_WIZARD_STATE,
+            step: startStep,
+            draft: mergedDraft
+        };
+    }, []); // freeze on first mount; subsequent prop changes are ignored by design
 
     const [state, dispatch] = React.useReducer(wizardReducer, initial);
 
-    // Phase-1 validation orchestration. Fired once on entry into the
-    // "validate" step. Phase 2 will swap this for a real call against the
-    // active backend; the reducer contract is unchanged.
-    const validateRef = React.useRef(false);
+    // Phase-2 validation orchestration. Fired every time we ENTER the
+    // "validate" step — including a re-entry after the user clicked
+    // "Back to Connect" and re-validated. We track a generation counter
+    // so an in-flight stale probe (e.g. user navigated back and re-fired)
+    // can't clobber the result of the newer probe.
+    const validateGenRef = React.useRef(0);
+    const lastValidatedStepRef = React.useRef<WizardStep | null>(null);
     React.useEffect(() => {
-        if (state.step !== "validate" || validateRef.current) return;
-        validateRef.current = true;
+        if (state.step !== "validate") {
+            // Reset the latch so a future entry into "validate" re-fires the
+            // probe (Phase 2 — Phase 1 only fired once total). Don't reset
+            // validateGenRef so an outstanding promise from a prior visit
+            // still gets its result discarded.
+            lastValidatedStepRef.current = null;
+            return;
+        }
+        if (lastValidatedStepRef.current === "validate") return;
+        lastValidatedStepRef.current = "validate";
+        validateGenRef.current += 1;
+        const myGen = validateGenRef.current;
         const probe = props.onValidate ?? defaultValidateStub;
         probe(state.draft).then(result => {
+            if (validateGenRef.current !== myGen) return;
             dispatch({ type: "RUN_VALIDATION", result });
-        }).catch(() => {
+        }).catch(err => {
+            if (validateGenRef.current !== myGen) return;
+            const detail = err && typeof err === "object" && "message" in err
+                ? String((err as Error).message)
+                : "probe error";
             dispatch({
                 type: "RUN_VALIDATION",
-                result: { connectivity: "fail", question: "fail", detail: "probe error" }
+                result: { connectivity: "fail", question: "fail", detail }
             });
         });
     }, [state.step]);
@@ -441,6 +634,14 @@ export function SetupWizard(props: SetupWizardProps): React.ReactElement {
         dispatch({ type: "SKIP" });
         props.onSkip();
     }, [props.onSkip]);
+
+    const handleRetry = React.useCallback(() => {
+        // Phase 2 — explicit retry: drop back to Connect and wipe the
+        // failed validation result so the user doesn't see stale ✗ badges
+        // when they re-enter validate. The draft stays intact.
+        dispatch({ type: "RESET_VALIDATION" });
+        dispatch({ type: "GOTO_CONNECT" });
+    }, []);
 
     return (
         <div className="gn-wizard" role="region" aria-label="First-time setup wizard">
@@ -486,6 +687,7 @@ export function SetupWizard(props: SetupWizardProps): React.ReactElement {
                     <StepValidate
                         validation={state.validation}
                         onBack={() => dispatch({ type: "BACK" })}
+                        onRetry={handleRetry}
                     />
                 )}
                 {state.step === "done" && <StepDone onCommit={handleCommit} />}
@@ -494,6 +696,10 @@ export function SetupWizard(props: SetupWizardProps): React.ReactElement {
     );
 }
 
-/** Allow callers to satisfy GenieVisualSettings-typed references without
- *  importing the full settings module. Re-exported here for convenience. */
+/** Re-export for callers that want to type a wizard payload as a partial of
+ *  the visual settings without importing settings.ts directly. */
 export type { GenieVisualSettings };
+
+/** Re-export the registry so external test fixtures and downstream callers
+ *  can introspect what fields the wizard will render for a given backend. */
+export { CONNECTOR_REGISTRY as WIZARD_CONNECTOR_REGISTRY };

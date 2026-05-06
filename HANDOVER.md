@@ -15,6 +15,74 @@
 
 ---
 
+### Session 63 — beast-mode cycles 6-9, 7 parallel agents across Wave 31 / 32 / 33 / 35 / IDEA-040 / IDEA-044 / Tier B + forum-prep package + GitHub Release
+
+**Summary:** Massive beast-mode burst across multiple parallel agent tranches. Shipped Wave 31 v0.1 (proxy inline-credentials), Wave 32 Phase 1 + Phase 2 (full onboarding wizard with real validate + per-backend fields + retry UI + prefill), Wave 33 (trend-pill consistency + fuzzy aliases), Wave 35 Phase 1-3 (Custom SQL Authoring Mode end-to-end with section-kind discriminator + editor + executor + KPI/Table/Chart renderer), IDEA-040 Phase 2 (Bedrock InvokeModel + retry-on-bad-SQL + INFORMATION_SCHEMA introspection), IDEA-044 Phase 2 (PNG + Excel lazy-loaded export dropdown), Tier B Days 2-4 (OAuth M2M test hardening + SP-identity SHA-256 hashing). Forum-prep package: FEATURE_GUIDE + ANALYTICS_DOMAIN_TAXONOMY + INSIGHTS_SECTION_TAXONOMY + PEPPULSE_NARRATIVE_AUDIT + WAVE_32/35_SPEC + UX_RESEQUENCING_AUDIT + QUALITY_METHODOLOGY + LIVE_TEST_CHECKLIST + AZURE_DEPLOYMENT_GUIDE + COMPETITIVE_COMPARISON.csv/.xlsx + PRESENTATION.pptx + MASTER_GUIDE.md/.docx (single combined 9-part reference, ~127 KB). Created GitHub Release v2.0.0-forum-prep with 10 attached artifacts. **vitest 874 → 962 (+88) · jest 152 → 258 (+106) · build 239.6 → 254.5 KB.** Both branches at `1467b86` (cycle 8) → cycle 9 lands as the next commit.
+
+**Cycle 6 (`f5e6ee0`) — forum-prep quick wins:**
+- Gateway/MCP descriptor labelled "(preview)" — closes audit demo risk #1
+- 3 ghost domains added to dropdown (Strategic Analysis / Financial Analysis / Quality / Risk)
+- Settings double-space typo fixed
+- Section name collision warning (custom section named TRENDS now triggers warn at validation)
+- Viewer-facing Scope pill in header (Section H CTE / Section C forbidden columns / row filter active)
+- Cold-start aware ProxyProbingBanner (switches "Checking proxy…" → "Waking up the proxy…" at 3s elapsed)
+- Broken AI Insights "⤓ CSV" button removed per user feedback
+- New `docs/QUALITY_METHODOLOGY.md` — closes "70→99% unmeasured" demo risk
+- Section A vs B label correction across 3 audit docs
+- `docs/PepPulse_Overview.docx` committed
+
+**Cycle 7 (`eb88638`) — 4 parallel agents shipped Wave 31/32/33/35 P1:**
+- **Wave 31 v0.1** — proxy `extractInlineCredentials` + visual `attachInlineCredentialsHeaders` for X-Databricks-Host/Token/Space-Id headers. Author can now run end-to-end without editing `proxy/config.json`. +131 LOC, +18 jest cases.
+- **Wave 32 Phase 1** — `setupWizard.tsx` (499 LOC) with state machine + 4 step components + mount-gating. `wizardDismissed` setting added. Stub validate (Phase 2 wired real). +918 LOC, +9 vitest cases.
+- **Wave 33** — trend-pill consistency: fuzzy aliases (YoY%/Change vs Plan/QoQ/MoM), neutral-fallback pill with dotted underline cue, `disableTrendPills` opt-out per custom section. +254 LOC, +11 vitest cases.
+- **Wave 35 Phase 1** — section-kind discriminator (`sqlSection.ts`), `normalizeSection` legacy compat, `validateSqlSection` pre-save gate, cache prefix bumped v5→v6, `sqlHash` field, `SQL_SECTION_CACHE_TTL_MS` (4h vs 30min). +363 LOC, +17 vitest cases.
+
+**Cycle 8 (`1467b86`) — 3 parallel agents shipped Wave 35 P2+P3 / IDEA-044 P2 / Tier B Days 2-4:**
+- **Wave 35 Phase 2 + Phase 3** — Custom SQL Authoring Mode end-to-end. Section-type dropdown ("AI prompt" | "SQL query deterministic"), SQL textarea + Test Query button + format controls, SqlSectionRenderer (KPI / Table / Chart variants), proxy `/sql/preview` + `/sql/explain` routes with Section H CTE auto-prepend, Wave 22 sanitization, Wave 30 cycle 4 redaction. ~1100 LOC + 33 new tests. **Closes the "AI variance" demo risk** by giving authors a deterministic numbers path that stacks with Section H CTE governance.
+- **IDEA-044 Phase 2** — PNG + Excel + CSV unified "Export ▾" dropdown. PNG via lazy-loaded html2canvas (2× retina). Excel via lazy-loaded SheetJS (sheet-per-table + Provenance sheet). Bundle strategy: html2canvas (148 KB) + xlsx (412 KB) emitted as separate webpack chunks NOT in main .pbiviz. **Honest sandbox caveat documented:** lazy import() rejects in PBI Desktop (chunks can't be served) → friendly toast. Works in any future hosting model that serves side chunks. Mirrors Wave 25 sql-formatter pattern. +830 LOC, +23 vitest cases.
+- **Tier B Days 2-4** — OAuth M2M test hardening (16 real tests vs 2 placeholder) + SP-identity SHA-256 hashing for audit logs (sp:abc123def456) + 401-invalidation wired into supervisor + confidence routes. +985 LOC, +50 jest cases.
+
+**Cycle 9 (this commit) — Wave 32 P2 + IDEA-040 P2 + save-reminder toast:**
+- **Wave 32 Phase 2** — real Validate hookup (createBackend → testConnection → testQuestion mirroring SetupPanel), per-backend field rendering driven from `connectorRegistry.ts` (each backend shows ONLY its required fields), retry UI on validation failure with `inferFailureHint` (timeout="proxy may be cold-starting"; 401="PAT may be invalid"; CORS="host not in allowlist"; empty="no response"), prefill from existing partial settings via `draftFromSettings`. +290 LOC setupWizard.tsx, +85 LOC visual.tsx, +13 vitest cases.
+- **IDEA-040 Phase 2** — Bedrock InvokeModel variant (Anthropic Messages-format payload, Titan/Llama fallbacks) + retry-on-bad-SQL with syntactic-error gate (auth/permission errors blocked from retry, single retry only) + INFORMATION_SCHEMA auto-introspection (6h TTL, LRU cap 50). New `proxy/lib/bedrock.js` (221 LOC), `proxy/lib/schemaIntrospector.js` (179 LOC), extended `proxy/lib/llmOrchestrator.js` (+86 LOC). +28 jest cases. SigV4 cut-over deferred (legacy RAG still uses inline path; new code exports both — future migration after KB smoke-test).
+- **Save-reminder toast** — first-time-after-Apply Changes per session, addresses live-user feedback that PBI's two-step persistence (host.persistProperties → Ctrl+S) is non-obvious. Auto-dismiss 12s + "Got it" button. Keyboard hint with styled <kbd> tags for Ctrl+S. Light/dark theme + forced-colors media block. +29 LOC visual.tsx, +65 LOC LESS.
+
+**Forum-prep package (Cycle 5-6 prelude + Cycle 7-9 shipments):**
+- `FEATURE_GUIDE.md` (+ .docx) — comprehensive feature walkthrough with 18-row Domain table + 22-row Section archetype table (each row cited)
+- `ANALYTICS_DOMAIN_TAXONOMY.md` — research-backed canonical taxonomy with 14 cited sources (APQC PCF, Bersin People Analytics, HIMSS, OECD, OEE.com, ITIL 4, Microsoft Fabric Industry Solutions)
+- `INSIGHTS_SECTION_TAXONOMY.md` — 22-archetype canonical library with 13 cited sources (Minto Pyramid, BLUF, SWOT/Humphrey, BCG/Henderson, OKR/Doerr, AARRR/McClure, RFM/Hughes, Pareto/Juran, IBCS/Hichert, Few)
+- `PEPPULSE_NARRATIVE_AUDIT.md` — honest claim-by-claim verdict with stage advice
+- `WAVE_32_SPEC.md` (~10 dev-days) and `WAVE_35_SPEC.md` (~7-8 dev-days)
+- `UX_RESEQUENCING_AUDIT.md` — feature ordering recommendations
+- `QUALITY_METHODOLOGY.md` — what we measure / don't / will
+- `LIVE_TEST_CHECKLIST.md` — 24 numbered tests for PBI Desktop verification
+- `AZURE_DEPLOYMENT_GUIDE.md` — ready-to-paste Cloud Shell commands for F1 free tier hosting
+- `COMPETITIVE_COMPARISON.csv` (+ .xlsx) — 10-column matrix vs Power BI Q&A / Copilot / Tableau Pulse / ThoughtSpot / Looker / Databricks Genie standalone / generic ChatGPT plugins. Includes per-tool caveats and honest positioning.
+- `PRESENTATION.pptx` — 16-slide leadership deck with Value/Impact/Learning + Brightspots/Hotspots framing
+- `MASTER_GUIDE.md` (+ .docx) — single combined 9-part reference (~127 KB DOCX)
+
+**GitHub Release v2.0.0-forum-prep:** created at https://github.com/onerkm-in/DwD_for_BI/releases/tag/v2.0.0-forum-prep with 10 attached artifacts (.pbiviz + all docs + presentation + xlsx). Cycle 9 .pbiviz uploaded as the latest asset.
+
+**[TRIPWIRE]** Cycle-7 Wave 31 inline-credentials path: visual sends X-Databricks-Host/Token/Space-Id headers when in proxy mode AND all 3 are filled. Proxy `extractInlineCredentials` builds a transient profile when all 3 are present post-sanitization; otherwise falls back to named-profile lookup. `sharedKeyMiddleware` still gates everything; tokens never leak to audit logs. If you add a new cost-bearing route that uses `databricksRequest`, the inline path automatically applies — no per-route wiring needed.
+
+**[TRIPWIRE]** Cycle-7 Wave 32 wizard gating: shows ONLY when `!isConfigured && !settings.advanced?.wizardDismissed && activeGenieConfig?.spaceId == null`. Don't move the gating predicate into `SetupPanel` — it would re-evaluate every parent re-render. Currently lives in `visual.tsx` render-gate which is the right boundary.
+
+**[TRIPWIRE]** Cycle-8 Wave 35 SQL section dispatcher uses an in-memory Map for results (4h TTL via `SQL_SECTION_CACHE_TTL_MS`). Results rehydrate within the same iframe session but NOT across page-switch (deferred to a future "v2" cache integration). If you add a new SQL-section consumer, share the same dispatcher state — don't add a parallel Map.
+
+**[TRIPWIRE]** Cycle-8 IDEA-044 Phase 2 lazy chunks: `html2canvas` and `xlsx` ARE emitted as separate webpack output files but NOT bundled in the .pbiviz. PBI Desktop's visual sandbox cannot fetch them at runtime → buttons surface a friendly LazyLoadError toast. Web embed / SaaS portal hosting CAN serve them and the buttons work with zero code change. Don't try to inline these into the .pbiviz (eager mode balloons to 433 KB, over the 350 KB cap).
+
+**[TRIPWIRE]** Cycle-8 Tier B SP-identity hash is unsalted by design — deterministic across processes for log grouping. A targeted attacker with a known SP clientId can confirm presence in logs by recomputing the hash. Documented privacy/utility trade-off; do not "fix" by adding a salt without considering log-analysis use cases.
+
+**[TRIPWIRE]** Cycle-9 IDEA-040 Phase 2 SigV4 cut-over deferred: `proxy/lib/bedrock.js` exports both `bedrockRetrieveAndGenerate` (extracted) AND `bedrockInvokeModel` (new), but `proxy/server.js` legacy RAG path still uses its inline implementation. They're byte-identical today; future migration to the lib export should be done after a smoke test against a live Bedrock KB.
+
+**Tests:** vitest 874 → 962 (+88: 17 sqlSection + 23 insightsExporters + 15 sqlSectionRenderer + 9 setupWizard P1 + 13 setupWizard P2 + 11 trend-pill); jest 152 → 258 (+106: 18 inlineCredentials + 16 oauthM2m extension + 22 spHashing + 18 sqlPreviewRoute + 14 llmOrchestrator + 14 schemaIntrospector + 4 misc).
+
+**Build:** 239.6 KB → 254.5 KB main bundle (lazy chunks emitted separately).
+
+**Live testing NOT done** — full PBI Desktop verification deferred to next session. `LIVE_TEST_CHECKLIST.md` has 24 numbered tests covering cycles 4-9. Estimated 60-90 min when next session resumes.
+
+---
+
 ### Session 62 — Wave 30 cycles 2-5 + 5 iterative beast-mode shipments (5 commits, 14 fixes in cycle 5 alone)
 
 **Summary:** Continued live-test iteration on Setup tab + AI Insights, then ran two beast-mode cycles (4-agent audits each). Shipped Wave 30 cycles 2-5: provenance-footer vertical-text fix + Section H docs (cycle 2), Header Icon picker with 6 SVG presets (cycle 3), direct-mode error UX + multi-line bubble + Wave 22-30 doc tripwires (cycle 4), and a 14-fix triage from cycle 5's 4-agent audit covering Setup UX / Insights cache / Proxy security / a11y. **vitest 867 → 874 (+7 net) · jest 152 → 152 · build 236.7 → 239.6 KB.** Both branches synced. Proxy /health 200 + X-Request-Id end-to-end roundtrip live-confirmed mid-session.

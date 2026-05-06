@@ -1910,6 +1910,24 @@ app.post('/sql/preview', async (req, res) => {
 const SESSION_STATE_TTL_MS = 24 * 60 * 60 * 1000;
 const openAiConversationHistory = new Map(); // conversationId → { messages, storedAt }
 
+// IDEA-040 Phase 2 — engine dispatch.
+// `engine` is an additive field on profiles. When unset, behavior is
+// inferred from the legacy fields (azureOpenAiEndpoint → openai;
+// bedrockKnowledgeBaseId → bedrock-rag) so existing configs keep working.
+//
+// Recognised values:
+//   "openai"          — Azure OpenAI chat completions
+//   "bedrock-rag"     — Bedrock RetrieveAndGenerate (KB-coupled)
+//   "bedrock-direct"  — Bedrock InvokeModel (raw LLM, no KB)
+function resolveEngine(profile) {
+    if (!profile) return null;
+    if (profile.engine) return profile.engine;
+    if (profile.azureOpenAiEndpoint) return 'openai';
+    if (profile.bedrockKnowledgeBaseId) return 'bedrock-rag';
+    if (profile.bedrockAccessKeyId && profile.bedrockSecretAccessKey) return 'bedrock-direct';
+    return null;
+}
+
 function resolveOpenAiProfile(body, headers) {
     const profileName = headers['x-assistant-profile'] || body?.assistantProfile || 'default';
     const c = cfg();
@@ -1951,6 +1969,40 @@ app.get('/openai/health', (req, res) => {
     res.json({ ok: true, model: resolved.profile.azureOpenAiDeployment || 'gpt-4o' });
 });
 
+// IDEA-040 Phase 2 — shared analytics-mode entry point used by both the
+// OpenAI route and the Bedrock-direct route. Wraps the orchestrator with
+// retry-on-bad-SQL and auto-introspection-when-missing.
+async function runAnalyticsOrchestrator({ profile, content, callLlm, convId, msgId }) {
+    const { orchestrateGroundedAnswer, withRetryOnBadSql } = require('./lib/llmOrchestrator');
+
+    // Resolve schema context: explicit profile.schemaContext wins; otherwise
+    // we attempt INFORMATION_SCHEMA introspection (cached 6h). Failure here
+    // is non-fatal — we fall through to the orchestrator's own
+    // "schema required" error so users see a clear message.
+    let schemaContext = profile.schemaContext;
+    if (!schemaContext && profile.warehouseId && (profile.catalog || profile.databricksCatalog)) {
+        try {
+            const { getSchemaForProfile, formatSchemaForPrompt } = require('./lib/schemaIntrospector');
+            const schemaObj = await getSchemaForProfile({ profile, databricksRequest });
+            schemaContext = formatSchemaForPrompt(schemaObj);
+        } catch (introspectErr) {
+            console.warn('[analytics] auto-introspection failed:', introspectErr.message);
+        }
+    }
+
+    const orchestratorArgs = {
+        profile, question: content, schemaContext,
+        callLlm, databricksRequest, convId, msgId,
+    };
+
+    // Retry-on-bad-SQL is opt-out: profile.disableSqlRetry === true skips it.
+    if (profile.disableSqlRetry === true) {
+        const result = await orchestrateGroundedAnswer(orchestratorArgs);
+        return { result, attempts: 1, retried: false };
+    }
+    return withRetryOnBadSql(orchestrateGroundedAnswer, orchestratorArgs);
+}
+
 app.post('/openai/conversations/start', async (req, res) => {
     const resolved = resolveOpenAiProfile(req.body, req.headers);
     if (!resolved) return res.status(400).json({ error: 'No Azure OpenAI profile configured.' });
@@ -1959,25 +2011,24 @@ app.post('/openai/conversations/start', async (req, res) => {
     const convId = `aoai-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
     // IDEA-040 Cycle 7 — analytics-grounding mode. When the profile has
-    // `mode: "analytics"` AND a `schemaContext`, route through the
+    // `mode: "analytics"` (and either an explicit schemaContext or the
+    // catalog/schema needed for auto-introspection), route through the
     // orchestrator (LLM → SQL → execute → LLM → narrative) instead of
     // the chat-only path. Existing chat-only profiles are unaffected.
-    if (resolved.profile.mode === 'analytics' && resolved.profile.schemaContext) {
+    //
+    // Phase 2 adds retry-on-bad-SQL + INFORMATION_SCHEMA auto-discovery.
+    const hasAnalyticsContext =
+        resolved.profile.schemaContext ||
+        (resolved.profile.warehouseId && (resolved.profile.catalog || resolved.profile.databricksCatalog));
+    if (resolved.profile.mode === 'analytics' && hasAnalyticsContext) {
         try {
-            const { orchestrateGroundedAnswer } = require('./lib/llmOrchestrator');
             const msgId = `aoai-msg-${Date.now()}`;
             const callLlm = async (messages) => {
                 const data = await azureOpenAiRequest(resolved.profile, messages);
                 return data.choices?.[0]?.message?.content ?? '';
             };
-            const result = await orchestrateGroundedAnswer({
-                profile: resolved.profile,
-                question: content,
-                schemaContext: resolved.profile.schemaContext,
-                callLlm,
-                databricksRequest,
-                convId,
-                msgId,
+            const { result, retried, attempts } = await runAnalyticsOrchestrator({
+                profile: resolved.profile, content, callLlm, convId, msgId,
             });
             // Pack the COMPLETED response into message_id so the visual's
             // waitForMessageWithProgress() path returns immediately (matches
@@ -1989,7 +2040,7 @@ app.post('/openai/conversations/start', async (req, res) => {
                 content: result.content,
                 sqlQuery: result.sqlQuery,
             };
-            console.log(`[openai/analytics] profile=${resolved.name} conv=${convId} status=${result.status}`);
+            console.log(`[openai/analytics] profile=${resolved.name} conv=${convId} status=${result.status} attempts=${attempts} retried=${retried}`);
             return res.json(responsePayload);
         } catch (err) {
             console.error('[openai/analytics]', err.message);
@@ -2064,8 +2115,16 @@ function resolveBedrockProfile(body, headers) {
     const profileName = headers['x-assistant-profile'] || body?.assistantProfile || 'default';
     const c = cfg();
     const profile = c.profiles?.[profileName] || c.profiles?.['default'];
-    if (!profile?.bedrockKnowledgeBaseId) return null;
-    return { profile, name: profileName };
+    // IDEA-040 Phase 2 — accept either KB-coupled (RAG) profiles or
+    // bedrock-direct profiles (only requires AWS creds + region; KB id
+    // not needed).
+    if (!profile) return null;
+    const engine = resolveEngine(profile);
+    if (engine === 'bedrock-rag' || engine === 'bedrock-direct') {
+        return { profile, name: profileName };
+    }
+    if (profile.bedrockKnowledgeBaseId) return { profile, name: profileName };
+    return null;
 }
 
 async function bedrockRetrieveAndGenerate(profile, input, sessionId) {
@@ -2136,8 +2195,21 @@ app.get('/bedrock/health', (req, res) => {
     if (!resolved) {
         return res.status(503).json({ ok: false, error: 'No AWS Bedrock profile configured. Add bedrockKnowledgeBaseId, bedrockRegion, bedrockModelArn, bedrockAccessKeyId, and bedrockSecretAccessKey to the proxy profile.' });
     }
-    res.json({ ok: true, model: resolved.profile.bedrockModelArn || 'anthropic.claude-3-5-sonnet-20241022-v2:0', knowledgeBaseId: resolved.profile.bedrockKnowledgeBaseId });
+    const engine = resolveEngine(resolved.profile);
+    res.json({
+        ok: true,
+        engine: engine || 'bedrock-rag',
+        model: resolved.profile.bedrockModelArn || resolved.profile.bedrockModelId || 'anthropic.claude-3-5-sonnet-20241022-v2:0',
+        knowledgeBaseId: resolved.profile.bedrockKnowledgeBaseId || null,
+    });
 });
+
+// IDEA-040 Phase 2 — direct-mode helper. Calls Bedrock InvokeModel
+// (the new lib/bedrock.js entry point) and returns plain text.
+async function bedrockInvokeModelCall(profile, messages) {
+    const { bedrockInvokeModel } = require('./lib/bedrock');
+    return bedrockInvokeModel(profile, messages);
+}
 
 app.post('/bedrock/conversations/start', async (req, res) => {
     const resolved = resolveBedrockProfile(req.body, req.headers);
@@ -2145,7 +2217,49 @@ app.post('/bedrock/conversations/start', async (req, res) => {
 
     const { content } = req.body;
     const convId = `bedrock-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const engine = resolveEngine(resolved.profile) || 'bedrock-rag';
 
+    // Phase 2 — bedrock-direct + analytics mode → orchestrator path.
+    const hasAnalyticsContext =
+        resolved.profile.schemaContext ||
+        (resolved.profile.warehouseId && (resolved.profile.catalog || resolved.profile.databricksCatalog));
+    if (engine === 'bedrock-direct' && resolved.profile.mode === 'analytics' && hasAnalyticsContext) {
+        try {
+            const msgId = `bedrock-msg-${Date.now()}`;
+            const callLlm = (messages) => bedrockInvokeModelCall(resolved.profile, messages);
+            const { result, retried, attempts } = await runAnalyticsOrchestrator({
+                profile: resolved.profile, content, callLlm, convId, msgId,
+            });
+            const responsePayload = {
+                conversation_id: convId,
+                message_id: JSON.stringify(result),
+                status: result.status,
+                content: result.content,
+                sqlQuery: result.sqlQuery,
+            };
+            console.log(`[bedrock/analytics] profile=${resolved.name} conv=${convId} status=${result.status} attempts=${attempts} retried=${retried}`);
+            return res.json(responsePayload);
+        } catch (err) {
+            console.error('[bedrock/analytics]', err.message);
+            return res.status(500).json({ error: err.message });
+        }
+    }
+
+    // Phase 2 — bedrock-direct chat-only (no analytics): plain InvokeModel
+    if (engine === 'bedrock-direct') {
+        try {
+            const messages = [{ role: 'user', content }];
+            const answer = await bedrockInvokeModelCall(resolved.profile, messages);
+            const msgId = JSON.stringify({ id: convId, status: 'COMPLETED', content: answer });
+            console.log(`[bedrock/direct/start] profile=${resolved.name} conv=${convId}`);
+            return res.json({ conversation_id: convId, message_id: msgId, status: 'COMPLETED', content: answer });
+        } catch (err) {
+            console.error('[bedrock/direct/start]', err.message);
+            return res.status(500).json({ error: err.message });
+        }
+    }
+
+    // Existing RAG path (unchanged).
     try {
         const data = await bedrockRetrieveAndGenerate(resolved.profile, content, null);
         const answer = data.output?.text ?? '';
@@ -2169,6 +2283,21 @@ app.post('/bedrock/conversations/:conversationId/messages', async (req, res) => 
     const { content } = req.body;
     const sessionEntry = bedrockSessionMap.get(conversationId);
     const sessionId = sessionEntry?.sessionId || null;
+    const engine = resolveEngine(resolved.profile) || 'bedrock-rag';
+
+    // Phase 2 — bedrock-direct chat follow-up (no session map; one-shot).
+    if (engine === 'bedrock-direct') {
+        try {
+            const messages = [{ role: 'user', content }];
+            const answer = await bedrockInvokeModelCall(resolved.profile, messages);
+            const msgId = JSON.stringify({ id: `${conversationId}-${Date.now()}`, status: 'COMPLETED', content: answer });
+            console.log(`[bedrock/direct/send] profile=${resolved.name} conv=${conversationId}`);
+            return res.json({ conversation_id: conversationId, message_id: msgId, status: 'COMPLETED', content: answer });
+        } catch (err) {
+            console.error('[bedrock/direct/send]', err.message);
+            return res.status(500).json({ error: err.message });
+        }
+    }
 
     try {
         const data = await bedrockRetrieveAndGenerate(resolved.profile, content, sessionId);
@@ -3318,4 +3447,8 @@ module.exports = {
     spHashForProfile,
     auditLog,
     errorStatusFromDatabricks,
+    // IDEA-040 Phase 2 — engine dispatcher exported for unit tests so the
+    // legacy-fields → engine inference logic can be exercised without
+    // standing up the whole route stack.
+    resolveEngine,
 };
