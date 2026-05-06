@@ -67,12 +67,80 @@ The Setup tab opens when you click the gear / Connected pill. Each section is co
 
 ---
 
-### Section B — AI Insights configuration
-**What:** Choose preset stages, custom stages, or hybrid; tune the auto-Insights prompt; pick the metric direction rules (which metrics are "good when up" vs "good when down").
+### Section A — AI Insights authoring (Authoring Mode + Analytics Domain + Custom Sections)
+**What:** Choose how the AI Insights output is authored. Three modes today (Preset / AI-assisted / Custom JSON); a fourth (Custom SQL) ships in Wave 35. Pick an **Analytics Domain** that anchors vocabulary across the universal stages. Optionally add **custom sections** between TRENDS and RISKS.
 
-**Example:** For an HSE (safety) report, you'd flip `Incidents per 1000 hours` to `direction: down-is-good` so the insights pipeline correctly colors a *decrease* as green and an *increase* as red. Without this, fewer incidents would show as a red ▼ — confusing.
+> **Naming note:** earlier docs and screenshots referred to this cluster as "Section B." It actually lives in **Section A · AI Insights — authoring** (`setupStep5.tsx:2547-2754`). Section B is the separate Knowledge Base toggles (chart/stat/reporting rules). Both can exist; check the heading carefully.
 
-**Why it matters:** The 5-stage pipeline runs on autopilot — but only useful if it knows which way is "good" for your business.
+#### Analytics Domain dropdown
+The bundled list today exposes 12 entries; we recommend expanding to 18 canonical domains (research-backed in [ANALYTICS_DOMAIN_TAXONOMY.md](ANALYTICS_DOMAIN_TAXONOMY.md)). Below is the recommended canonical taxonomy with citations:
+
+| # | Domain | Plain English | Typical KPIs | Source |
+|---|---|---|---|---|
+| 1 | **Sales Performance** | Pipeline, bookings, win-rate by segment / region | Bookings, Win Rate, ACV, Pipeline Coverage, Quota Attainment | Power BI / ThoughtSpot template galleries |
+| 2 | **Marketing Funnel & Demand Gen** | Top-of-funnel through MQL/SQL conversion, channel ROI | MQL→SQL %, CPL, CAC, ROAS, Funnel Velocity | Tableau templates; coupler.io 2026 catalog |
+| 3 | **Customer Success & Retention** | Health scores, churn, NRR/GRR, expansion plays | NRR, GRR, Logo Churn, NPS, Health Score | Modern SaaS taxonomy |
+| 4 | **Financial Performance (Reporting)** | Backwards-looking P&L, cash, balance-sheet | Revenue, Gross Margin %, EBITDA, DSO, Operating Cash Flow | Corporate Finance Institute |
+| 5 | **FP&A — Planning & Forecasting** | Forward-looking budget/forecast, variance, scenarios | Budget Variance %, Forecast Accuracy, Run-Rate, Plan-to-Actual | Apliqo FP&A KPIs |
+| 6 | **Supply Chain & Logistics Performance** | OTIF, lead time, inventory health, supplier risk | OTIF %, On-time Ship %, Stock-out Rate, Inventory Days | APQC Process Classification Framework |
+| 7 | **Manufacturing & OEE** | Production efficiency: Availability × Performance × Quality | OEE %, Availability, Performance, Quality, Throughput | OEE.com / Lean Production |
+| 8 | **Retail & E-Commerce** | Same-store sales, basket, conversion, returns, discount mix | Same-store Sales %, AOV, Conversion Rate, Return Rate | Power BI retail templates |
+| 9 | **People & Workforce Analytics** | Workforce composition, attrition, hiring funnel, engagement | Attrition %, Time-to-Fill, Engagement Score, Internal Mobility % | Josh Bersin |
+| 10 | **Healthcare Operations** | Bed pressure, length of stay, readmission, ER flow | ALOS, Readmission Rate, Bed Occupancy %, ER Wait Time | HIMSS Analytics; insightsoftware |
+| 11 | **Risk, Audit & Compliance** | Control effectiveness, audit findings, regulatory KPIs | Open Audit Findings, Loss Event Rate, Compliance Coverage % | McKinsey corporate-functions analytics |
+| 12 | **IT Service Management (ITSM)** | Incident, change, problem, service-desk — ITIL 4 aligned | MTTR, MTTA, Change Success Rate, FCR, SLA Attainment | ITIL 4 |
+| 13 | **ESG & Sustainability** | Environmental / social / governance, GRI/SASB/TCFD aligned | Scope 1/2/3 Emissions, Energy Intensity, Diversity Ratio | OECD ESG review (2025) |
+| 14 | **Education & Student Outcomes** | Enrolment, persistence, attainment, equity gaps | Enrolment Yield, Persistence, Graduation Rate, Equity Gap | EDUCAUSE / NCES |
+| 15 | **Public Sector & Government Services** | Citizen-service performance, program outcomes, public-finance | Service Wait Time, Program Take-Up, Cost per Citizen Served | OECD / APQC PCF |
+| 16 | **Strategic Analysis (SWOT / BCG / Pareto)** | Cross-domain strategic frames over bound metrics | SWOT counts, BCG quadrant mix, 80/20 concentration | Multiple (see Section archetypes below) |
+| 17 | **Financial Analysis (Variance / Bridge)** | Decompose period change into volume/mix/margin/FX | Volume / Price / Mix Variance, FX Effect, Profit Bridge $ | IBCS + FTI Consulting PVM |
+| 18 | **Quality, Risk & Anomaly Detection** | Statistical outliers, defect rates, control-chart monitoring | Defect Rate, Z-score Outliers, Control-Chart Breaches, Cpk | Six Sigma / SPC |
+
+**Caveat:** Today only 12 are in the dropdown; 6 are recommended additions. Three "ghost" domains (Strategic Analysis / Financial Analysis / Quality / Risk) are silently injected by the preset library but missing from the dropdown — fix planned.
+
+#### Custom AI Insights Sections (preset library)
+Each preset is a JSON template that injects custom sections between TRENDS and RISKS. The bundled library has 17 presets today; we recommend a 22-archetype canonical library (research-backed in [INSIGHTS_SECTION_TAXONOMY.md](INSIGHTS_SECTION_TAXONOMY.md)). Highlighted archetypes:
+
+| # | Archetype | Answers | Origin / Framework | Citation |
+|---|---|---|---|---|
+| 1 | **BLUF Headline** | "What's the verdict in one sentence?" | U.S. military comms; popularized by Animalz | BLUF (Bottom Line Up Front) |
+| 2 | **Pyramid Recommendation** | "What's the answer + 3 reasons?" | Barbara Minto, *The Minto Pyramid Principle* (1987) | McKinsey standard |
+| 3 | **SCQA Brief** | Situation / Complication / Question / Answer | Minto, applied to introductions | McKinsey standard |
+| 4 | **SWOT (Quantified)** | "Where are we strong / weak / exposed?" | Albert Humphrey, SRI / Stanford, 1960s | TAPP project |
+| 5 | **BCG Growth-Share Matrix** | "Invest, milk, fix, kill?" | Bruce Henderson, BCG, 1970 | "The Product Portfolio" |
+| 6 | **Eisenhower / Urgent-Important** | "Do, schedule, delegate, drop?" | Dwight Eisenhower 1954; Stephen Covey 7 Habits (1989) | Covey |
+| 7 | **RICE Score** | "Which initiatives win the race?" | Sean McBride, Intercom, 2016 | Intercom blog |
+| 8 | **OKR Scorecard** | "Are we on track against objectives?" | Andy Grove, Intel; coined by John Doerr | Doerr, *Measure What Matters* (2018) |
+| 9 | **North Star Metric Tracker** | "Is our one number moving?" | Sean Ellis (coined "growth hacking") | Amplitude (formalization) |
+| 10 | **AARRR / Pirate Metrics** | "Where in the funnel are users leaking?" | Dave McClure, 500 Startups, 2007 | Ignite Seattle deck |
+| 11 | **RFM Segmentation** | "Which customers to retain / win-back / prune?" | Arthur Hughes, *Strategic Database Marketing* (1994) | Direct-marketing roots 1930s |
+| 12 | **Pareto 80/20** | "Which few drive the many?" | Vilfredo Pareto (1896); applied to QC by Joseph Juran (1941) | Juran Institute |
+| 13 | **Variance Bridge / Waterfall** | "What drove the change vs prior?" | FP&A standard; PVM decomposition | FTI Consulting / Zebra BI / IBCS |
+| 14 | **Anomaly Z-Score** | "What's statistically unusual?" | Statistical process control (Shewhart, Western Electric rules 1956) | Modern monitoring/alerting |
+| 15 | **Cohort Retention Grid** | "Are newer cohorts retaining better?" | Cohort analysis literature; Eric Ries *Lean Startup* (2011) | Amplitude Behavioral Cohorts |
+| 16 | **MoSCoW Prioritization** | "Must / Should / Could / Won't?" | Dai Clegg, Oracle UK, DSDM Atern (1994) | DSDM |
+| 17 | **NPS Driver Decomposition** | "What's lifting / dragging promoter score?" | Fred Reichheld, *The Ultimate Question* (2006) | Bain |
+| 18 | **Risk Heatmap** | "Likelihood × impact?" | COSO ERM (2004), ISO 31000 (2009) | Standards orgs |
+| 19 | **OKR-style Decision Focus** | "Top 3 decisions this period?" | Hybrid Pyramid Principle + OKR cadence | Composite |
+| 20 | **IBCS Notation Summary** | "Single chart-grade comparison row" | Rolf Hichert, IBCS Association | SUCCESS rules |
+| 21 | **Loss-Maker Drilldown** | "Which items destroy profit?" | Merchandising practice; BCG Dogs cousin | Composite |
+| 22 | **Geographic Heatmap Summary** | "Where does the map concentrate?" | Stephen Few, *Information Dashboard Design* (2006) | At-a-glance principle |
+
+**Caveat — hardcoded values to parameterize:**
+- `swot-analysis` preset has `>$5,000` profit-drop threshold + `15% / 5% / 20% / 10%` margin/growth thresholds (`insightsPresetLibrary.ts:178-181`) — currency-locked, dataset-agnostic; will be parameterized as `params.materialityCurrency` + `params.materialityValue` etc. in Wave 32 recipe library work.
+- `pareto-8020` has `>20% revenue drop` (line 216) → `params.atRiskThresholdPct`.
+- `anomaly-detection` has `z>2` / `z>1.5` (lines 237-239) → `params.zScoreThreshold`.
+- `bcg-matrix` has `margin>15%` divest floor (line 193) → `params.divestMarginFloorPct`.
+- 5 `superstore-*` presets are dataset-coupled (Furniture/Office Supplies/Technology/Central/East/South/West baked into prose) — will be renamed with `demo-` prefix; old IDs remain as deprecated aliases for ≥1 release (Wave 27 cache-key tripwire).
+
+**Missing archetypes:** 5 canonical archetypes are not in the bundled library today and ship in Wave 32 — `bluf-headline`, `pyramid-recommendation`, `okr-scorecard`, `north-star`, `aarrr-pirate-metrics`. (Notably, there is no Marketing Funnel preset today; the only "funnel" today is the HIRING FUNNEL section inside the `hr-workforce` preset.)
+
+### Section B — Knowledge Base (chart / stat / reporting rules)
+**What:** Toggles that govern how Genie should think about your data — chart conventions, statistical defaults, reporting standards. Shared across all stages.
+
+**Example:** Toggle "Use IBCS variance notation" → all variance bridges in TRENDS and Variance sections use the IBCS SUCCESS rules colors and ▲/▼ glyphs.
+
+**Why it matters:** Set once, applies everywhere — eliminates per-section repetition.
 
 ---
 
@@ -263,9 +331,11 @@ Roadmap items being planned:
 
 **Forum-prep package (added May 2026):**
 - [PEPPULSE_NARRATIVE_AUDIT.md](PEPPULSE_NARRATIVE_AUDIT.md) — honest alignment check between executive narrative and what the code does
-- [WAVE_32_SPEC.md](WAVE_32_SPEC.md) — onboarding wizard + recipe library + whole-config test (6.5 + 1 dev-days)
-- [WAVE_35_SPEC.md](WAVE_35_SPEC.md) — Custom SQL Authoring Mode (~7 dev-days)
+- [WAVE_32_SPEC.md](WAVE_32_SPEC.md) — onboarding wizard + recipe library + Authoring Mode UX + parameterized presets (~10 dev-days)
+- [WAVE_35_SPEC.md](WAVE_35_SPEC.md) — Custom SQL Authoring Mode (~7-8 dev-days)
 - [UX_RESEQUENCING_AUDIT.md](UX_RESEQUENCING_AUDIT.md) — feature ordering recommendations for AI Insights / Chat / Setup
+- [ANALYTICS_DOMAIN_TAXONOMY.md](ANALYTICS_DOMAIN_TAXONOMY.md) — research-backed canonical Domain list (18 entries with citations: APQC PCF, Gartner, IBCS, Microsoft Fabric Industry Solutions, Bersin People Analytics, OECD ESG, ITIL 4)
+- [INSIGHTS_SECTION_TAXONOMY.md](INSIGHTS_SECTION_TAXONOMY.md) — research-backed canonical Section archetype library (22 entries with citations: Minto Pyramid, BLUF, SWOT/Humphrey, BCG/Henderson, OKR/Doerr, AARRR/McClure, RFM/Hughes, Pareto/Juran, IBCS/Hichert, Few)
 - [COMPETITIVE_COMPARISON.csv](COMPETITIVE_COMPARISON.csv) / [.xlsx](COMPETITIVE_COMPARISON.xlsx) — vs Power BI Q&A, Copilot, Tableau Pulse, ThoughtSpot, Looker, Databricks standalone
 - [PRESENTATION.pptx](PRESENTATION.pptx) — leadership deck
 
