@@ -3,6 +3,8 @@
 > Brutal alignment check between the executive narrative and what the code actually does. Use this to know what to NOT promise on stage.
 >
 > **Source:** Beast-mode investigation agent, May 2026.
+>
+> **Naming note:** earlier drafts referred to the AI Insights authoring cluster (Authoring Mode + Analytics Domain + Custom AI Insights Sections JSON) as "Section B." The Section B audit confirmed that cluster actually lives in **Section A** (`setupStep5.tsx:2547-2754`). Section B is the separate Knowledge Base toggles (chart/stat/reporting rules). All references in this doc and others now use the corrected Section A label.
 
 ---
 

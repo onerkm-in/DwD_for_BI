@@ -306,7 +306,11 @@ const DIRECT_DESCRIPTOR: ConnectorDescriptor = {
 
 const GATEWAY_DESCRIPTOR: ConnectorDescriptor = {
     id: "gateway",
-    label: "Databricks AI Gateway / MCP",
+    // Wave 30 cycle 6 — explicit "(preview)" suffix in the user-facing label
+    // so authors don't accidentally pick this in a live demo. The factory
+    // returns a regular GenieClient today (descriptor present, end-to-end
+    // wiring in flight). See PEPPULSE_NARRATIVE_AUDIT.md demo risk #1.
+    label: "Databricks AI Gateway / MCP (preview)",
     noun: GENIE_NOUN,
     kind: "single-space",
     streaming: false,

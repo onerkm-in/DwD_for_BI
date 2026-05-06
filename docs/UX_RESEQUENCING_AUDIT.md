@@ -1,6 +1,8 @@
 # UX Re-sequencing Audit — AI Insights / Chat / Setup
 
 > Compiled from beast-mode investigation, May 2026. Identifies feature ordering changes that would meaningfully improve a first-time user's experience.
+>
+> **Naming note:** the AI Insights authoring cluster (Authoring Mode + Analytics Domain + Custom AI Insights Sections JSON) lives in **Section A** of the Setup tab (`setupStep5.tsx:2547-2754`). Section B is the separate Knowledge Base toggles (chart/stat/reporting rules). Earlier drafts conflated the two — corrected here and in PEPPULSE_NARRATIVE_AUDIT.md and WAVE_32_SPEC.md.
 
 ---
 

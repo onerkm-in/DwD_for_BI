@@ -1,6 +1,8 @@
 # Wave 32 — Onboarding Wizard + Recipe Library + Whole-Config Test + Authoring Mode UX
 
 > Implementation spec compiled from beast-mode investigation + live UX brainstorm. Estimated total: **7.5 dev-days** + **1 day Authoring Mode redesign** = **8.5 dev-days** (single dev, no parallelism). Add 1 day buffer → plan **9.5 days**.
+>
+> **Naming note:** the Authoring Mode UX redesign work targets the AI Insights authoring cluster which lives in **Section A** of the Setup tab (Authoring Mode + Analytics Domain + Custom AI Insights Sections JSON). Earlier drafts called this "Section B" — that's the Knowledge Base toggles, a separate concern. All Wave 32 references below use the corrected Section A label.
 
 ---
 

@@ -529,7 +529,7 @@ class InsightsGroup extends FormattingSettingsGroup {
     // Sections inject author-defined domain expertise in the middle.
     insightsDomain = new formattingSettings.TextInput({
         name: "insightsDomain",
-        displayName: "Analytics Domain  (optional)",
+        displayName: "Analytics Domain (optional · shapes tone)",
         description: "Short label naming the domain so the AI uses the right vocabulary in HEADLINE / TRENDS / RISKS / RECOMMENDED ACTIONS. Examples: 'Sales Performance', 'Supply Chain Operations', 'Hospital Operations', 'Customer Success', 'HR Analytics'. Leave blank for a generic 'analytics' framing.",
         placeholder: "e.g. Sales Performance · Supply Chain Operations · Hospital Operations",
         value: ""

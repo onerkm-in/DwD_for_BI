@@ -43,6 +43,12 @@ import { getDescriptor } from "./backend/connectorRegistry";
 // 49.18 / IDEA-037 phase 2 — Common analytics domains the visual offers as a
 // dropdown in Section A so authors can pick a preset instead of typing free
 // text. "Custom…" reveals a text input for anything not in the list.
+//
+// Wave 30 cycle 6 — added the three "ghost" domains (Strategic Analysis /
+// Financial Analysis / Quality / Risk) that insightsPresetLibrary.ts injects
+// when authors apply SWOT / BCG / Pareto / Variance / Anomaly presets. The
+// domains are silently written into the field today; promoting them to the
+// dropdown closes the inconsistency surfaced in ANALYTICS_DOMAIN_TAXONOMY.md.
 export const DOMAIN_PRESETS: string[] = [
     "Sales Performance",
     "Marketing Analytics",
@@ -55,7 +61,10 @@ export const DOMAIN_PRESETS: string[] = [
     "Retail Performance",
     "Manufacturing Quality",
     "Education Analytics",
-    "Public Sector Programs"
+    "Public Sector Programs",
+    "Strategic Analysis",
+    "Financial Analysis",
+    "Quality / Risk"
 ];
 
 // ────────────────────────────────────────────────────────────────────────

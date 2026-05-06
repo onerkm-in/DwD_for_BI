@@ -90,6 +90,31 @@ function validateSectionA(d: SetupDraft): FieldValidation[] {
     pushLengthCap(out, "metricDirectionRules", "Metric direction rules", d.metricDirectionRules || "", LEN_CAP_METRIC_DIRECTION_RULES);
     pushLengthCap(out, "insightsMetricDirections", "Metric direction map", d.insightsMetricDirections || "", LEN_CAP_METRIC_DIRECTIONS_JSON);
     pushLengthCap(out, "insightsCustomSections", "Insights custom sections", d.insightsCustomSections || "", LEN_CAP_CUSTOM_SECTIONS);
+    // Wave 30 cycle 6 — section-name collision check. A custom section named
+    // HEADLINE / KPI SNAPSHOT / TRENDS / RISKS / RECOMMENDED ACTIONS would
+    // emit two ## blocks of the same title in the rendered Insights output
+    // (one universal, one custom). Warn the author at validation time.
+    const RESERVED_SECTION_NAMES = new Set(["HEADLINE", "KPI SNAPSHOT", "TRENDS", "RISKS", "RECOMMENDED ACTIONS", "OPPORTUNITIES"]);
+    const customRaw = (d.insightsCustomSections || "").trim();
+    if (customRaw) {
+        try {
+            const parsed = JSON.parse(customRaw);
+            if (Array.isArray(parsed)) {
+                const collisions: string[] = [];
+                for (const entry of parsed) {
+                    const name = String(entry?.name || "").trim().toUpperCase();
+                    if (name && RESERVED_SECTION_NAMES.has(name)) collisions.push(name);
+                }
+                if (collisions.length) {
+                    out.push({
+                        name: "insightsCustomSections",
+                        severity: "warn",
+                        message: `Custom section name${collisions.length === 1 ? "" : "s"} ${collisions.join(", ")} collide${collisions.length === 1 ? "s" : ""} with a universal stage — the rendered output will show two cards with the same title. Rename to avoid duplication.`,
+                    });
+                }
+            }
+        } catch { /* JSON parse errors handled elsewhere */ }
+    }
     const metricMap = (d.insightsMetricDirections || "").trim();
     if (metricMap) {
         try {

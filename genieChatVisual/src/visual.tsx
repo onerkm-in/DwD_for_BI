@@ -2604,6 +2604,39 @@ function App(props: AppProps) {
                         modal (Connect-pill popup) above the tab buttons, where it's
                         accessible to authors/testers without putting a misleading
                         signal in front of every report viewer. */}
+                    {/* Wave 30 cycle 6 — viewer-facing Scope pill. Closes the
+                        PEPPULSE_NARRATIVE_AUDIT.md gap "governance not visible
+                        to viewers" without re-introducing the misleading
+                        full posture badge. Renders ONLY when at least one
+                        scope guardrail is active (Section H CTE prefix /
+                        Section C forbidden columns / runtime row filter).
+                        Click opens the same Developer Tools modal where the
+                        full scope posture is documented. */}
+                    {(() => {
+                        const cte = String(props.settings.sqlCtePreamble || "").trim();
+                        const forbidden = String(props.settings.runtimeForbiddenColumns || "").trim();
+                        const rowFilter = String(props.settings.runtimeMandatoryRowFilter || "").trim();
+                        const tags: string[] = [];
+                        if (cte) tags.push("SQL prefix");
+                        if (forbidden) tags.push("column filter");
+                        if (rowFilter) tags.push("row filter");
+                        if (tags.length === 0) return null;
+                        const label = tags.length === 1 ? tags[0] : `${tags.length} active`;
+                        const detail = tags.join(" · ");
+                        return (
+                            <button
+                                type="button"
+                                className="gn-status gn-status--scope"
+                                title={`Active scope guardrails: ${detail}. Data the AI sees is constrained by these rules. Click for details.`}
+                                aria-label={`Scope guardrails active: ${detail}. Click to open Developer Tools.`}
+                                onClick={() => setShowDevModal(true)}
+                            >
+                                <span className="gn-status-dot" aria-hidden="true" />
+                                <span className="gn-status-label">Scoped</span>
+                                <span className="gn-status-mode">{label}</span>
+                            </button>
+                        );
+                    })()}
                 </div>
                 </div>
                 {/* Row 2 — surface controls + run state. Tabs + Adjust on the
@@ -2716,34 +2749,20 @@ function App(props: AppProps) {
                                 >
                                     {copiedFlash["insights"] ? "✓" : "📋"}
                                 </button>
-                                {/* IDEA-044 Phase 1 MVP — CSV export of the first
-                                    pipe-table found in the Insights output. Disabled
-                                    when no result yet or when no table was rendered
-                                    (e.g. pure-prose narrative sections). */}
-                                <button
-                                    type="button"
-                                    className="gn-pill gn-pill--compact"
-                                    disabled={insightsBusy || !insightsResult?.content}
-                                    title="Export the data table as CSV (.csv)"
-                                    aria-label="Export the AI Insights data table as CSV"
-                                    onClick={() => {
-                                        if (!insightsResult?.content) return;
-                                        const ok = exportSectionAsCsv(
-                                            cleanInsightsContent(insightsResult.content),
-                                            {
-                                                sectionTitle: "ai-insights",
-                                                sourceLabel: activeSpace?.genieConfig.assistantProfile || props.settings.assistantProfile || "default",
-                                            }
-                                        );
-                                        if (ok) {
-                                            logSession("INFO", "AI Insights table exported as CSV.");
-                                        } else {
-                                            logSession("WARN", "Export skipped — no data table found in the current Insights output.");
-                                        }
-                                    }}
-                                >
-                                    ⤓ CSV
-                                </button>
+                                {/* Wave 30 cycle 6 — AI Insights "⤓ CSV" button HIDDEN.
+                                    The IDEA-044 Phase 1 MVP only exported the first
+                                    pipe-table found in the Insights output; most Insights
+                                    sections are prose (HEADLINE / TRENDS / OPPORTUNITIES /
+                                    RECOMMENDED ACTIONS) with no table, so the button
+                                    silently no-op'd ~80% of the time. Per user feedback
+                                    ("let's not keep it if it won't work"), removed from
+                                    the toolbar. The underlying `exportSectionAsCsv` helper
+                                    is preserved for the Chat tab table export (which works
+                                    correctly because Chat answers always include a result
+                                    table) and for the planned IDEA-044 Phase 2 bulk export
+                                    (PNG / Excel via lazy-loaded html2canvas + SheetJS) and
+                                    for the future Wave 35 SQL-section deterministic export
+                                    (one CSV per author-defined SQL section). */}
                                 <button
                                     type="button"
                                     className="gn-pill gn-pill--compact"
@@ -3953,6 +3972,34 @@ type CheckResult = { kind: "idle" | "running" | "ok" | "error"; label: string };
 // off another probe; the parent owns the actual probe function so the
 // state stays single-source-of-truth (App's proxyHealth).
 // ────────────────────────────────────────────────────────────────────────────
+
+// Wave 30 cycle 6 — cold-start aware probing banner. Tracks elapsed time
+// since mount and switches the message at 3s to call out a likely cold
+// start. Designed for the Azure App Service F1 free tier scenario where
+// the container sleeps after 20 min idle and takes 15-45s to wake.
+function ProxyProbingBanner() {
+    const [elapsedMs, setElapsedMs] = React.useState(0);
+    React.useEffect(() => {
+        const start = Date.now();
+        const interval = setInterval(() => setElapsedMs(Date.now() - start), 500);
+        return () => clearInterval(interval);
+    }, []);
+    const isColdStart = elapsedMs > 3000;
+    return (
+        <div className="gn-proxy-banner gn-proxy-banner--probing" role="status" aria-live="polite">
+            <span className="gn-proxy-banner-dot gn-proxy-banner-dot--probing" aria-hidden="true" />
+            <div className="gn-proxy-banner-text">
+                <strong>{isColdStart ? "Waking up the proxy…" : "Checking proxy…"}</strong>
+                <span>
+                    {isColdStart
+                        ? `First request after idle — typical wake time 15-45s on free-tier hosting (${Math.round(elapsedMs / 1000)}s elapsed). The proxy will be reachable shortly.`
+                        : "Probing the UniBridge AI Proxy at the configured URL."}
+                </span>
+            </div>
+        </div>
+    );
+}
+
 function ProxyStatusBanner(props: {
     health: ProxyHealthInfo | null;
     probing: boolean;
@@ -3972,15 +4019,12 @@ function ProxyStatusBanner(props: {
     }
 
     if (props.probing && !props.health) {
-        return (
-            <div className="gn-proxy-banner gn-proxy-banner--probing" role="status" aria-live="polite">
-                <span className="gn-proxy-banner-dot gn-proxy-banner-dot--probing" aria-hidden="true" />
-                <div className="gn-proxy-banner-text">
-                    <strong>Checking proxy…</strong>
-                    <span>Probing the UniBridge AI Proxy at the configured URL.</span>
-                </div>
-            </div>
-        );
+        // Wave 30 cycle 6 — cold-start aware probing banner. After 3s of
+        // probing without a response, switch the message to call out a
+        // likely cold-start (Azure App Service F1 free tier sleeps after
+        // 20 min idle and takes 15-45s to wake). Without this, the user
+        // sees "Checking proxy…" for 30s and assumes it's broken.
+        return <ProxyProbingBanner />;
     }
 
     if (!props.health) {
