@@ -568,6 +568,51 @@ function invalidateOAuthCacheForProfile(profile) {
     return oauthTokenCache.delete(cacheKey);
 }
 
+/**
+ * Tier B Day 3 — opaque, stable, non-reversible identifier for a Service
+ * Principal client_id. Audit log analysts need to group activity by SP
+ * identity without ever writing the raw clientId to disk.
+ *
+ * SHA-256 of the clientId, truncated to the first 12 hex characters, prefixed
+ * with `sp:` so log greps can locate SP-keyed records easily. Same SP →
+ * same hash across processes / restarts (deterministic, no salt — which is
+ * the desired property: log grouping). Returns null when there's no SP to
+ * hash (PAT-only profiles or Azure-Identity profiles).
+ *
+ * Why 12 hex chars? 48 bits gives ~2.8e14 possible values: collision-safe
+ * for any realistic SP population (<<1M SPs) and short enough to scan in
+ * a tail-of-log eyeball. Privacy-wise, truncation eliminates rainbow-table
+ * pre-image risk for non-trivial-length client_ids.
+ *
+ * @param {string} clientId
+ * @returns {string|null}
+ */
+function hashServicePrincipalId(clientId) {
+    if (!clientId || typeof clientId !== 'string') return null;
+    try {
+        const cryptoMod = require('crypto');
+        const digest = cryptoMod.createHash('sha256').update(clientId).digest('hex');
+        return `sp:${digest.slice(0, 12)}`;
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * Tier B Day 3 — extract the SP identity hash from a resolved profile, if
+ * the profile is OAuth M2M. Returns null for PAT or Azure-Identity profiles
+ * so audit lines don't grow a noisy `spIdentityHash: null` field
+ * everywhere; auditLog conditionally includes it.
+ *
+ * @param {{ authMode?: string, clientId?: string }|null|undefined} profile
+ * @returns {string|null}
+ */
+function spHashForProfile(profile) {
+    if (!profile || profile.authMode !== 'oauth-m2m') return null;
+    if (!profile.clientId) return null;
+    return hashServicePrincipalId(profile.clientId);
+}
+
 async function resolveToken(profile) {
     // If a PAT is explicitly configured, use it
     if (profile.token && profile.token.trim() && !profile.token.includes('YOUR_')) {
@@ -1028,9 +1073,9 @@ function _statusClass(status) {
 
 /**
  * @param {import('express').Request} req
- * @param {{ profileName?: string|null, spaceId?: string|null, action: string, status?: number|string|null, detail?: string|null }} args
+ * @param {{ profileName?: string|null, spaceId?: string|null, action: string, status?: number|string|null, detail?: string|null, spIdentityHash?: string|null }} args
  */
-function auditLog(req, { profileName, spaceId, action, status, detail }) {
+function auditLog(req, { profileName, spaceId, action, status, detail, spIdentityHash }) {
     const ts = new Date().toISOString();
     const ip = req.ip || req.socket?.remoteAddress || 'unknown';
     const ua = (req.headers['user-agent'] || '').slice(0, 80);
@@ -1038,11 +1083,18 @@ function auditLog(req, { profileName, spaceId, action, status, detail }) {
     // so audit lines can be correlated to visual session log + downstream
     // Databricks request log on a single ID.
     const requestId = req.requestId || null;
-    const line = JSON.stringify({
+    // Tier B Day 3 — when the profile is OAuth M2M, stamp the audit line
+    // with an opaque SHA-256 hash of the Service Principal client_id. This
+    // lets analysts group activity by SP identity without persisting the
+    // raw clientId. PAT / Azure-Identity profiles produce null and the key
+    // is omitted entirely (clean log line, no noise).
+    const baseLine = {
         ts, ip, ua, requestId, action, route: `${req.method} ${req.originalUrl}`,
         profile: profileName || null, spaceId: spaceId || null,
-        status: status ?? null, detail: detail ?? null
-    });
+        status: status ?? null, detail: detail ?? null,
+    };
+    if (spIdentityHash) baseLine.spIdentityHash = spIdentityHash;
+    const line = JSON.stringify(baseLine);
     console.log('[audit]', line);
 
     // M1 — counters
@@ -1468,11 +1520,24 @@ app.get('/assistant/conversations/:conversationId/messages/:messageId', async (r
         );
         await enrichQueryResults(actualProfile, targetSpaceId, conversationId, messageId, data);
         normalizeGenieResponse(data);
-        auditLog(req, { profileName: resolved.name, spaceId: targetSpaceId, action: 'poll', status: (data.status || '').toUpperCase() });
+        auditLog(req, {
+            profileName: resolved.name,
+            spaceId: targetSpaceId,
+            action: 'poll',
+            status: (data.status || '').toUpperCase(),
+            spIdentityHash: spHashForProfile(actualProfile),
+        });
         res.json(data);
     } catch (err) {
         console.error('[poll]', err.message);
-        auditLog(req, { profileName: resolved.name, spaceId: targetSpaceId, action: 'poll', status: 'ERROR', detail: err.message });
+        auditLog(req, {
+            profileName: resolved.name,
+            spaceId: targetSpaceId,
+            action: 'poll',
+            status: 'ERROR',
+            detail: err.message,
+            spIdentityHash: spHashForProfile(actualProfile),
+        });
         const mapped = errorStatusFromDatabricks(err, 500);
         res.status(mapped.status).json({ error: mapped.error });
     }
@@ -1745,6 +1810,86 @@ LIMIT ${limit}
     } catch (err) {
         console.warn('[history] read failed:', err.message);
         res.status(500).json({ ok: false, error: err.message });
+    }
+});
+
+// ── Custom SQL Authoring Mode (Wave 35 Phase 3) ───────────────────────────────
+// POST /sql/preview — execute a Custom SQL section body and return up to 100
+//                     rows for inline preview in the Setup editor + the
+//                     AI Insights renderer's KPI/Table/Chart cards.
+// POST /sql/explain — pre-save dry-run validation. No warehouse round-trip.
+//
+// Profile auth: same path as /assistant — `resolveProfile` from headers /
+// body. Section H CTE preamble is auto-prepended by the helper. The visual
+// sends `{ sql, sectionH_cteHeader, profileName }` and (optionally) the
+// inline-credentials triple via X-Databricks-* headers (Wave 31).
+//
+// Wave 22 sanitization wraps every untrusted input; Wave 30 cycle 4
+// redaction wraps every error before propagation.
+const { previewSectionSql, validateSectionSql, PREVIEW_MAX_ROWS } = require('./lib/sqlSectionPreview');
+
+app.use('/sql', rateLimitMiddleware);
+app.use('/sql', sharedKeyMiddleware);
+
+app.post('/sql/explain', (req, res) => {
+    const resolved = resolveProfile(req.body, {}, req.headers);
+    if (!resolved) return res.status(400).json({ ok: false, error: 'No matching profile configured' });
+    const sql = req.body?.sql;
+    const cteHeader = req.body?.sectionH_cteHeader || req.body?.cteHeader || '';
+    const validation = validateSectionSql({ cteHeader, sql });
+    auditLog(req, {
+        profileName: resolved.name,
+        action: 'sql.explain',
+        status: validation.ok ? 200 : 400,
+        detail: validation.ok ? null : validation.errors.join(' '),
+    });
+    return res.json({
+        ok: validation.ok,
+        errors: validation.errors,
+        composedLength: validation.sql ? validation.sql.length : 0,
+    });
+});
+
+app.post('/sql/preview', async (req, res) => {
+    const resolved = resolveProfile(req.body, {}, req.headers);
+    if (!resolved) return res.status(400).json({ ok: false, error: 'No matching profile configured' });
+    const sql = req.body?.sql;
+    const cteHeader = req.body?.sectionH_cteHeader || req.body?.cteHeader || '';
+    try {
+        const result = await previewSectionSql({
+            profile: resolved.profile,
+            cteHeader,
+            sql,
+            databricksRequest: (profile, method, path, body) => databricksRequest(profile, method, path, body, req.requestId),
+        });
+        // Cap response to PREVIEW_MAX_ROWS as a defence in depth.
+        const capped = (result.rows || []).slice(0, PREVIEW_MAX_ROWS);
+        auditLog(req, {
+            profileName: resolved.name,
+            action: 'sql.preview',
+            status: result.ok ? 200 : 400,
+            detail: result.ok ? `${capped.length}rows` : result.error,
+        });
+        return res.json({
+            ok: result.ok,
+            columns: result.columns,
+            rows: capped,
+            truncated: result.truncated || (result.rows || []).length > PREVIEW_MAX_ROWS,
+            totalRowCount: result.totalRowCount,
+            executionTimeMs: result.executionTimeMs,
+            error: result.error,
+        });
+    } catch (err) {
+        // previewSectionSql swallows expected errors into ok:false; this
+        // catch is the safety net for genuinely unexpected throws (mock
+        // misconfiguration etc.). Do not propagate raw error bodies.
+        console.error('[sql/preview]', err.message);
+        return res.status(500).json({
+            ok: false,
+            columns: [],
+            rows: [],
+            error: 'Unexpected proxy error during SQL preview. See proxy logs.',
+        });
     }
 });
 
@@ -2668,7 +2813,17 @@ app.post('/confidence', async (req, res) => {
                 res.write(JSON.stringify({ phase: 2, businessReason }) + '\n');
             }
         } catch (_err) {
-            // Phase 2 failure is silent — Phase 1 score already sent
+            // Phase 2 failure is silent — Phase 1 score already sent.
+            // Tier B Day 4 — but if upstream surfaced a 401, invalidate the
+            // OAuth cache so the next /confidence call re-auths cleanly.
+            // (No-op when the resolved profile is PAT-based, but cheap.)
+            try {
+                const msg = String(_err?.message || '');
+                if (/\b401\b/.test(msg) && profileName) {
+                    const r = profileByName(profileName);
+                    if (r?.profile) invalidateOAuthCacheForProfile(r.profile);
+                }
+            } catch { /* invalidation must never throw */ }
         }
     }
 
@@ -2862,6 +3017,18 @@ app.post('/supervisor/conversations/start-stream', async (req, res) => {
             },
         });
     } catch (err) {
+        // Tier B Day 4 — extend the OAuth 401-invalidation policy from
+        // databricksRequest into the supervisor stream call site. If the
+        // resolved supervisor profile uses OAuth M2M and the upstream
+        // surfaced a 401, drop the cached token so the next stream request
+        // re-auths against /oidc/v1/token. PAT-based supervisor profiles
+        // are unaffected (no-op).
+        try {
+            const msg = String(err?.message || '');
+            if (/\b401\b/.test(msg) && resolved?.profile) {
+                invalidateOAuthCacheForProfile(resolved.profile);
+            }
+        } catch { /* invalidation must never throw */ }
         if (!timedOut) writeEvent({ type: 'error', message: err?.message || String(err) });
     } finally {
         clearTimeout(deadlineTimer);
@@ -3003,6 +3170,13 @@ app.post('/supervisor/conversations/start', async (req, res) => {
         });
     } catch (err) {
         console.error('[supervisor/start]', err.message);
+        // Tier B Day 4 — same 401-invalidation policy as the stream path.
+        try {
+            const msg = String(err?.message || '');
+            if (/\b401\b/.test(msg) && resolved?.profile) {
+                invalidateOAuthCacheForProfile(resolved.profile);
+            }
+        } catch { /* invalidation must never throw */ }
         res.status(500).json({ error: err.message });
     }
 });
@@ -3131,4 +3305,17 @@ module.exports = {
     sanitizeInlineHeader,
     extractInlineCredentials,
     INLINE_HEADER_MAX_LEN,
+    // Tier B Day 2 — exported so the OAuth M2M unit tests can drive the
+    // helper directly with mocked fetch (real /oidc/v1/token round-trips
+    // are infeasible from CI).
+    resolveDatabricksOAuthToken,
+    invalidateOAuthCacheForProfile,
+    oauthTokenCache,
+    OAUTH_CACHE_MAX,
+    // Tier B Day 3 — exported so the SP-identity-hashing tests can verify
+    // determinism + irreversibility without re-implementing the helper.
+    hashServicePrincipalId,
+    spHashForProfile,
+    auditLog,
+    errorStatusFromDatabricks,
 };

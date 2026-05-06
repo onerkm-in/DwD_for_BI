@@ -847,6 +847,22 @@ export interface HybridCustomSection {
      *  otherwise miscolour (e.g. cohort sizes, ratios, target counts). The flag
      *  is purely a rendering hint — prompt assembly ignores it. */
     disableTrendPills?: boolean;
+    /** Wave 35 Phase 2 — section discriminator. "ai" (default) keeps the
+     *  prompt-engineering pipeline; "sql" routes through Custom SQL Authoring
+     *  Mode. When omitted, treated as "ai" for back-compat with every
+     *  pre-Wave-35 deployment. */
+    kind?: "ai" | "sql";
+    /** Wave 35 — author-supplied SQL body. Only meaningful when kind="sql".
+     *  Section H CTE preamble is auto-prepended at execution; this field
+     *  holds JUST the section's SELECT body. */
+    sql?: string;
+    /** Wave 35 — display variant for the executed SQL result. */
+    resultRender?: "kpi" | "table" | "chart";
+    /** Wave 35 — display formatting for the executed SQL result. */
+    format?: {
+        numberStyle?: "currency" | "percent" | "compact";
+        showPriorPeriodDelta?: boolean;
+    };
 }
 
 /**
@@ -860,20 +876,48 @@ export function parseCustomSections(raw: string | undefined | null): HybridCusto
         const parsed = JSON.parse(raw);
         if (!Array.isArray(parsed)) return [];
         return parsed
-            .filter((s: unknown): s is { name?: unknown; instruction?: unknown; disableTrendPills?: unknown } =>
-                typeof s === "object" && s !== null)
-            .map(s => {
-                const src = s as { name?: unknown; instruction?: unknown; disableTrendPills?: unknown };
+            .filter((s: unknown): s is Record<string, unknown> => typeof s === "object" && s !== null)
+            .map((src: Record<string, unknown>) => {
+                const rawKind = typeof src.kind === "string" ? String(src.kind).toLowerCase() : "";
+                const isSqlKind = rawKind === "sql";
+                // Wave 35 — preserve `title` as an alias for `name` so callers
+                // that round-trip from the new editor (which uses `title`)
+                // don't drop the heading.
+                const name = String(
+                    (typeof src.name === "string" && src.name) ||
+                    (typeof src.title === "string" ? src.title : "") || ""
+                ).trim();
                 const out: HybridCustomSection = {
-                    name: String(src.name ?? "").trim(),
+                    name,
                     instruction: String(src.instruction ?? "").trim()
                 };
-                // Wave 33 — only set the flag when explicitly true. Keeps
-                // serialised output clean for sections that never opted out.
                 if (src.disableTrendPills === true) out.disableTrendPills = true;
+                // Wave 35 Phase 2 — SQL discriminator + payload. When kind=sql,
+                // an empty instruction is OK (the SQL replaces it).
+                if (isSqlKind) {
+                    out.kind = "sql";
+                    out.sql = typeof src.sql === "string" ? src.sql : "";
+                    const renderRaw = typeof src.resultRender === "string" ? String(src.resultRender) : "";
+                    out.resultRender = (renderRaw === "table" || renderRaw === "chart") ? renderRaw : "kpi";
+                    if (src.format && typeof src.format === "object") {
+                        const f = src.format as Record<string, unknown>;
+                        const ns = typeof f.numberStyle === "string" ? f.numberStyle : "";
+                        const fmt: HybridCustomSection["format"] = {};
+                        if (ns === "currency" || ns === "percent" || ns === "compact") fmt.numberStyle = ns;
+                        if (typeof f.showPriorPeriodDelta === "boolean") fmt.showPriorPeriodDelta = f.showPriorPeriodDelta;
+                        out.format = fmt;
+                    }
+                }
                 return out;
             })
-            .filter(s => s.name && s.instruction);
+            // Sections must have a name. AI sections also need an instruction;
+            // SQL sections only need a non-empty `sql`. This keeps the
+            // prompt-pipeline filter (downstream) intact for the AI path.
+            .filter(s => {
+                if (!s.name) return false;
+                if (s.kind === "sql") return !!(s.sql && s.sql.trim());
+                return !!s.instruction;
+            });
     } catch { return []; }
 }
 
@@ -938,10 +982,18 @@ export function buildHybridInsightsStagePrompts(
     // it covers every code path that hits this function.
     metricRules = redactAuthorPrompt(metricRules);
     authorGuidance = redactAuthorPrompt(authorGuidance);
-    customSections = customSections.map(s => ({
-        name: redactAuthorPrompt(s.name),
-        instruction: redactAuthorPrompt(s.instruction)
-    }));
+    customSections = customSections
+        // Wave 35 Phase 2 — SQL sections aren't part of the prompt-engineering
+        // pipeline. Strip them out before assembling stage prompts so the
+        // hybrid pipeline stays focused on AI sections only. The visual
+        // dispatches SQL sections through the executor + SqlSectionRenderer
+        // separately (see visual.tsx kind-aware render branch).
+        .filter(s => s.kind !== "sql")
+        .map(s => ({
+            name: redactAuthorPrompt(s.name),
+            instruction: redactAuthorPrompt(s.instruction),
+            disableTrendPills: s.disableTrendPills,
+        }));
 
     const dims = Object.keys(context.dimensions).length > 0 ? Object.keys(context.dimensions).join(", ") : "available dimensions";
     const meas = Object.keys(context.measures).length > 0 ? Object.keys(context.measures).join(", ") : "available measures";

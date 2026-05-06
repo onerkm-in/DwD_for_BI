@@ -1268,13 +1268,20 @@ export function UniversalStagesEditor(props: {
     );
 }
 
-export function CustomSectionsEditor(props: { value: string; onChange: (json: string) => void }) {
+export function CustomSectionsEditor(props: { value: string; onChange: (json: string) => void; apiBaseUrl?: string; assistantProfile?: string; proxyKey?: string; sqlCtePreamble?: string }) {
     const sections = parseCustomSections(props.value);
     const update = (next: HybridCustomSection[]) => props.onChange(JSON.stringify(next));
     const [editingIdx, setEditingIdx] = React.useState<number | null>(null);
     const [adding, setAdding] = React.useState(false);
     const [draftName, setDraftName] = React.useState("");
     const [draftInstr, setDraftInstr] = React.useState("");
+    // Wave 35 Phase 2 — SQL section draft state. The DraftForm reuses these
+    // fields when draftKind === "sql" instead of `instruction`.
+    const [draftKind, setDraftKind] = React.useState<"ai" | "sql">("ai");
+    const [draftSql, setDraftSql] = React.useState("");
+    const [draftRender, setDraftRender] = React.useState<"kpi" | "table" | "chart">("kpi");
+    const [draftNumberStyle, setDraftNumberStyle] = React.useState<"" | "currency" | "percent" | "compact">("");
+    const [draftShowDelta, setDraftShowDelta] = React.useState(false);
     // Bulk-paste JSON mode — replaces the entire sections list in one paste
     // instead of forcing card-by-card entry. Useful for trying frameworks
     // from docs/AI_INSIGHTS_PROMPT_LIBRARY.md.
@@ -1288,6 +1295,11 @@ export function CustomSectionsEditor(props: { value: string; onChange: (json: st
         setPasting(false);
         setDraftName("");
         setDraftInstr("");
+        setDraftKind("ai");
+        setDraftSql("");
+        setDraftRender("kpi");
+        setDraftNumberStyle("");
+        setDraftShowDelta(false);
     };
     const startPaste = () => {
         setPasting(true);
@@ -1367,25 +1379,67 @@ export function CustomSectionsEditor(props: { value: string; onChange: (json: st
     const startEdit = (i: number) => {
         setEditingIdx(i);
         setAdding(false);
-        setDraftName(sections[i].name);
-        setDraftInstr(sections[i].instruction);
+        const s = sections[i];
+        setDraftName(s.name);
+        setDraftInstr(s.instruction);
+        setDraftKind(s.kind === "sql" ? "sql" : "ai");
+        setDraftSql(s.sql || "");
+        setDraftRender(s.resultRender || "kpi");
+        setDraftNumberStyle((s.format?.numberStyle as "currency" | "percent" | "compact") || "");
+        setDraftShowDelta(!!s.format?.showPriorPeriodDelta);
     };
     const cancelDraft = () => {
         setEditingIdx(null);
         setAdding(false);
         setDraftName("");
         setDraftInstr("");
+        setDraftKind("ai");
+        setDraftSql("");
+        setDraftRender("kpi");
+        setDraftNumberStyle("");
+        setDraftShowDelta(false);
     };
     const saveDraft = () => {
         const name = draftName.trim();
-        const instruction = draftInstr.trim();
-        if (!name || !instruction) return;
+        if (!name) return;
+        // Wave 35 Phase 2 — branch on kind. SQL sections need a non-empty
+        // `sql`, AI sections need a non-empty `instruction`.
+        let next: HybridCustomSection;
+        if (draftKind === "sql") {
+            const sql = draftSql.trim();
+            if (!sql) return;
+            const fmt: HybridCustomSection["format"] = {};
+            if (draftNumberStyle) fmt.numberStyle = draftNumberStyle;
+            if (draftShowDelta) fmt.showPriorPeriodDelta = true;
+            next = {
+                name,
+                instruction: "", // SQL sections don't carry prompt text
+                kind: "sql",
+                sql,
+                resultRender: draftRender,
+                format: Object.keys(fmt).length > 0 ? fmt : undefined,
+            };
+        } else {
+            const instruction = draftInstr.trim();
+            if (!instruction) return;
+            next = { name, instruction };
+        }
         if (adding) {
-            update([...sections, { name, instruction }]);
+            update([...sections, next]);
         } else if (editingIdx !== null) {
-            update(sections.map((s, j) => j === editingIdx ? { name, instruction } : s));
+            update(sections.map((s, j) => j === editingIdx ? next : s));
         }
         cancelDraft();
+    };
+    // Wave 35 Phase 2 — confirm before discarding SQL when switching kind.
+    const tryChangeKind = (nextKind: "ai" | "sql") => {
+        if (nextKind === draftKind) return;
+        if (draftKind === "sql" && draftSql.trim().length > 0 && nextKind === "ai") {
+            const ok = window.confirm("Switching from SQL to AI prompt will clear the SQL body. Continue?");
+            if (!ok) return;
+            setDraftSql("");
+        }
+        setDraftKind(nextKind);
     };
     const deleteSection = (i: number) => update(sections.filter((_, j) => j !== i));
     const moveUp = (i: number) => {
@@ -1410,17 +1464,27 @@ export function CustomSectionsEditor(props: { value: string; onChange: (json: st
                 </div>
             )}
             {sections.map((s, i) => (
-                <div key={i} className={`gn-setup-section-card${editingIdx === i ? " gn-setup-section-card--editing" : ""}`}>
+                <div key={i} className={`gn-setup-section-card${editingIdx === i ? " gn-setup-section-card--editing" : ""}${s.kind === "sql" ? " gn-setup-section-card--sql" : ""}`}>
                     {editingIdx === i ? (
                         <DraftForm
                             name={draftName} setName={setDraftName}
                             instr={draftInstr} setInstr={setDraftInstr}
+                            kind={draftKind} setKind={tryChangeKind}
+                            sql={draftSql} setSql={setDraftSql}
+                            resultRender={draftRender} setResultRender={setDraftRender}
+                            numberStyle={draftNumberStyle} setNumberStyle={setDraftNumberStyle}
+                            showDelta={draftShowDelta} setShowDelta={setDraftShowDelta}
                             onSave={saveDraft} onCancel={cancelDraft}
+                            apiBaseUrl={props.apiBaseUrl} assistantProfile={props.assistantProfile}
+                            proxyKey={props.proxyKey} sqlCtePreamble={props.sqlCtePreamble}
                         />
                     ) : (
                         <>
                             <div className="gn-setup-section-card-head">
                                 <strong>## {s.name.toUpperCase()}</strong>
+                                {s.kind === "sql" && (
+                                    <span className="gn-setup-section-card-tag" title="Custom SQL Authoring Mode — deterministic, executed against the warehouse" style={{ marginLeft: 8, padding: "1px 6px", borderRadius: 3, background: "var(--gn-accent-soft, rgba(26,111,212,0.12))", color: "var(--gn-accent, #1a6fd4)", fontSize: 11, fontWeight: 600 }}>SQL</span>
+                                )}
                                 <div className="gn-setup-section-card-actions">
                                     <button type="button" onClick={() => moveUp(i)} disabled={i === 0} title="Move up">↑</button>
                                     <button type="button" onClick={() => moveDown(i)} disabled={i === sections.length - 1} title="Move down">↓</button>
@@ -1428,7 +1492,18 @@ export function CustomSectionsEditor(props: { value: string; onChange: (json: st
                                     <button type="button" onClick={() => deleteSection(i)} title="Delete" className="gn-setup-section-card-delete">Delete</button>
                                 </div>
                             </div>
-                            <div className="gn-setup-section-card-instr">{s.instruction}</div>
+                            {s.kind === "sql" ? (
+                                <div className="gn-setup-section-card-instr" style={{ fontFamily: "ui-monospace,Consolas,monospace", fontSize: 12, whiteSpace: "pre-wrap" }}>
+                                    {(s.sql || "").length > 200 ? `${(s.sql || "").slice(0, 200)}…` : (s.sql || "")}
+                                    <div style={{ marginTop: 4, color: "var(--gn-text-muted, #666)", fontFamily: "inherit", fontSize: 11 }}>
+                                        Render: {s.resultRender || "kpi"}
+                                        {s.format?.numberStyle ? ` · ${s.format.numberStyle}` : ""}
+                                        {s.format?.showPriorPeriodDelta ? " · Δ prior" : ""}
+                                    </div>
+                                </div>
+                            ) : (
+                                <div className="gn-setup-section-card-instr">{s.instruction}</div>
+                            )}
                         </>
                     )}
                 </div>
@@ -1438,7 +1513,14 @@ export function CustomSectionsEditor(props: { value: string; onChange: (json: st
                     <DraftForm
                         name={draftName} setName={setDraftName}
                         instr={draftInstr} setInstr={setDraftInstr}
+                        kind={draftKind} setKind={tryChangeKind}
+                        sql={draftSql} setSql={setDraftSql}
+                        resultRender={draftRender} setResultRender={setDraftRender}
+                        numberStyle={draftNumberStyle} setNumberStyle={setDraftNumberStyle}
+                        showDelta={draftShowDelta} setShowDelta={setDraftShowDelta}
                         onSave={saveDraft} onCancel={cancelDraft}
+                        apiBaseUrl={props.apiBaseUrl} assistantProfile={props.assistantProfile}
+                        proxyKey={props.proxyKey} sqlCtePreamble={props.sqlCtePreamble}
                     />
                 </div>
             )}
@@ -1494,33 +1576,257 @@ export function CustomSectionsEditor(props: { value: string; onChange: (json: st
     );
 }
 
-function DraftForm(props: {
+interface DraftFormProps {
     name: string; setName: (v: string) => void;
     instr: string; setInstr: (v: string) => void;
     onSave: () => void; onCancel: () => void;
-}) {
+    // Wave 35 Phase 2 — section-kind dropdown + SQL fields. All optional so
+    // existing callers (none remain in-tree, but other test fixtures may
+    // exercise the AI-only form) continue to compile.
+    kind?: "ai" | "sql";
+    setKind?: (k: "ai" | "sql") => void;
+    sql?: string; setSql?: (v: string) => void;
+    resultRender?: "kpi" | "table" | "chart";
+    setResultRender?: (v: "kpi" | "table" | "chart") => void;
+    numberStyle?: "" | "currency" | "percent" | "compact";
+    setNumberStyle?: (v: "" | "currency" | "percent" | "compact") => void;
+    showDelta?: boolean;
+    setShowDelta?: (v: boolean) => void;
+    /** Wave 35 Phase 2 — proxy connection details for the Test Query button.
+     *  When omitted, the button is hidden and the author must rely on EXPLAIN
+     *  semantics on save. */
+    apiBaseUrl?: string;
+    assistantProfile?: string;
+    proxyKey?: string;
+    sqlCtePreamble?: string;
+}
+
+function DraftForm(props: DraftFormProps) {
+    const kind = props.kind ?? "ai";
+    const isSql = kind === "sql";
+    // Wave 35 — Test Query state. Local to the draft so closing without
+    // saving doesn't pollute the section list.
+    const [testState, setTestState] = React.useState<"idle" | "running" | "ok" | "err">("idle");
+    const [testColumns, setTestColumns] = React.useState<string[]>([]);
+    const [testRows, setTestRows] = React.useState<unknown[][]>([]);
+    const [testError, setTestError] = React.useState<string>("");
+    const [testTruncated, setTestTruncated] = React.useState<boolean>(false);
+    const validationErrors = React.useMemo<string[]>(() => {
+        if (!isSql) return [];
+        const errs: string[] = [];
+        const sql = (props.sql || "").trim();
+        if (!sql) errs.push("SQL body is empty.");
+        // Mirror the runtime forbidden-keyword check so the editor surfaces
+        // it before the proxy round-trip.
+        if (/\b(?:DROP|DELETE|UPDATE|INSERT|TRUNCATE|ALTER|GRANT|REVOKE|MERGE|CREATE|REPLACE)\b/i.test(sql)) {
+            errs.push("Contains a forbidden DML/DDL keyword. Custom SQL sections must be SELECT only.");
+        }
+        let depth = 0;
+        for (let i = 0; i < sql.length; i++) {
+            const ch = sql.charCodeAt(i);
+            if (ch === 40) depth++;
+            else if (ch === 41) {
+                depth--;
+                if (depth < 0) { errs.push("Unbalanced parentheses (extra closing)."); break; }
+            }
+        }
+        if (depth > 0) errs.push("Unbalanced parentheses (unclosed opening).");
+        return errs;
+    }, [isSql, props.sql]);
+
+    const runTest = async () => {
+        setTestState("running");
+        setTestError("");
+        setTestColumns([]);
+        setTestRows([]);
+        setTestTruncated(false);
+        try {
+            const base = (props.apiBaseUrl || "").replace(/\/$/, "");
+            if (!base) throw new Error("Proxy URL is not configured. Set the AI Proxy URL in Setup before testing SQL.");
+            const url = `${base}/sql/preview`;
+            const headers: Record<string, string> = { "Content-Type": "application/json" };
+            if (props.proxyKey) headers["X-Genie-Key"] = props.proxyKey;
+            if (props.assistantProfile) headers["X-Assistant-Profile"] = props.assistantProfile;
+            const body = JSON.stringify({
+                sql: props.sql || "",
+                sectionH_cteHeader: props.sqlCtePreamble || "",
+                assistantProfile: props.assistantProfile || ""
+            });
+            // Use XMLHttpRequest, never fetch — PBI Desktop sandbox blocks fetch.
+            const data: { ok: boolean; columns?: string[]; rows?: unknown[][]; error?: string; truncated?: boolean } = await new Promise((resolve, reject) => {
+                const xhr = new XMLHttpRequest();
+                xhr.open("POST", url, true);
+                Object.entries(headers).forEach(([k, v]) => xhr.setRequestHeader(k, v));
+                xhr.onreadystatechange = () => {
+                    if (xhr.readyState !== 4) return;
+                    if (xhr.status >= 200 && xhr.status < 300) {
+                        try { resolve(JSON.parse(xhr.responseText || "{}")); }
+                        catch { reject(new Error("Invalid JSON response from proxy.")); }
+                    } else {
+                        try {
+                            const parsed = JSON.parse(xhr.responseText || "{}");
+                            reject(new Error(parsed.error || `Proxy returned status ${xhr.status}.`));
+                        } catch {
+                            reject(new Error(`Proxy returned status ${xhr.status}.`));
+                        }
+                    }
+                };
+                xhr.onerror = () => reject(new Error("Network error reaching the proxy. Is the AI Proxy running?"));
+                xhr.send(body);
+            });
+            if (!data.ok) {
+                setTestState("err");
+                setTestError(data.error || "Validation failed.");
+                return;
+            }
+            setTestState("ok");
+            setTestColumns(data.columns || []);
+            setTestRows((data.rows || []).slice(0, 100));
+            setTestTruncated(!!data.truncated);
+        } catch (e) {
+            setTestState("err");
+            setTestError((e as Error).message);
+        }
+    };
+
+    const saveDisabled = !props.name.trim() || (isSql ? !((props.sql || "").trim()) : !props.instr.trim());
+
     return (
         <div className="gn-setup-section-draft">
+            {/* Wave 35 Phase 2 — section-type dropdown above the title input. */}
+            {props.setKind && (
+                <label>
+                    <span>Section type</span>
+                    <select
+                        value={kind}
+                        onChange={e => props.setKind?.((e.target.value === "sql") ? "sql" : "ai")}
+                    >
+                        <option value="ai">AI prompt (default)</option>
+                        <option value="sql">SQL query (deterministic)</option>
+                    </select>
+                </label>
+            )}
             <label>
                 <span>Section name</span>
                 <input
                     type="text"
                     value={props.name}
                     onChange={e => props.setName(e.target.value)}
-                    placeholder="e.g. GAP ANALYSIS · OTIF DRIVERS · ROOT CAUSES"
+                    placeholder={isSql ? "e.g. REVENUE YTD · ON-TIME % · OPEN INCIDENTS" : "e.g. GAP ANALYSIS · OTIF DRIVERS · ROOT CAUSES"}
                 />
             </label>
-            <label>
-                <span>Instruction</span>
-                <textarea
-                    rows={3}
-                    value={props.instr}
-                    onChange={e => props.setInstr(e.target.value)}
-                    placeholder="e.g. Identify the largest gap between target and actual OTIF; bold the affected SKU family. Max 25 words."
-                />
-            </label>
+            {!isSql && (
+                <label>
+                    <span>Instruction</span>
+                    <textarea
+                        rows={3}
+                        value={props.instr}
+                        onChange={e => props.setInstr(e.target.value)}
+                        placeholder="e.g. Identify the largest gap between target and actual OTIF; bold the affected SKU family. Max 25 words."
+                    />
+                </label>
+            )}
+            {isSql && (
+                <>
+                    <label>
+                        <span>SQL body (read-only SELECT — Section H CTE auto-prepended)</span>
+                        <textarea
+                            rows={6}
+                            value={props.sql || ""}
+                            onChange={e => props.setSql?.(e.target.value)}
+                            placeholder={"-- Reference scoped tables from your Section H CTE preamble.\nSELECT SUM(amount) AS revenue\nFROM scoped_sales\nWHERE order_date >= DATE_TRUNC('year', CURRENT_DATE)"}
+                            style={{ fontFamily: "ui-monospace,Consolas,monospace", fontSize: 12 }}
+                            spellCheck={false}
+                        />
+                    </label>
+                    {validationErrors.length > 0 && (
+                        <ul className="gn-setup-section-draft-errors" style={{ margin: "4px 0", paddingLeft: 18, color: "var(--gn-red, #d83b01)", fontSize: 12 }}>
+                            {validationErrors.map((e, i) => <li key={i}>{e}</li>)}
+                        </ul>
+                    )}
+                    <div className="gn-setup-section-sql-format-row" style={{ display: "flex", flexWrap: "wrap", gap: 12, marginTop: 6 }}>
+                        <label>
+                            <span>Result render</span>
+                            <select
+                                value={props.resultRender || "kpi"}
+                                onChange={e => props.setResultRender?.(e.target.value as "kpi" | "table" | "chart")}
+                            >
+                                <option value="kpi">KPI big-number</option>
+                                <option value="table">Table</option>
+                                <option value="chart">Chart</option>
+                            </select>
+                        </label>
+                        <label>
+                            <span>Number style</span>
+                            <select
+                                value={props.numberStyle || ""}
+                                onChange={e => props.setNumberStyle?.(e.target.value as "" | "currency" | "percent" | "compact")}
+                            >
+                                <option value="">Auto</option>
+                                <option value="currency">Currency ($)</option>
+                                <option value="percent">Percent (%)</option>
+                                <option value="compact">Compact (K/M/B)</option>
+                            </select>
+                        </label>
+                        <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                            <input
+                                type="checkbox"
+                                checked={!!props.showDelta}
+                                onChange={e => props.setShowDelta?.(e.target.checked)}
+                            />
+                            <span>Show prior-period Δ</span>
+                        </label>
+                    </div>
+                    <div className="gn-setup-section-sql-test-row" style={{ marginTop: 8 }}>
+                        <button
+                            type="button"
+                            onClick={runTest}
+                            disabled={testState === "running" || validationErrors.length > 0 || !((props.sql || "").trim())}
+                            className="gn-pill"
+                            title={validationErrors.length > 0 ? "Fix validation errors first" : "Run the SQL through the proxy and preview up to 100 rows"}
+                        >
+                            {testState === "running" ? "Testing…" : "Test Query"}
+                        </button>
+                        {testState === "ok" && (
+                            <span style={{ marginLeft: 8, fontSize: 12, color: "var(--gn-green, #107c10)" }}>
+                                {testRows.length} row{testRows.length === 1 ? "" : "s"} returned · {testColumns.length} col{testColumns.length === 1 ? "" : "s"}
+                                {testTruncated ? " (truncated at 100)" : ""}
+                            </span>
+                        )}
+                        {testState === "err" && (
+                            <span style={{ marginLeft: 8, fontSize: 12, color: "var(--gn-red, #d83b01)" }}>
+                                {testError}
+                            </span>
+                        )}
+                    </div>
+                    {testState === "ok" && testColumns.length > 0 && (
+                        <div className="gn-setup-section-sql-preview" style={{ marginTop: 6, maxHeight: 200, overflow: "auto", border: "1px solid var(--gn-border, #ccc)", borderRadius: 3 }}>
+                            <table className="gn-table" style={{ fontSize: 11 }}>
+                                <thead>
+                                    <tr>
+                                        {testColumns.map((c, i) => <th key={`th-${i}`}>{c}</th>)}
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {testRows.slice(0, 25).map((row, ri) => (
+                                        <tr key={`tr-${ri}`}>
+                                            {testColumns.map((_c, ci) => {
+                                                const v = (row as unknown[])[ci];
+                                                return <td key={`td-${ri}-${ci}`}>{v === null || v === undefined ? "" : String(v)}</td>;
+                                            })}
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                            {testRows.length > 25 && (
+                                <div className="gn-table-footer" style={{ fontSize: 11 }}>Showing 25 of {testRows.length} rows.</div>
+                            )}
+                        </div>
+                    )}
+                </>
+            )}
             <div className="gn-setup-section-draft-actions">
-                <button type="button" onClick={props.onSave} disabled={!props.name.trim() || !props.instr.trim()} className="gn-pill gn-pill--primary">Save</button>
+                <button type="button" onClick={props.onSave} disabled={saveDisabled} className="gn-pill gn-pill--primary">Save</button>
                 <button type="button" onClick={props.onCancel} className="gn-pill">Cancel</button>
             </div>
         </div>
@@ -2731,6 +3037,10 @@ export function SetupStep5(props: SetupStep5Props) {
                                 <CustomSectionsEditor
                                     value={draft.insightsCustomSections || "[]"}
                                     onChange={v => setField("insightsCustomSections", v)}
+                                    apiBaseUrl={draft.apiBaseUrl}
+                                    assistantProfile={draft.assistantProfile}
+                                    proxyKey={draft.proxyKey}
+                                    sqlCtePreamble={draft.sqlCtePreamble}
                                 />
                             </FieldRow>
 

@@ -35,7 +35,9 @@ import {
 // they are used by visualHelpers.ts (where the chat-prompt is assembled),
 // not by visual.tsx directly. Verified by grep across src/ + tests/.
 import { getKBSystemPrompt, getSupervisorSystemPrompt } from "./knowledgeBase";
-import { buildInsightsCacheKey, readInsightsCache, writeInsightsCache, clearInsightsCache, pruneInsightsCache, composeInsightsSettingsFingerprint, computeSchemaHash } from "./insightsCache";
+import { buildInsightsCacheKey, readInsightsCache, writeInsightsCache, clearInsightsCache, pruneInsightsCache, composeInsightsSettingsFingerprint, computeSchemaHash, computeSqlHash, SQL_SECTION_CACHE_TTL_MS } from "./insightsCache";
+import { SqlSectionRenderer, type SqlSectionResult } from "./sqlSectionRenderer";
+import type { SqlSection } from "./sqlSection";
 import {
     Backend,
     BACKEND_LABELS,
@@ -140,6 +142,19 @@ import { cleanInsightsContent, stripTrailingProse, normalizeStageHeading, enforc
 // IDEA-044 Phase 1 MVP — CSV export of the first pipe-table found in the
 // active Insights output. Pure client-side, no proxy round-trip required.
 import { exportSectionAsCsv } from "./exportHelpers";
+// IDEA-044 Phase 2 — unified "Export ▾" dropdown for AI Insights with
+// PNG (html2canvas) + Excel (SheetJS) + CSV. html2canvas and xlsx are
+// lazy-loaded inside the click handler — see insightsExporters.ts for
+// the chunk contract. The main bundle stays at ~243 KB until the user
+// actually clicks an export option.
+import {
+    exportInsightsPng,
+    exportInsightsExcel,
+    exportInsightsCsv,
+    extractAllPipeTables,
+    computeDisabledState,
+    LazyLoadError,
+} from "./insightsExporters";
 // Wave 27 cycle 3 — subscription to sql-formatter lazy-load completion so
 // "View SQL" panels re-render with prettified SQL when the chunk lands.
 import { subscribeSqlFormatter } from "./visualHelpers";
@@ -174,6 +189,71 @@ interface ParsedSessionLogEntry {
     time: string;
     level: SessionLogLevel;
     message: string;
+}
+
+/**
+ * Wave 35 Phase 3 — execute a Custom SQL section against the proxy
+ * /sql/preview endpoint. Pure XHR (PBI Desktop sandbox blocks fetch).
+ *
+ * The visual fires this for each kind:"sql" section discovered in the
+ * active config. Section H CTE preamble is forwarded so the proxy
+ * auto-prepends governance scoping. Returns the parsed rows + columns
+ * or a friendly error message — never throws into the caller.
+ */
+function executeSqlPreviewClient(args: {
+    apiBaseUrl: string;
+    proxyKey?: string;
+    assistantProfile?: string;
+    sectionH_cteHeader?: string;
+    sql: string;
+}): Promise<SqlSectionResult> {
+    return new Promise((resolve) => {
+        try {
+            const base = (args.apiBaseUrl || "").replace(/\/$/, "");
+            if (!base) {
+                resolve({ columns: [], rows: [], error: "Proxy URL is not configured." });
+                return;
+            }
+            const xhr = new XMLHttpRequest();
+            xhr.open("POST", `${base}/sql/preview`, true);
+            xhr.setRequestHeader("Content-Type", "application/json");
+            if (args.proxyKey) xhr.setRequestHeader("X-Genie-Key", args.proxyKey);
+            if (args.assistantProfile) xhr.setRequestHeader("X-Assistant-Profile", args.assistantProfile);
+            xhr.onreadystatechange = () => {
+                if (xhr.readyState !== 4) return;
+                if (xhr.status >= 200 && xhr.status < 300) {
+                    try {
+                        const data = JSON.parse(xhr.responseText || "{}") as { ok?: boolean; columns?: string[]; rows?: unknown[][]; error?: string; truncated?: boolean; totalRowCount?: number; executionTimeMs?: number };
+                        resolve({
+                            columns: data.columns || [],
+                            rows: data.rows || [],
+                            error: data.ok === false ? (data.error || "Validation failed.") : undefined,
+                            truncated: !!data.truncated,
+                            totalRowCount: data.totalRowCount,
+                            executionTimeMs: data.executionTimeMs,
+                        });
+                    } catch {
+                        resolve({ columns: [], rows: [], error: "Invalid JSON from proxy." });
+                    }
+                } else {
+                    let msg = `Proxy returned status ${xhr.status}.`;
+                    try {
+                        const parsed = JSON.parse(xhr.responseText || "{}");
+                        if (parsed && typeof parsed.error === "string") msg = parsed.error;
+                    } catch { /* keep default */ }
+                    resolve({ columns: [], rows: [], error: msg });
+                }
+            };
+            xhr.onerror = () => resolve({ columns: [], rows: [], error: "Network error reaching the proxy." });
+            xhr.send(JSON.stringify({
+                sql: args.sql,
+                sectionH_cteHeader: args.sectionH_cteHeader || "",
+                assistantProfile: args.assistantProfile || ""
+            }));
+        } catch (e) {
+            resolve({ columns: [], rows: [], error: (e as Error).message });
+        }
+    });
 }
 
 function describeInsightsBatchPlan(stageCount: number): string {
@@ -640,6 +720,39 @@ function App(props: AppProps) {
     }, [enabledFeatures, activeTab]);
     const [insightsCustomPrompt, setInsightsCustomPrompt] = useState("");
     const [insightsActivePromptId, setInsightsActivePromptId] = useState<string | null>(null);
+    // Wave 35 Phase 3 — Custom SQL section results, keyed by `${spaceKey}|${sectionTitle}`.
+    // Each section's executeSqlPreview round-trip lands here; the renderer
+    // pulls from this map by composing the same key. Results carry a
+    // generatedAt timestamp so the cache TTL (4h for SQL sections) can
+    // be honoured at render time.
+    const [sqlSectionResults, setSqlSectionResults] = useState<Record<string, { result: SqlSectionResult; generatedAt: number }>>({});
+    const [sqlSectionLoading, setSqlSectionLoading] = useState<Record<string, boolean>>({});
+    const sqlSectionInflightRef = React.useRef<Record<string, boolean>>({});
+    // IDEA-044 Phase 2 — Export dropdown state. Open/closed UI flag plus a
+    // transient "busy" flag set while the lazy-loaded chunk is in flight
+    // (PNG render or Excel composition). Errors flow through `exportError`
+    // for a one-shot toast next to the dropdown.
+    const [exportMenuOpen, setExportMenuOpen] = useState(false);
+    const [exportBusy, setExportBusy] = useState<"" | "png" | "excel" | "csv">("");
+    const [exportError, setExportError] = useState<string>("");
+    const exportMenuRef = React.useRef<HTMLDivElement | null>(null);
+    // Close the export menu on outside click + Escape.
+    useEffect(() => {
+        if (!exportMenuOpen) return;
+        const onDocClick = (e: MouseEvent) => {
+            const root = exportMenuRef.current;
+            if (root && !root.contains(e.target as Node)) setExportMenuOpen(false);
+        };
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === "Escape") setExportMenuOpen(false);
+        };
+        document.addEventListener("mousedown", onDocClick);
+        document.addEventListener("keydown", onKey);
+        return () => {
+            document.removeEventListener("mousedown", onDocClick);
+            document.removeEventListener("keydown", onKey);
+        };
+    }, [exportMenuOpen]);
     // IDEA-031: collapse the "Adjust summary" chip strip behind an expander
     // by default. The chips are still one click away; the default Insights
     // view stays slim. localStorage persists the user's preference.
@@ -2371,6 +2484,59 @@ function App(props: AppProps) {
         runInsights();
     }, [activeClient, activeSpaceKey, isConfigured, insightsBusy, runInsights, computeInsightsCacheKey, setSpaceInsightsResult, setSpaceStageStatuses, logSession, enabledFeatures, props.context]);
 
+    // ──────────────────────────────────────────────────────────────────────────
+    // Wave 35 Phase 3 — Custom SQL section dispatcher.
+    //
+    // Runs alongside the AI Insights pipeline. Iterates the parsed
+    // insightsCustomSections list, fires one /sql/preview request per
+    // kind:"sql" section in parallel, and stashes results into
+    // sqlSectionResults so the renderer can pick them up. Honours the
+    // 4h SQL_SECTION_CACHE_TTL_MS — re-uses results when the SQL hash is
+    // unchanged. Only fires when AI Insights is configured to run AND the
+    // visual is on the Insights tab.
+    // ──────────────────────────────────────────────────────────────────────────
+    useEffect(() => {
+        if (!isConfigured || enabledFeatures === "chatOnly") return;
+        const sectionsRaw = props.settings.insightsCustomSections || "";
+        const parsed = parseCustomSections(sectionsRaw);
+        const sqlSections = parsed.filter(s => s.kind === "sql" && s.sql && s.sql.trim());
+        if (sqlSections.length === 0) return;
+        const apiBaseUrl = props.settings.apiBaseUrl || "";
+        if (!apiBaseUrl) return; // proxy-required for SQL preview
+        const cteHeader = props.settings.sqlCtePreamble || "";
+        const profile = activeSpace?.genieConfig.assistantProfile || props.settings.assistantProfile || "default";
+        const proxyKey = props.settings.proxyKey || "";
+        const ttl = SQL_SECTION_CACHE_TTL_MS;
+        const now = Date.now();
+        const sqlHash = computeSqlHash(sqlSections);
+        for (const sec of sqlSections) {
+            const key = `${activeSpaceKey}|${sqlHash}|${sec.name}`;
+            // Skip if already cached within TTL or in-flight.
+            const cached = sqlSectionResults[key];
+            if (cached && (now - cached.generatedAt) < ttl) continue;
+            if (sqlSectionInflightRef.current[key]) continue;
+            sqlSectionInflightRef.current[key] = true;
+            setSqlSectionLoading(prev => ({ ...prev, [key]: true }));
+            executeSqlPreviewClient({
+                apiBaseUrl,
+                proxyKey,
+                assistantProfile: profile,
+                sectionH_cteHeader: cteHeader,
+                sql: sec.sql || "",
+            }).then(result => {
+                setSqlSectionResults(prev => ({ ...prev, [key]: { result, generatedAt: Date.now() } }));
+                setSqlSectionLoading(prev => { const next = { ...prev }; delete next[key]; return next; });
+                sqlSectionInflightRef.current[key] = false;
+                if (result.error) {
+                    logSession("WARN", `Custom SQL section "${sec.name}" failed: ${result.error}`);
+                } else {
+                    logSession("INFO", `Custom SQL section "${sec.name}" returned ${result.rows.length} row${result.rows.length === 1 ? "" : "s"}.`);
+                }
+            });
+        }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [isConfigured, enabledFeatures, activeSpaceKey, props.settings.insightsCustomSections, props.settings.apiBaseUrl, props.settings.sqlCtePreamble, props.settings.proxyKey, props.settings.assistantProfile]);
+
     // Apply / Refresh pulse — re-run AI Insights when the author actually
     // edits a Genie setting. We can't gate on render count because PBI fires
     // a SECOND update() after mount with the real persisted settings (the
@@ -2757,20 +2923,147 @@ function App(props: AppProps) {
                                 >
                                     {copiedFlash["insights"] ? "✓" : "📋"}
                                 </button>
-                                {/* Wave 30 cycle 6 — AI Insights "⤓ CSV" button HIDDEN.
-                                    The IDEA-044 Phase 1 MVP only exported the first
-                                    pipe-table found in the Insights output; most Insights
-                                    sections are prose (HEADLINE / TRENDS / OPPORTUNITIES /
-                                    RECOMMENDED ACTIONS) with no table, so the button
-                                    silently no-op'd ~80% of the time. Per user feedback
-                                    ("let's not keep it if it won't work"), removed from
-                                    the toolbar. The underlying `exportSectionAsCsv` helper
-                                    is preserved for the Chat tab table export (which works
-                                    correctly because Chat answers always include a result
-                                    table) and for the planned IDEA-044 Phase 2 bulk export
-                                    (PNG / Excel via lazy-loaded html2canvas + SheetJS) and
-                                    for the future Wave 35 SQL-section deterministic export
-                                    (one CSV per author-defined SQL section). */}
+                                {/* IDEA-044 Phase 2 — unified "Export ▾" dropdown
+                                    that replaces the Wave 30 cycle 6 hidden CSV slot.
+                                    PNG (html2canvas) + Excel (SheetJS) + CSV; both
+                                    chunks are lazy-loaded inside the click handler so
+                                    the main .pbiviz bundle stays at ~243 KB. CSV /
+                                    Excel options grey out automatically when the
+                                    Insights output has no pipe-table (the typical
+                                    HEADLINE / TRENDS prose-only case); PNG always
+                                    works once the run completes. */}
+                                {(() => {
+                                    const exportBody = insightsResult?.content || "";
+                                    const tables = exportBody ? extractAllPipeTables(exportBody) : [];
+                                    const exportState = computeDisabledState({
+                                        insightsBusy,
+                                        hasContent: !!exportBody.trim(),
+                                        hasTable: tables.length > 0,
+                                    });
+                                    const exportCtx = {
+                                        body: exportBody,
+                                        spaceId: activeSpace?.genieConfig.spaceId || activeSpaceKey || "insights",
+                                        spaceLabel: activeSpace?.label,
+                                        question: insightsCustomPrompt || props.settings.insightsPrompt,
+                                        sourceLabel: activeSpace?.genieConfig.assistantProfile || props.settings.assistantProfile || "default",
+                                        generatedAt: insightsGeneratedAt ?? Date.now(),
+                                    };
+                                    const handleExport = async (kind: "png" | "excel" | "csv") => {
+                                        setExportError("");
+                                        setExportBusy(kind);
+                                        setExportMenuOpen(false);
+                                        try {
+                                            if (kind === "png") {
+                                                const node = document.querySelector(".gn-insights-content") as HTMLElement | null;
+                                                const ok = await exportInsightsPng(node, exportCtx);
+                                                if (!ok) setExportError("Nothing to capture yet.");
+                                                else logSession("INFO", "AI Insights exported as PNG.");
+                                            } else if (kind === "excel") {
+                                                const ok = await exportInsightsExcel(exportCtx);
+                                                if (!ok) setExportError("No data tables to export.");
+                                                else logSession("INFO", `AI Insights exported as Excel (${tables.length} sheet${tables.length === 1 ? "" : "s"}).`);
+                                            } else {
+                                                const ok = exportInsightsCsv(exportCtx);
+                                                if (!ok) setExportError("No data tables to export.");
+                                                else logSession("INFO", "AI Insights exported as CSV.");
+                                            }
+                                        } catch (e) {
+                                            if (e instanceof LazyLoadError) {
+                                                setExportError(`Couldn't load the ${e.module} export library — please check your network.`);
+                                                logSession("WARN", `Export lazy-load failed for ${e.module}.`);
+                                            } else {
+                                                setExportError("Export failed — see browser console.");
+                                                logSession("ERROR", `Export failed: ${e instanceof Error ? e.message : String(e)}`);
+                                                console.warn("[export]", e);
+                                            }
+                                        } finally {
+                                            setExportBusy("");
+                                        }
+                                    };
+                                    return (
+                                        <div
+                                            className="gn-export-menu gn-export-skip"
+                                            ref={exportMenuRef}
+                                            style={{ position: "relative", display: "inline-flex" }}
+                                        >
+                                            <button
+                                                type="button"
+                                                className={`gn-pill gn-pill--compact${exportMenuOpen ? " gn-pill--active" : ""}`}
+                                                disabled={exportState.triggerDisabled || !!exportBusy}
+                                                title={exportState.triggerTitle}
+                                                aria-haspopup="menu"
+                                                aria-expanded={exportMenuOpen}
+                                                aria-label="Export AI Insights"
+                                                onClick={() => setExportMenuOpen(v => !v)}
+                                            >
+                                                {exportBusy ? "⏳ " : "⤓ "}Export {exportMenuOpen ? "▴" : "▾"}
+                                            </button>
+                                            {exportMenuOpen && (
+                                                <div className="gn-export-menu-pop" role="menu" aria-label="Export format">
+                                                    <button
+                                                        type="button"
+                                                        role="menuitem"
+                                                        className="gn-export-menu-item"
+                                                        disabled={exportState.pngDisabled}
+                                                        title={exportState.pngTitle}
+                                                        onClick={() => handleExport("png")}
+                                                    >
+                                                        <span className="gn-export-menu-item-icon" aria-hidden="true">🖼</span>
+                                                        <span className="gn-export-menu-item-label">Save as PNG</span>
+                                                        <span className="gn-export-menu-item-hint">Image · 2× retina</span>
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        role="menuitem"
+                                                        className="gn-export-menu-item"
+                                                        disabled={exportState.excelDisabled}
+                                                        title={exportState.excelTitle}
+                                                        onClick={() => handleExport("excel")}
+                                                    >
+                                                        <span className="gn-export-menu-item-icon" aria-hidden="true">📊</span>
+                                                        <span className="gn-export-menu-item-label">Save as Excel</span>
+                                                        <span className="gn-export-menu-item-hint">
+                                                            {tables.length > 0
+                                                                ? `${tables.length} sheet${tables.length === 1 ? "" : "s"} + provenance`
+                                                                : "No tables found"}
+                                                        </span>
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        role="menuitem"
+                                                        className="gn-export-menu-item"
+                                                        disabled={exportState.csvDisabled}
+                                                        title={exportState.csvTitle}
+                                                        onClick={() => handleExport("csv")}
+                                                    >
+                                                        <span className="gn-export-menu-item-icon" aria-hidden="true">📄</span>
+                                                        <span className="gn-export-menu-item-label">Save as CSV</span>
+                                                        <span className="gn-export-menu-item-hint">First table only</span>
+                                                    </button>
+                                                </div>
+                                            )}
+                                            {exportError && (
+                                                <span
+                                                    className="gn-export-menu-error"
+                                                    role="status"
+                                                    aria-live="polite"
+                                                    title={exportError}
+                                                >
+                                                    {exportError}
+                                                </span>
+                                            )}
+                                        </div>
+                                    );
+                                })()}
+                                {/* Wave 30 cycle 6 history — the original Phase 1 CSV
+                                    button silently no-op'd when the active Insights
+                                    output had no pipe-table (~80% of runs). Phase 2
+                                    above replaces it with PNG + Excel + CSV; PNG
+                                    always works, Excel/CSV grey out cleanly. The
+                                    underlying `exportSectionAsCsv` helper is still
+                                    used by the Chat tab table export (where every
+                                    answer has a result table) and slated for the
+                                    Wave 35 author-defined SQL-section export. */}
                                 <button
                                     type="button"
                                     className="gn-pill gn-pill--compact"
@@ -3143,6 +3436,43 @@ function App(props: AppProps) {
                                                     // Wave 33 — per-section pill opt-out from custom-section authors.
                                                     disabledTrendPillSections: getDisabledTrendPillSectionTitles(props.settings.insightsCustomSections)
                                                 })}
+                                                {/* Wave 35 Phase 3 — Custom SQL section cards.
+                                                    Rendered alongside the AI Insights output.
+                                                    Each kind:"sql" section in insightsCustomSections
+                                                    produces one card via SqlSectionRenderer; results
+                                                    are pre-fetched by the SQL dispatcher effect and
+                                                    cached for SQL_SECTION_CACHE_TTL_MS (4h). */}
+                                                {(() => {
+                                                    const parsed = parseCustomSections(props.settings.insightsCustomSections || "");
+                                                    const sqlSections = parsed.filter(s => s.kind === "sql" && s.sql && s.sql.trim());
+                                                    if (sqlSections.length === 0) return null;
+                                                    const sqlHash = computeSqlHash(sqlSections);
+                                                    return (
+                                                        <div className="gn-sql-sections" role="region" aria-label="Custom SQL sections">
+                                                            {sqlSections.map(sec => {
+                                                                const key = `${activeSpaceKey}|${sqlHash}|${sec.name}`;
+                                                                const cached = sqlSectionResults[key];
+                                                                const loading = !!sqlSectionLoading[key];
+                                                                const section: SqlSection = {
+                                                                    kind: "sql",
+                                                                    title: sec.name,
+                                                                    sql: sec.sql || "",
+                                                                    resultRender: sec.resultRender || "kpi",
+                                                                    format: sec.format,
+                                                                };
+                                                                return (
+                                                                    <div key={key} className="gn-sql-section-wrap">
+                                                                        <SqlSectionRenderer
+                                                                            section={section}
+                                                                            result={cached?.result || null}
+                                                                            loading={loading}
+                                                                        />
+                                                                    </div>
+                                                                );
+                                                            })}
+                                                        </div>
+                                                    );
+                                                })()}
                                             </>
                                         )}
                                     </div>
