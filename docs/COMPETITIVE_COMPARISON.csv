@@ -1,0 +1,71 @@
+Capability,PepPulse (our tool),Power BI Q&A (native),Power BI Copilot,Microsoft Fabric Copilot,Tableau Pulse / Ask Data,ThoughtSpot,Looker AI,Databricks Genie standalone,Generic ChatGPT plugins
+Backend flexibility,4 production backends (Databricks Genie via Direct or Proxy / Azure OpenAI / AWS Bedrock) + 1 preview (Databricks AI Gateway MCP — descriptor present end-to-end wiring in flight),Locked to Power BI semantic model,Locked to Microsoft AI stack,Locked to Microsoft Fabric / OpenAI,Locked to Salesforce Einstein,Locked to ThoughtSpot Falcon engine,Locked to Google Vertex AI,Locked to Databricks (no embedded UX),Varies — usually OpenAI only
+Embeds inside Power BI report,Yes — native custom visual,Yes (built-in feature),Yes (premium feature),Partial (Fabric workspaces only),No (separate Tableau viz),No (separate ThoughtSpot UI),No (separate Looker UI),No (separate Databricks UI),Limited (browser-extension hacks)
+Plain-language Q&A in report,Yes,Limited (template Qs),Yes,Yes,Yes (Pulse),Yes (SpotIQ),Yes (Look ML),No,Yes
+Auto-generated AI Insights on load,Yes — 5-stage pipeline (HEADLINE → KPI → TRENDS → OPPORTUNITIES → ACTIONS),No,Yes (Copilot summary card),Yes (limited),Yes (Pulse digests),Yes (SpotIQ insights),No,No,Rare
+Multi-domain / multi-workspace in one visual,Yes — up to 4 workspaces side-by-side + sync mode,No,No,No,No,Limited,No,No,No
+Supervisor / orchestration across domains,Yes — local fuse OR remote Mosaic AI Supervisor,No,No,No,No,No,No,No,No
+Governance — forbidden columns,Yes — Section C runtime scope,Limited (model-level only),Limited,Yes (Fabric data labels),No,No,Limited,Tied to Unity Catalog,No
+Governance — pre-filter CTE / scope guardrail,Yes — Section H SQL Configuration,No,No,No,No,No,No,Limited (instructions),No
+Per-viewer RLS via role injection,Yes — `{{role}}` template var auto-resolves at runtime,Via PBI RLS only (separate setup),Via PBI RLS only,Via Fabric RLS,Via Tableau RLS,Yes,Via Looker access filters,Tied to Unity Catalog,No
+Prompt-injection sanitization,Yes — Wave 22 sanitization moat (DML keyword strip / quote escape / control-char filter),Limited,Limited,Limited,Limited,Limited,Limited,Yes (server-side),No
+PII redaction in logs / errors,Yes — emails / phones / tokens stripped,N/A,Yes,Yes,Yes,Yes,Yes,Yes,No
+Cross-system request tracing (X-Request-Id),Yes — visual → proxy → backend correlated,No,No,Limited,Limited,Limited,Limited,N/A,No
+Connection mode for production secret safety,Proxy mode (secrets server-side; .pbix carries no token),Token in PBI service config,Microsoft-managed,Microsoft-managed,Tableau-managed,ThoughtSpot-managed,Looker-managed,Databricks-managed,Token usually in plugin config
+Setup time — single workspace (lab),≈10-15 min (Setup tab guided),5 min (built-in),5 min (built-in),10 min,15 min,30 min+,30 min+,15 min,5-30 min
+Setup time — production (governed multi-domain),Hours (proxy + Section H + multi-space slots),N/A,N/A,Hours+,Hours+,Days+,Days+,Hours,Days
+Setup is config vs code,Configuration (Setup tab),Configuration,Configuration,Configuration,Configuration,Mostly config,Mostly config,Configuration,Mixed
+Themes — light/dark auto-pick from Power BI theme,Yes,N/A (PBI theme),Yes,Yes,Native to Tableau,Native to ThoughtSpot,Native to Looker,Native to Databricks,No
+Customizable header / icon presets,Yes — 6 SVG presets + show/hide toggle,No,Limited,No,No,No,No,No,No
+Compact / responsive sizing,Yes — auto-tightens for small viewports,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Limited
+Confidence score per answer,Yes — 0-100 with business-language reason,No,No,Limited,No,Yes (SpotIQ),No,Limited,No
+Author diagnostics — see exact prompt sent,Yes — Diagnostics modal,No,Limited,Limited,Limited,Limited,Limited,Yes (server logs),Sometimes
+Session log — exportable,Yes,No,No,Limited,Yes,Yes,Yes,Yes,Sometimes
+Custom AI Insights prompt override,Yes — author writes the prompt,No,No,Limited,Limited,Limited,Limited,Limited,Yes
+Insights cache — survives page navigation,Yes — 30 min TTL with schema fingerprint,N/A,Limited,No,Yes,Yes,Yes,N/A,Limited
+Lazy-loading — keeps .pbix small,Yes — 239 KB current build,N/A,Limited,Limited,N/A,N/A,N/A,N/A,Often heavy
+Open source / inspectable,Yes — full source on GitHub,No (Microsoft proprietary),No (Microsoft proprietary),No (Microsoft proprietary),No (Salesforce proprietary),No (proprietary),No (Google proprietary),Mostly (Databricks open),Varies
+Vendor lock-in,Low — backend-agnostic by design,High — PBI ecosystem,High — PBI Premium,High — Fabric ecosystem,High — Salesforce ecosystem,High — ThoughtSpot ecosystem,High — Google ecosystem,High — Databricks ecosystem,Medium — depends on plugin
+,,,,,,,,,
+COST DIMENSION,,,,,,,,,
+Tool license cost per user per month,$0 (open source),Included with PBI Pro ($14),Premium ($20+) or PPU ($24),Premium ($20+) or Fabric Capacity ($263+/mo),$70+ (Tableau Cloud),$95+ (Standard),$5K+/yr Looker license,$0 (token-metered),$20+ ChatGPT Plus per user
+Backend cost — what you pay the AI provider,Pay only Databricks DBUs / Azure OpenAI tokens / Bedrock tokens — your existing contract,Bundled in PBI Pro,Bundled in Premium / PPU,Bundled in Fabric Capacity,Bundled,Bundled,Bundled,Pay only DBUs,OpenAI token cost
+Infrastructure cost — proxy hosting,$0 (local) → ≈$0 (Azure App Service F1 free tier) → $13/mo (B1 always-on),N/A,N/A,Fabric Capacity required,N/A,N/A,N/A,N/A,Varies
+Hidden cost — per-domain / per-workspace,$0 (one visual serves N workspaces),N/A,Per-workspace Premium licensing,Fabric Capacity scales,Per-Tableau-site licensing,Per-domain modeling,Per-Looker-instance,$0 (multiple spaces in one workspace),Per-plugin
+Hidden cost — onboarding / training,Currently moderate (Setup learning curve) — Wave 32 onboarding wizard planned,Low,Low,Moderate,High,Very high (modeling cert),High,Moderate,Low
+Total cost of ownership (10 viewers / 1 backend / 1 yr),~$1.7K/yr (Databricks DBUs only) + 1 dev day setup,~$1.7K/yr (PBI Pro × 10) + setup,~$2.4K/yr (PBI Premium-per-user × 10),~$3.2K/yr (Fabric F2 capacity) + onboarding,~$8.4K/yr (Tableau Cloud × 10) + admin,~$11.4K/yr (ThoughtSpot Standard × 10) + modeling,~$60K/yr+ (Looker enterprise),~$1.7K/yr (DBU only) + standalone Genie UX,Per-user OpenAI + plugin licenses
+,,,,,,,,,
+DIFFERENTIATORS,,,,,,,,,
+"Configuration not development — single product, multiple deployments",Yes — Setup tab spans every backend,N/A,Limited (per-tenant),Limited,Limited,Limited,Limited,N/A,N/A
+Trust visible to viewer (security badge / scope-only filter / governance posture),Yes — built-in security indicator + Section H scope visibility,No,Limited,Limited,No,Yes,Limited,Yes (server),No
+Future-proof — switch AI backend without rebuilding,Yes — backend-agnostic by design,No (locked to PBI semantic model),No (Microsoft AI stack),No (Microsoft AI stack),No,No,No,No,Plugin-dependent
+Ships with reusable presets + recipe library,In progress (Wave 32 planned),N/A,No,No,No,No,No,No,No
+Open source — your team can extend / audit,Yes,No,No,No,No,No,No,Mostly,Varies
+,,,,,,,,,
+HEADLINE NUMBERS,,,,,,,,,
+Time to first AI answer in a new report,~10 min (config) + sub-second response,Built-in instant (template Q),Built-in instant,Built-in instant,Built-in instant,Built-in instant,Built-in instant,Standalone — switch tools,Plugin install + auth
+Output quality — board-ready answers,Qualitatively excellent after Wave 22-30 prompt engineering (no formal eval suite — claim is observational),~70%,~85%,~85%,~80%,~85% (with curated worksheets),~80%,~70-85% raw,~70%
+Number of AI backends supported,4 production + 1 preview,1,1,1-2,1,1,1,1,1
+Visual size on disk,239 KB,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A
+,,,,,,,,,
+NOTES,,,,,,,,,
+"Comparison is current as of May 2026. Cost figures are approximate per-user list pricing; enterprise discounts vary. ""Limited"" means the capability exists but is shallow or workaround-driven. ""N/A"" means the dimension does not apply to that product.",,,,,,,,,
+,,,,,,,,,
+CAVEATS — what each tool CANNOT do (be honest on stage),,,,,,,,,
+PepPulse — known caveats,"Not a managed SaaS today — you self-host the proxy (or run on Azure App Service free tier). Adding a new profile / Genie space / OpenAI deployment / Bedrock KB still requires editing proxy/config.json by hand (Wave 31 will close this). Gateway / MCP backend is preview-only — descriptor present but end-to-end wiring in flight (do not click Gateway in a live demo). Security / scope badge was removed from the visual header in 49.10 — governance posture is no longer visible to end viewers (only to authors via the Developer Tools modal which defaults OFF). Confidence indicator is similarly author-only today. Output-quality improvement (Wave 22-30) is observational; no formal eval suite. PBI Service text rendering can be slightly soft until Microsoft fix lands. Onboarding still requires reading the Setup tab — wizard ships in Wave 32. Multi-source single Genie space scenarios sometimes mis-route — Wave 34 fix planned. Direct mode stores PAT in .pbix (acceptable for lab; use Proxy mode for production). .pbiviz still must be installed by report author (not 1-click for end-viewers — Microsoft platform constraint). No mobile-app testing yet. Streaming for very long answers can hold a connection past 60s on slow Databricks workspaces.",,,,,,,,
+PBI Q&A — known caveats,Locked to PBI semantic model — no real LLM reasoning. No chat history. No multi-turn. No SQL inspection. No multi-source orchestration. Cannot point at non-PBI data. Cannot customize prompts or governance. Limited by PBI Q&A vocabulary engine.,,,,,,,,
+PBI Copilot — known caveats,Requires PBI Premium Per User or Premium capacity. Locked to Microsoft AI stack — no choice of backend. No multi-domain orchestration in one report. Requires Microsoft to enable in your tenant. Tenant-admin governance required for enabling. Output formatting limited. Cannot embed a CTE-style scope guardrail.,,,,,,,,
+Microsoft Fabric Copilot — known caveats,Requires Fabric Capacity (F-SKU $263+/mo minimum). Locked to Microsoft AI stack. Limited to Fabric workspaces. Cannot integrate with Databricks Unity Catalog directly. Per-feature throttling under capacity pressure. No standalone embedded experience inside a Power BI report visual.,,,,,,,,
+Tableau Pulse — known caveats,Tableau ecosystem only — does not embed in Power BI. Salesforce / Einstein lock-in. Per-Tableau-site licensing. Setup time is high (modeling work). Limited governance hooks at AI boundary. Cannot mix LLM backends. Pulse digests are summaries — no real conversational follow-up depth.,,,,,,,,
+ThoughtSpot — known caveats,Standalone product — does not embed inside Power BI. Heavy modeling effort (Worksheets / Liveboards). Per-domain modeling required. Steep learning curve for authors. Pricier license. Vendor lock-in for the entire analytics layer.,,,,,,,,
+Looker AI — known caveats,Looker ecosystem only — does not embed in Power BI. LookML modeling required. Enterprise license cost. Slow time-to-value (weeks for new models). Locked to Google Vertex AI. Per-instance licensing scales linearly.,,,,,,,,
+Databricks Genie standalone — known caveats,Standalone Databricks UI — no Power BI embedding. Requires every viewer to have a Databricks workspace seat. No native theming / branding. No custom AI Insights pipeline. No multi-space supervisor in one UI. Author has to teach viewers a new tool.,,,,,,,,
+Generic ChatGPT plugins — known caveats,Plugin install per user. OpenAI token cost per query. Token-in-config security risk. No governance / scope guardrails. No multi-source orchestration. Quality varies wildly. Browser-extension category is brittle as Power BI service updates. Often blocked by enterprise IT.,,,,,,,,
+,,,,,,,,,
+HONEST POSITIONING (use this on stage),,,,,,,,,
+,,,,,,,,,
+"What PepPulse is BEST for: governed, multi-domain, production-grade AI inside Power BI reports where you want full control over the AI backend and don't want vendor lock-in. Pre-filter scope (Section H), per-viewer RLS via {{role}}, supervisor across domains, and 5 backend options. Open source and inspectable.",,,,,,,,
+,,,,,,,,,
+"What PepPulse is NOT (yet): a 1-click installable end-viewer experience (Microsoft constraint — every author needs to install the .pbiviz once). Not a Microsoft-managed SaaS. Onboarding wizard is in flight (Wave 32). Mobile-app surface untested.",,,,,,,,
+,,,,,,,,,
+"When to recommend an alternative: very small org with no Databricks → PBI Copilot is simpler. ThoughtSpot if you're greenfielding analytics from scratch and don't need PBI. Tableau Pulse if you're a Tableau shop. ChatGPT plugins for prototyping only — not production.",,,,,,,,
