@@ -437,29 +437,163 @@ function extractInlineCredentials(headers) {
     return { profile, name };
 }
 
-// Returns { profile, name } or null.
-// Resolution order: inline-credentials headers (Wave 31) → explicit name →
-// host-header match → default profile.
-function resolveProfile(body, query, headers) {
-    // Wave 31 — inline credentials win when fully specified. Lets an
-    // author run end-to-end without editing proxy/config.json. The
-    // sharedKey gate (sharedKeyMiddleware) still applies upstream of
-    // this function, so this path is NOT a way to bypass auth.
-    const inline = extractInlineCredentials(headers);
-    if (inline) return inline;
+// ── Wave 36 — inline-credentials precedence inversion ─────────────────────────
+// Wave 31 (cycle 7) shipped inline credentials with header-wins precedence:
+// any visual that POSTed all three of X-Databricks-Host / X-Databricks-Token /
+// X-Genie-Space-Id silently overrode the server-side config.json profile.
+// That is the wrong default for shared / production deployments — anyone
+// holding a copy of the .pbix could redirect traffic at will.
+//
+// Wave 36 inverts the precedence and exposes a mode flag:
+//
+//   PROXY_INLINE_CREDENTIALS_MODE=
+//     "off"       — visual headers ignored entirely (production-recommended)
+//     "fallback"  — server config tried first; for any field NOT set in the
+//                   resolved profile, fill in from inline headers if available
+//     "override"  — headers win (Wave 31 behaviour; lab / personal dev only)
+//
+// Smart defaults preserve Wave 31 UX for local-dev:
+//   - PROXY_SHARED_KEY set            → "off"  (someone configured auth)
+//   - WEBSITE_SITE_NAME set (Azure)   → "off"  (App Service runtime indicator)
+//   - neither                         → "override"  (anonymous local dev)
+//
+// Per-profile opt-out is also supported:
+//   profile.acceptInlineOverride = false  → headers ignored for that profile
+//                                            even when global mode is "override"
+const VALID_INLINE_MODES = new Set(['off', 'fallback', 'override']);
 
-    const name = body?.assistantProfile || query?.assistantProfile;
-    if (name) {
-        const byName = profileByName(name);
-        if (byName) return byName;
-        // Explicit name was given but not found — don't fall through
-        return null;
+/**
+ * Resolve the effective inline-credentials mode for the current request.
+ * Honours the explicit env var first, then auto-detects.
+ *
+ * @returns {'off'|'fallback'|'override'}
+ */
+function resolveInlineCredentialsMode() {
+    const explicit = String(process.env.PROXY_INLINE_CREDENTIALS_MODE || '').toLowerCase().trim();
+    if (VALID_INLINE_MODES.has(explicit)) return explicit;
+    // Auto-detect "shared / production-ish" environment.
+    if (process.env.PROXY_SHARED_KEY) return 'off';
+    if (process.env.GENIE_PROXY_SHARED_KEY) return 'off';
+    if (process.env.WEBSITE_SITE_NAME) return 'off';
+    // Local dev / anonymous default — Wave 31 behaviour preserved.
+    return 'override';
+}
+
+/**
+ * Apply the resolved inline-mode policy to a base profile.
+ *
+ * @param {{profile: object, name: string}|null} baseResolved
+ *   The named/host-matched profile (may be null when no profile was found).
+ * @param {object|null} inlineExtracted
+ *   Output of extractInlineCredentials (full host+token+spaceId triple) or null.
+ * @param {'off'|'fallback'|'override'} mode
+ * @param {object} [rawHeaders] Raw request headers (needed for "fallback"
+ *   mode where partial header sets are accepted to fill missing fields).
+ * @returns {{profile: object, name: string, inline: {used: boolean, mode: string, fields: string[], reason?: string}}|null}
+ */
+function applyInlineMode(baseResolved, inlineExtracted, mode, rawHeaders) {
+    const headers = rawHeaders || {};
+    const meta = { used: false, mode, fields: [] };
+
+    // Mode "off" → headers never participate. Even if all three are present.
+    if (mode === 'off') {
+        if (!baseResolved) return null;
+        return { ...baseResolved, inline: { ...meta, reason: 'mode-off' } };
     }
 
-    const byHost = profileByHost(headers?.['x-genie-target-host']);
-    if (byHost) return byHost;
+    // Per-profile opt-out wins over a global "override" mode. The base
+    // profile keeps serving the request; inline headers are dropped on the
+    // floor (audit line still records the attempt under reason).
+    const profileOptOut = baseResolved
+        && baseResolved.profile
+        && baseResolved.profile.acceptInlineOverride === false;
+    if (profileOptOut && inlineExtracted) {
+        return { ...baseResolved, inline: { ...meta, reason: 'profile-opt-out' } };
+    }
 
-    return profileByName('default');
+    // Mode "override" → Wave 31 behaviour. Headers wholly replace the
+    // resolved profile when fully present. If headers aren't fully present,
+    // fall through to the named/host profile.
+    if (mode === 'override' && inlineExtracted) {
+        return {
+            profile: { ...inlineExtracted.profile },
+            name: inlineExtracted.name,
+            inline: { used: true, mode, fields: ['host', 'token', 'spaceId'] },
+        };
+    }
+
+    // Mode "fallback" → server config wins. Any field not set on the resolved
+    // profile is filled in from headers if available. Headers can be partial
+    // here (we accept individual fields without requiring the full triple).
+    if (mode === 'fallback') {
+        const partialHost    = sanitizeInlineHeader(headers['x-databricks-host']);
+        const partialToken   = sanitizeInlineHeader(headers['x-databricks-token']);
+        const partialSpaceId = sanitizeInlineHeader(headers['x-genie-space-id']);
+        const haveAnyHeader  = Boolean(partialHost || partialToken || partialSpaceId);
+
+        // No base profile + no headers → caller decides (returns null).
+        if (!baseResolved && !haveAnyHeader) return null;
+
+        // Build a merged profile (config wins per-field).
+        const baseProfile = baseResolved ? { ...baseResolved.profile } : {};
+        const merged = { ...baseProfile };
+        const filled = [];
+        if (!merged.host    && partialHost)    { merged.host    = partialHost;    filled.push('host'); }
+        if (!merged.token   && partialToken)   { merged.token   = partialToken;   filled.push('token'); }
+        if (!merged.spaceId && partialSpaceId) { merged.spaceId = partialSpaceId; filled.push('spaceId'); }
+
+        const used = filled.length > 0;
+        const name = baseResolved
+            ? baseResolved.name
+            : (sanitizeInlineHeader(headers['x-profile-name']) || 'inline');
+
+        return {
+            profile: merged,
+            name,
+            inline: { used, mode, fields: filled, reason: used ? 'fallback-fill' : 'config-complete' },
+        };
+    }
+
+    // Mode "override" but no inline triple, OR mode "fallback" but no headers.
+    if (!baseResolved) return null;
+    return { ...baseResolved, inline: { ...meta, reason: 'no-inline-headers' } };
+}
+
+// Returns { profile, name, inline } or null.
+// Resolution order (Wave 36):
+//   1. Look up the named / host-matched / default profile from config.
+//   2. Apply the inline-credentials mode policy (off | fallback | override).
+//   3. Stash inline metadata on `req` (when supplied) so auditLog can stamp
+//      `inlineCredsUsed` on the audit line for this request.
+function resolveProfile(body, query, headers, req) {
+    const mode = resolveInlineCredentialsMode();
+    const inlineFull = extractInlineCredentials(headers);
+
+    // Build the base (config-side) profile candidate.
+    let base = null;
+    const explicitName = body?.assistantProfile || query?.assistantProfile;
+    if (explicitName) {
+        base = profileByName(explicitName);
+        // Explicit name was given but not found — in mode "override" with a
+        // valid inline triple, fall through to inline (Wave 31 behaviour
+        // when no config profile exists). Otherwise bail.
+        if (!base && !(mode === 'override' && inlineFull)) {
+            return null;
+        }
+    } else {
+        const byHost = profileByHost(headers?.['x-genie-target-host']);
+        base = byHost || profileByName('default');
+    }
+
+    // applyInlineMode needs raw headers to support partial fallback merges.
+    const result = applyInlineMode(base, inlineFull, mode, headers || {});
+
+    // Stash inline metadata onto the request so auditLog() can stamp it
+    // automatically without every call site needing to thread it through.
+    if (req && result) {
+        req._inlineCredsMeta = result.inline;
+    }
+    return result;
 }
 
 // ── Token resolution ──────────────────────────────────────────────────────────
@@ -1094,6 +1228,19 @@ function auditLog(req, { profileName, spaceId, action, status, detail, spIdentit
         status: status ?? null, detail: detail ?? null,
     };
     if (spIdentityHash) baseLine.spIdentityHash = spIdentityHash;
+    // Wave 36 — stamp inline-credentials usage on the audit line. Set by
+    // resolveProfile() when the request was resolved through the inline path
+    // in fallback or override mode. The token NEVER leaks here — only the
+    // *fact* of inline use and which fields came from headers (host / token
+    // / spaceId labels, not their values).
+    const inlineMeta = req && req._inlineCredsMeta;
+    if (inlineMeta && inlineMeta.used) {
+        baseLine.inlineCredsUsed = true;
+        baseLine.inlineCredsMode = inlineMeta.mode || null;
+        if (Array.isArray(inlineMeta.fields) && inlineMeta.fields.length > 0) {
+            baseLine.inlineCredsFields = inlineMeta.fields.slice();
+        }
+    }
     const line = JSON.stringify(baseLine);
     console.log('[audit]', line);
 
@@ -1176,7 +1323,7 @@ app.get('/admin/health-summary', (req, res) => {
 
 // ── Capabilities (visual connection test) ─────────────────────────────────────
 app.get('/assistant/capabilities', (req, res) => {
-    const resolved = resolveProfile({}, req.query, req.headers);
+    const resolved = resolveProfile({}, req.query, req.headers, req);
     if (!resolved) return res.status(404).json({ error: 'No matching profile configured. Check config.json.' });
     res.json({ assistantProfile: req.query.assistantProfile || 'default', spaceId: resolved.profile.spaceId, ok: true });
 });
@@ -1227,7 +1374,7 @@ function titleCaseProfileKey(name) {
 // pane / Try-Asking strip shows space-specific starter questions instead
 // of the generic static set.
 app.post('/assistant/home', (req, res) => {
-    const resolved = resolveProfile(req.body, {}, req.headers);
+    const resolved = resolveProfile(req.body, {}, req.headers, req);
     const curated = resolved?.profile?.suggestedQuestions;
     let suggestedActions = [];
     if (Array.isArray(curated) && curated.length > 0) {
@@ -1256,7 +1403,7 @@ app.post('/assistant/home', (req, res) => {
 
 // ── Warehouse status ──────────────────────────────────────────────────────────
 app.get('/warehouse/status', async (req, res) => {
-    const resolved = resolveProfile({}, req.query, req.headers);
+    const resolved = resolveProfile({}, req.query, req.headers, req);
     if (!resolved) return res.status(400).json({ error: 'No matching profile configured' });
     const warehouseId = resolved.profile.warehouseId;
     if (!warehouseId) return res.json({ configured: false, state: 'unknown' });
@@ -1272,7 +1419,7 @@ app.get('/warehouse/status', async (req, res) => {
 
 // ── Warehouse start (manual trigger) ─────────────────────────────────────────
 app.post('/warehouse/start', async (req, res) => {
-    const resolved = resolveProfile(req.body, {}, req.headers);
+    const resolved = resolveProfile(req.body, {}, req.headers, req);
     if (!resolved) return res.status(400).json({ error: 'No matching profile configured' });
     const warehouseId = resolved.profile.warehouseId;
     if (!warehouseId) return res.status(400).json({ error: 'No warehouseId configured in profile' });
@@ -1294,7 +1441,7 @@ app.post('/warehouse/start', async (req, res) => {
 // already gate this path. Phase B (commit 48.16) adds the matching write
 // path (POST /assistant/space-update) behind an explicit auth gate.
 app.get('/assistant/space-fetch', async (req, res) => {
-    const resolved = resolveProfile({}, req.query, req.headers);
+    const resolved = resolveProfile({}, req.query, req.headers, req);
     if (!resolved) return res.status(400).json({ error: 'No matching profile configured' });
 
     const spaceId = String(req.query.spaceId || resolved.profile.spaceId || '').trim();
@@ -1320,7 +1467,7 @@ app.get('/assistant/space-fetch', async (req, res) => {
 // The visual gates this at the UI level with a confirm modal; the proxy
 // trusts the visual to have done so by the time the request lands here.
 app.post('/assistant/space-update', async (req, res) => {
-    const resolved = resolveProfile(req.body, {}, req.headers);
+    const resolved = resolveProfile(req.body, {}, req.headers, req);
     if (!resolved) return res.status(400).json({ error: 'No matching profile configured' });
 
     const spaceId = String(req.body.spaceId || resolved.profile.spaceId || '').trim();
@@ -1357,7 +1504,7 @@ app.post('/assistant/space-update', async (req, res) => {
 });
 
 app.post('/assistant/conversations/start', async (req, res) => {
-    const resolved = resolveProfile(req.body, {}, req.headers);
+    const resolved = resolveProfile(req.body, {}, req.headers, req);
     if (!resolved) return res.status(400).json({ error: 'No matching profile configured' });
 
     const { spaceId, content, contextText } = req.body;
@@ -1389,7 +1536,7 @@ app.post('/assistant/conversations/start', async (req, res) => {
 // ── Send message ──────────────────────────────────────────────────────────────
 app.post('/assistant/conversations/:conversationId/messages', async (req, res) => {
     const { conversationId } = req.params;
-    const resolved = resolveProfile(req.body, {}, req.headers);
+    const resolved = resolveProfile(req.body, {}, req.headers, req);
     if (!resolved) return res.status(400).json({ error: 'No matching profile configured' });
 
     const stored = conversationMap.get(conversationId);
@@ -1672,7 +1819,7 @@ async function runSql(profile, statement) {
 }
 
 app.post('/history', async (req, res) => {
-    const resolved = resolveProfile(req.body, {}, req.headers);
+    const resolved = resolveProfile(req.body, {}, req.headers, req);
     if (!resolved) {
         console.warn('[history] POST: no matching profile resolved');
         return res.status(400).json({ error: 'No matching profile configured' });
@@ -1741,7 +1888,7 @@ SELECT
 });
 
 app.get('/history', async (req, res) => {
-    const resolved = resolveProfile({}, req.query, req.headers);
+    const resolved = resolveProfile({}, req.query, req.headers, req);
     if (!resolved) return res.status(400).json({ error: 'No matching profile configured' });
 
     const c = cfg();
@@ -1832,7 +1979,7 @@ app.use('/sql', rateLimitMiddleware);
 app.use('/sql', sharedKeyMiddleware);
 
 app.post('/sql/explain', (req, res) => {
-    const resolved = resolveProfile(req.body, {}, req.headers);
+    const resolved = resolveProfile(req.body, {}, req.headers, req);
     if (!resolved) return res.status(400).json({ ok: false, error: 'No matching profile configured' });
     const sql = req.body?.sql;
     const cteHeader = req.body?.sectionH_cteHeader || req.body?.cteHeader || '';
@@ -1851,7 +1998,7 @@ app.post('/sql/explain', (req, res) => {
 });
 
 app.post('/sql/preview', async (req, res) => {
-    const resolved = resolveProfile(req.body, {}, req.headers);
+    const resolved = resolveProfile(req.body, {}, req.headers, req);
     if (!resolved) return res.status(400).json({ ok: false, error: 'No matching profile configured' });
     const sql = req.body?.sql;
     const cteHeader = req.body?.sectionH_cteHeader || req.body?.cteHeader || '';
@@ -3434,6 +3581,12 @@ module.exports = {
     sanitizeInlineHeader,
     extractInlineCredentials,
     INLINE_HEADER_MAX_LEN,
+    // Wave 36 — exported so precedence tests can exercise mode resolution
+    // and applyInlineMode without standing up a full request stack.
+    resolveInlineCredentialsMode,
+    applyInlineMode,
+    resolveProfile,
+    VALID_INLINE_MODES,
     // Tier B Day 2 — exported so the OAuth M2M unit tests can drive the
     // helper directly with mocked fetch (real /oidc/v1/token round-trips
     // are infeasible from CI).

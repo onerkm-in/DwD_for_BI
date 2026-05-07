@@ -270,6 +270,11 @@
                     "description": "When ON, the AI is instructed to use SELECT only. Responses containing DML (INSERT/UPDATE/DELETE/DROP/CREATE/ALTER/TRUNCATE) show a warning banner.",
                     "type": { "bool": true }
                 },
+                "setupAccessAllowedUsers": {
+                    "displayName": "Setup Access Allowlist (optional)",
+                    "description": "Wave 38 Phase 1. Comma-separated emails / UPNs / role labels. When non-empty, the Setup tab is visible ONLY to viewers whose bound User Role measure matches one of these entries. Leave blank to fall back to the setupAccessEnabled toggle. UX gate only — not an authorization gate.",
+                    "type": { "text": true }
+                },
                 "sqlCtePreamble": {
                     "displayName": "Base CTE / WITH clause",
                     "description": "Full SQL WITH clause the AI must use as its base dataset. Supports {{role}}, {{currentDate}}, {{year}} template variables.",

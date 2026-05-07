@@ -38,6 +38,13 @@ import { getKBSystemPrompt, getSupervisorSystemPrompt } from "./knowledgeBase";
 import { buildInsightsCacheKey, readInsightsCache, writeInsightsCache, clearInsightsCache, pruneInsightsCache, composeInsightsSettingsFingerprint, computeSchemaHash, computeSqlHash, SQL_SECTION_CACHE_TTL_MS } from "./insightsCache";
 import { SqlSectionRenderer, type SqlSectionResult } from "./sqlSectionRenderer";
 import type { SqlSection } from "./sqlSection";
+// Wave 37 — viewer-side AI Insights section visibility (per-report localStorage).
+import {
+    getStoredVisibility,
+    storeVisibility,
+    resetVisibility,
+    isSectionVisible
+} from "./insightsSectionVisibility";
 import {
     Backend,
     BACKEND_LABELS,
@@ -160,6 +167,13 @@ import {
 import { subscribeSqlFormatter } from "./visualHelpers";
 import { createBackend } from "./backend/BackendFactory";
 import type { AnyBackend } from "./backend/BackendAdapter";
+// Wave 38 Phase 1 — Setup tab access allowlist (UX gate, not authorization).
+// Empty allowlist preserves the legacy `showSetupAccess` toggle behaviour.
+import {
+    parseAllowedUsers,
+    getViewerIdentity,
+    shouldShowSetupTab,
+} from "./setupAccessControl";
 
 import IViewport = powerbi.IViewport;
 import IVisual = powerbi.extensibility.visual.IVisual;
@@ -181,6 +195,12 @@ interface InsightsRenderOptions {
      *  call so `inlineFormat` can short-circuit pill emission for that
      *  section's body without changing pill behavior elsewhere. */
     disabledTrendPillSections?: Set<string>;
+    /** Wave 37 — viewer-side visibility filter. When provided (set), only
+     *  sections whose normalized title is in the set are emitted. When
+     *  null/undefined, every section renders (default). The pipeline still
+     *  runs the AI prompt for hidden sections so toggling them back on is
+     *  instant; only display is suppressed. */
+    visibleSectionTitles?: Set<string> | null;
 }
 
 interface ParsedSessionLogEntry {
@@ -439,6 +459,14 @@ interface AppProps {
     configIssues: string[];
     configWarnings: string[];
     hostPalette: Record<string, any> | null;
+    /**
+     * Wave 38 Phase 1 — true when PBI Desktop reports the viewer is editing
+     * the report (`options.viewMode === ViewMode.Edit | InFocusEdit`).
+     * Authors editing the report ALWAYS see the Setup tab regardless of the
+     * Setup Access Allowlist, so they can't lock themselves out by typo'ing
+     * their own email. Defaults to false in published-report / View mode.
+     */
+    isAuthorEditing: boolean;
 }
 
 export class Visual implements IVisual {
@@ -496,6 +524,13 @@ export class Visual implements IVisual {
         // colorPalette may be undefined in older SDK versions — guard safely.
         const palette = (this.host as any).colorPalette ?? null;
 
+        // Wave 38 Phase 1 — detect Desktop edit/in-focus-edit mode so the
+        // Setup tab access gate can ALWAYS allow authors editing the report,
+        // even when their own email isn't on the Setup Access Allowlist.
+        // ViewMode.View === 0, Edit === 1, InFocusEdit === 2 (see
+        // node_modules/powerbi-visuals-api/src/visuals-api.d.ts).
+        const isAuthorEditing = (options as any).viewMode === 1 || (options as any).viewMode === 2;
+
         const props: AppProps = {
             settings,
             context,
@@ -503,7 +538,8 @@ export class Visual implements IVisual {
             viewport: options.viewport,
             configIssues,
             configWarnings,
-            hostPalette: palette
+            hostPalette: palette,
+            isAuthorEditing
         };
 
         this.root.render(<VisualErrorBoundary><App {...props} /></VisualErrorBoundary>);
@@ -753,6 +789,120 @@ function App(props: AppProps) {
             document.removeEventListener("keydown", onKey);
         };
     }, [exportMenuOpen]);
+    // Wave 37 — Customize ⚙ popover state for viewer-side AI Insights section
+    // toggling. The set state mirrors the localStorage value so the picker
+    // shows the right tick marks immediately on open. `null` = no stored
+    // preference yet (caller treats as "all visible"). Outside-click + Esc
+    // closes; restoring focus is handled below.
+    const [customizeOpen, setCustomizeOpen] = useState(false);
+    const [visibilityVersion, setVisibilityVersion] = useState(0); // bump to force re-read on toggle/reset
+    const customizeMenuRef = React.useRef<HTMLDivElement | null>(null);
+    const customizeTriggerRef = React.useRef<HTMLButtonElement | null>(null);
+    useEffect(() => {
+        if (!customizeOpen) return;
+        const onDocClick = (e: MouseEvent) => {
+            const root = customizeMenuRef.current;
+            if (root && !root.contains(e.target as Node)) setCustomizeOpen(false);
+        };
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === "Escape") {
+                setCustomizeOpen(false);
+                // Return focus to the trigger so screen readers don't lose it.
+                try { customizeTriggerRef.current?.focus(); } catch { /* best-effort */ }
+            }
+        };
+        document.addEventListener("mousedown", onDocClick);
+        document.addEventListener("keydown", onKey);
+        return () => {
+            document.removeEventListener("mousedown", onDocClick);
+            document.removeEventListener("keydown", onKey);
+        };
+    }, [customizeOpen]);
+    // Wave 37 — derive the report key for viewer-side visibility persistence.
+    // Matches the spaceId|assistantProfile pattern used by insightsCacheKey;
+    // `activeSpaceKey` ("space1"/"space2"/...) is a stable fallback when the
+    // genieConfig isn't fully populated yet. Survives navigation & report
+    // reopen (localStorage).
+    const viewerReportKey = useMemo(() => {
+        const spaceId = activeSpace?.genieConfig.spaceId || activeSpaceKey || "default";
+        const profile = activeSpace?.genieConfig.assistantProfile
+            || props.settings.assistantProfile
+            || "default";
+        return `${spaceId}|${profile}`;
+    }, [activeSpace?.genieConfig.spaceId, activeSpace?.genieConfig.assistantProfile, activeSpaceKey, props.settings.assistantProfile]);
+
+    // Wave 37 — list of all section titles available for viewer toggling.
+    // Universal stages first, then author-defined custom sections (AI + SQL)
+    // in render order. Sections with `userToggleable: false` are omitted from
+    // the picker. HEADLINE defaults to lockedOn=true (executive lede must
+    // stay visible).
+    const availableSections = useMemo(() => {
+        type Row = { title: string; lockedOn: boolean };
+        const rows: Row[] = [];
+        const universal: Row[] = [
+            { title: "HEADLINE", lockedOn: true },
+            { title: "KPI SNAPSHOT", lockedOn: false },
+            { title: "TRENDS", lockedOn: false },
+            { title: "RISKS", lockedOn: false },
+            { title: "OPPORTUNITIES", lockedOn: false },
+            { title: "RECOMMENDED ACTIONS", lockedOn: false },
+        ];
+        rows.push(...universal);
+        try {
+            const customs = parseCustomSections(props.settings.insightsCustomSections || "");
+            for (const c of customs) {
+                if (c.userToggleable === false) continue;
+                rows.push({
+                    title: (c.name || "").trim().toUpperCase(),
+                    lockedOn: c.lockedOn === true
+                });
+            }
+        } catch { /* parseCustomSections never throws — defensive only */ }
+        // De-dupe by title (custom sections that collide with a universal name
+        // win the lockedOn flag if they explicitly set it).
+        const seen = new Map<string, Row>();
+        for (const r of rows) {
+            if (!r.title) continue;
+            const prev = seen.get(r.title);
+            if (!prev) seen.set(r.title, r);
+            else if (r.lockedOn) seen.set(r.title, r);
+        }
+        return Array.from(seen.values());
+    }, [props.settings.insightsCustomSections]);
+
+    // Wave 37 — current visibility set, recomputed when the viewer toggles
+    // a checkbox or resets. `null` = no stored preference (caller renders
+    // everything). Locked sections are always added back so a stale stored
+    // entry can never hide them.
+    const currentVisibleTitles = useMemo<Set<string> | null>(() => {
+        void visibilityVersion;
+        const stored = getStoredVisibility(viewerReportKey);
+        if (!stored) return null;
+        for (const row of availableSections) {
+            if (row.lockedOn) stored.add(row.title);
+        }
+        return stored;
+    }, [viewerReportKey, visibilityVersion, availableSections]);
+
+    const toggleSectionVisibility = useCallback((title: string) => {
+        const upper = title.trim().toUpperCase();
+        if (!upper) return;
+        const stored = getStoredVisibility(viewerReportKey);
+        const next = stored ? new Set(stored) : new Set(availableSections.map(r => r.title));
+        if (next.has(upper)) next.delete(upper);
+        else next.add(upper);
+        for (const row of availableSections) {
+            if (row.lockedOn) next.add(row.title);
+        }
+        storeVisibility(viewerReportKey, next);
+        setVisibilityVersion(v => v + 1);
+    }, [viewerReportKey, availableSections]);
+
+    const resetSectionVisibility = useCallback(() => {
+        resetVisibility(viewerReportKey);
+        setVisibilityVersion(v => v + 1);
+    }, [viewerReportKey]);
+
     // IDEA-031: collapse the "Adjust summary" chip strip behind an expander
     // by default. The chips are still one click away; the default Insights
     // view stays slim. localStorage persists the user's preference.
@@ -771,7 +921,28 @@ function App(props: AppProps) {
     const [historyBusy, setHistoryBusy] = useState(false);
     const [historyError, setHistoryError] = useState("");
     const [historyIncludeAll, setHistoryIncludeAll] = useState(false);
-    const setupPanelVisible = opSettings.showSetupAccess && devPanel === "setup";
+    // Wave 38 Phase 1 — layered Setup tab access gate (UX, not authorization).
+    //   • Author editing in PBI Desktop → ALWAYS allowed.
+    //   • setupAccessAllowedUsers non-empty → strict allowlist match against
+    //     the bound User Identity / User Role measure; overrides the legacy
+    //     showSetupAccess toggle.
+    //   • Allowlist empty → preserve the legacy showSetupAccess toggle.
+    // Identical to today's behaviour when the new field is left blank.
+    const viewerIdentityForGate = getViewerIdentity(props);
+    const setupAccessGranted = shouldShowSetupTab({
+        showSetupAccess: opSettings.showSetupAccess,
+        allowlistRaw: opSettings.setupAccessAllowedUsers || "",
+        viewerIdentity: viewerIdentityForGate,
+        isAuthorEditing: props.isAuthorEditing,
+    });
+    // Detect "denied by allowlist" — non-empty allowlist + viewer NOT on it
+    // and NOT an editing author. Used to render a small inline note in
+    // place of the (now hidden) Setup tab and Developer-Tools entry points.
+    const setupAccessDeniedByAllowlist =
+        !setupAccessGranted &&
+        !props.isAuthorEditing &&
+        parseAllowedUsers(opSettings.setupAccessAllowedUsers || "").length > 0;
+    const setupPanelVisible = setupAccessGranted && devPanel === "setup";
 
 
     // Setup panel state lifted to App so it survives tab switches inside the
@@ -3055,6 +3226,104 @@ function App(props: AppProps) {
                                         </div>
                                     );
                                 })()}
+                                {/* Wave 37 — viewer-side AI Insights section picker.
+                                    A "Customize ⚙" pill opens a popover listing every
+                                    section the author exposed (universal stages +
+                                    custom AI/SQL sections, minus those marked
+                                    `userToggleable: false`). Locked sections
+                                    (`lockedOn: true`) render as disabled, always-checked
+                                    rows. The viewer's choice is persisted per-report
+                                    (spaceId|assistantProfile) in localStorage and falls
+                                    back to in-memory on quota / private-mode failure.
+                                    The pipeline still RUNS the AI prompt for hidden
+                                    sections so toggling them back on is instant.
+                                    Render is gated on availableSections.length so an
+                                    edge-case "no sections at all" install doesn't
+                                    surface an empty popover. */}
+                                {availableSections.length > 0 && (
+                                    <div
+                                        className="gn-customize-menu gn-export-skip"
+                                        ref={customizeMenuRef}
+                                        style={{ position: "relative", display: "inline-flex" }}
+                                    >
+                                        <button
+                                            type="button"
+                                            ref={customizeTriggerRef}
+                                            className={`gn-pill gn-pill--compact${customizeOpen ? " gn-pill--active" : ""}`}
+                                            disabled={insightsBusy && !insightsResult?.content}
+                                            title="Show or hide AI Insights sections"
+                                            aria-haspopup="dialog"
+                                            aria-expanded={customizeOpen}
+                                            aria-label="Customize visible AI Insights sections"
+                                            onClick={() => setCustomizeOpen(v => !v)}
+                                        >
+                                            <span aria-hidden="true">⚙ </span>Customize {customizeOpen ? "▴" : "▾"}
+                                        </button>
+                                        {customizeOpen && (
+                                            <div
+                                                className="gn-customize-menu-pop"
+                                                role="dialog"
+                                                aria-label="Customize visible AI Insights sections"
+                                            >
+                                                <div className="gn-customize-menu-header">
+                                                    Show / hide sections
+                                                </div>
+                                                <div className="gn-customize-menu-list">
+                                                    {availableSections.map(row => {
+                                                        const visible = currentVisibleTitles
+                                                            ? currentVisibleTitles.has(row.title)
+                                                            : true;
+                                                        const isChecked = row.lockedOn ? true : visible;
+                                                        const checkboxId = `gn-customize-row-${row.title.replace(/\s+/g, "-")}`;
+                                                        return (
+                                                            <label
+                                                                key={row.title}
+                                                                htmlFor={checkboxId}
+                                                                className={`gn-customize-menu-item${row.lockedOn ? " gn-customize-menu-item--locked" : ""}`}
+                                                            >
+                                                                <input
+                                                                    id={checkboxId}
+                                                                    type="checkbox"
+                                                                    checked={isChecked}
+                                                                    disabled={row.lockedOn}
+                                                                    onChange={() => {
+                                                                        if (row.lockedOn) return;
+                                                                        toggleSectionVisibility(row.title);
+                                                                    }}
+                                                                    aria-label={`${visible ? "Hide" : "Show"} ${row.title} section`}
+                                                                />
+                                                                <span className="gn-customize-menu-item-label">
+                                                                    {row.title}
+                                                                </span>
+                                                                {row.lockedOn && (
+                                                                    <span
+                                                                        className="gn-customize-menu-item-lock"
+                                                                        aria-label="Locked by author — always visible"
+                                                                        title="Locked by author — always visible"
+                                                                    >
+                                                                        🔒
+                                                                    </span>
+                                                                )}
+                                                            </label>
+                                                        );
+                                                    })}
+                                                </div>
+                                                <div className="gn-customize-menu-footer">
+                                                    <button
+                                                        type="button"
+                                                        className="gn-pill gn-pill--compact"
+                                                        onClick={() => {
+                                                            resetSectionVisibility();
+                                                        }}
+                                                        title="Restore the author's default — all sections visible"
+                                                    >
+                                                        Reset to defaults
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
                                 {/* Wave 30 cycle 6 history — the original Phase 1 CSV
                                     button silently no-op'd when the active Insights
                                     output had no pipe-table (~80% of runs). Phase 2
@@ -3222,7 +3491,8 @@ function App(props: AppProps) {
                                         >
                                             Refresh
                                         </button>
-                                        {props.settings.showSetupAccess && (
+                                        {/* Wave 38 Phase 1 — gated by the layered allowlist + showSetupAccess. */}
+                                        {setupAccessGranted && (
                                             <button
                                                 type="button"
                                                 className="gn-btn gn-btn--compact gn-btn--outline"
@@ -3233,6 +3503,12 @@ function App(props: AppProps) {
                                             >
                                                 Adjust filters
                                             </button>
+                                        )}
+                                        {/* Wave 38 Phase 1 — explicit deny note for restricted viewers. */}
+                                        {setupAccessDeniedByAllowlist && (
+                                            <span className="gn-setup-access-denied" title="The report author restricted Setup access to a named allowlist.">
+                                                Setup access restricted to authorized users
+                                            </span>
                                         )}
                                     </div>
                                 </div>
@@ -3383,7 +3659,9 @@ function App(props: AppProps) {
                                                                 sourceLabel: space.genieConfig.assistantProfile || props.settings.assistantProfile || "default",
                                                                 showProvenanceFooter: props.settings.insightsShowProvenanceFooter,
                                                                 // Wave 33 — per-section pill opt-out from custom-section authors.
-                                                                disabledTrendPillSections: getDisabledTrendPillSectionTitles(props.settings.insightsCustomSections)
+                                                                disabledTrendPillSections: getDisabledTrendPillSectionTitles(props.settings.insightsCustomSections),
+                                                                // Wave 37 — viewer-side visibility filter (per-report localStorage).
+                                                                visibleSectionTitles: currentVisibleTitles
                                                             })
                                                         ) : (
                                                             <div className="gn-insights-compare-empty">
@@ -3434,7 +3712,9 @@ function App(props: AppProps) {
                                                     sourceLabel: activeSpace?.genieConfig.assistantProfile || props.settings.assistantProfile || "default",
                                                     showProvenanceFooter: props.settings.insightsShowProvenanceFooter,
                                                     // Wave 33 — per-section pill opt-out from custom-section authors.
-                                                    disabledTrendPillSections: getDisabledTrendPillSectionTitles(props.settings.insightsCustomSections)
+                                                    disabledTrendPillSections: getDisabledTrendPillSectionTitles(props.settings.insightsCustomSections),
+                                                    // Wave 37 — viewer-side visibility filter (per-report localStorage).
+                                                    visibleSectionTitles: currentVisibleTitles
                                                 })}
                                                 {/* Wave 35 Phase 3 — Custom SQL section cards.
                                                     Rendered alongside the AI Insights output.
@@ -3447,9 +3727,17 @@ function App(props: AppProps) {
                                                     const sqlSections = parsed.filter(s => s.kind === "sql" && s.sql && s.sql.trim());
                                                     if (sqlSections.length === 0) return null;
                                                     const sqlHash = computeSqlHash(sqlSections);
+                                                    // Wave 37 — viewer-side visibility filter for SQL sections.
+                                                    // The author may have set lockedOn on a SQL section; we still
+                                                    // execute the SQL (results cached) so toggling back on is
+                                                    // instant — only the card render is suppressed when hidden.
+                                                    const visibleSqlSections = sqlSections.filter(sec =>
+                                                        isSectionVisible(currentVisibleTitles, sec.name)
+                                                    );
+                                                    if (visibleSqlSections.length === 0) return null;
                                                     return (
                                                         <div className="gn-sql-sections" role="region" aria-label="Custom SQL sections">
-                                                            {sqlSections.map(sec => {
+                                                            {visibleSqlSections.map(sec => {
                                                                 const key = `${activeSpaceKey}|${sqlHash}|${sec.name}`;
                                                                 const cached = sqlSectionResults[key];
                                                                 const loading = !!sqlSectionLoading[key];
@@ -4013,7 +4301,8 @@ function App(props: AppProps) {
                                 <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M2 2h12v1H2V2zm0 3h12v1H2V5zm0 3h9v1H2V8zm0 3h10v1H2v-1z"/></svg>
                                 Session Log ({sessionLogRef.current.length})
                             </button>
-                            {props.settings.showSetupAccess && (
+                            {/* Wave 38 Phase 1 — Setup tab gated by layered allowlist + showSetupAccess. */}
+                            {setupAccessGranted && (
                                 <button
                                     className={`gn-dev-btn${devPanel === "setup" ? " gn-dev-btn--active" : ""}`}
                                     onClick={() => setDevPanel(prev => prev === "setup" ? "" : "setup")}
@@ -4173,6 +4462,20 @@ function App(props: AppProps) {
                                     }}
                                 />
                             )}
+                            {/* Wave 38 Phase 1 — honest-limitation banner shown ONLY when an
+                                allowlist is in place. Reminds report authors that this is a
+                                UX gate, not an authorization gate; the .pbix file itself can
+                                still be downloaded by anyone with PBI workspace access. */}
+                            {setupPanelVisible && parseAllowedUsers(opSettings.setupAccessAllowedUsers || "").length > 0 && (
+                                <div className="gn-setup-access-limitation" role="note" aria-label="Setup access allowlist limitation">
+                                    <span className="gn-setup-access-limitation-icon" aria-hidden="true">⚠</span>
+                                    <span className="gn-setup-access-limitation-text">
+                                        This is a UX gate, not an authorization gate. The .pbix can still be
+                                        downloaded by anyone with PBI workspace access. For server-side
+                                        enforcement, configure Azure AD authentication on your hosted proxy.
+                                    </span>
+                                </div>
+                            )}
                             {setupPanelVisible && !shouldShowWizard(props.settings, activeGenieConfig) && (
                                 <SetupPanel
                                     settings={props.settings}
@@ -4199,9 +4502,11 @@ function App(props: AppProps) {
                                     }}
                                 />
                             )}
-                            {(!devPanel || (devPanel === "setup" && !props.settings.showSetupAccess)) && (
+                            {/* Wave 38 Phase 1 — hint mirrors the layered Setup gate so the
+                                "or Setup" affordance is hidden whenever Setup is hidden. */}
+                            {(!devPanel || (devPanel === "setup" && !setupAccessGranted)) && (
                                 <p className="gn-modal-hint">
-                                    Select Diagnostics, Session Log{props.settings.showSetupAccess ? ", or Setup" : ""} above.
+                                    Select Diagnostics, Session Log{setupAccessGranted ? ", or Setup" : ""} above.
                                 </p>
                             )}
                         </div>
@@ -6315,9 +6620,20 @@ function renderInsightsSections(content: string, options?: InsightsRenderOptions
         sections.push({ title, body });
     }
 
+    // Wave 37 — viewer-side visibility filter. When the caller passes a
+    // `visibleSectionTitles` set, drop any section whose UPPER-CASED title is
+    // NOT in that set. Default (set is null/undefined) renders everything,
+    // matching pre-Wave-37 behaviour. The pipeline still RAN the prompt for
+    // hidden sections — we suppress display only, so toggling them back on
+    // is instant from cache.
+    const visibilityFilter = options?.visibleSectionTitles;
+    const filteredSections = visibilityFilter
+        ? sections.filter(s => visibilityFilter.has((s.title || "").trim().toUpperCase()))
+        : sections;
+
     return (
         <div className="gn-insights-sections">
-            {sections.map((s, i) => (
+            {filteredSections.map((s, i) => (
                 <section
                     key={`sec-${i}`}
                     className="gn-insights-section"

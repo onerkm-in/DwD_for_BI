@@ -1362,3 +1362,56 @@ describe('Wave 33 — parseCustomSections + getDisabledTrendPillSectionTitles', 
         expect(getDisabledTrendPillSectionTitles('{"not":"array"}').size).toBe(0);
     });
 });
+
+// ── Wave 37 — lockedOn / userToggleable round-trip ──────────────────────────
+
+describe('Wave 37 — parseCustomSections preserves viewer-toggle markers', () => {
+    it('parseCustomSections preserves lockedOn=true', () => {
+        const json = JSON.stringify([
+            { name: 'Executive Lede', instruction: 'Top-line summary', lockedOn: true },
+            { name: 'Customer Pulse', instruction: 'Sentiment recap' }
+        ]);
+        const parsed = parseCustomSections(json);
+        expect(parsed).toHaveLength(2);
+        expect(parsed[0].lockedOn).toBe(true);
+        // Default — undefined when not explicitly true (keeps payload lean).
+        expect(parsed[1].lockedOn).toBeUndefined();
+    });
+
+    it('parseCustomSections preserves userToggleable=false', () => {
+        const json = JSON.stringify([
+            { name: 'Internal Notes', instruction: 'Audit trail', userToggleable: false },
+            { name: 'Customer Pulse', instruction: 'Sentiment recap' }
+        ]);
+        const parsed = parseCustomSections(json);
+        expect(parsed).toHaveLength(2);
+        expect(parsed[0].userToggleable).toBe(false);
+        // Default — undefined when not explicitly false.
+        expect(parsed[1].userToggleable).toBeUndefined();
+    });
+
+    it('parseCustomSections ignores non-true lockedOn / non-false userToggleable values', () => {
+        const json = JSON.stringify([
+            { name: 'A', instruction: 'a', lockedOn: 'yes', userToggleable: 0 },
+            { name: 'B', instruction: 'b', lockedOn: 1, userToggleable: 'hide' },
+            { name: 'C', instruction: 'c', lockedOn: false, userToggleable: true },
+        ]);
+        const parsed = parseCustomSections(json);
+        expect(parsed).toHaveLength(3);
+        for (const s of parsed) {
+            expect(s.lockedOn).toBeUndefined();
+            // userToggleable is preserved ONLY when explicitly false.
+            expect(s.userToggleable).toBeUndefined();
+        }
+    });
+
+    it('parseCustomSections round-trips lockedOn AND userToggleable=false on the same section', () => {
+        const json = JSON.stringify([
+            { name: 'Always-on Snapshot', instruction: 'x', lockedOn: true, userToggleable: false },
+        ]);
+        const parsed = parseCustomSections(json);
+        expect(parsed).toHaveLength(1);
+        expect(parsed[0].lockedOn).toBe(true);
+        expect(parsed[0].userToggleable).toBe(false);
+    });
+});

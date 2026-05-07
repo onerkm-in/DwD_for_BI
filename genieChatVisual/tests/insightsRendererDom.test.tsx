@@ -527,4 +527,74 @@ describe('insights renderer DOM output', () => {
             expect(idxNet).toBeLessThan(idxSales);
         });
     });
+
+    // ── Wave 37 — viewer-side AI Insights section visibility filter ─────────
+
+    describe('Wave 37 — viewer-side section visibility filter', () => {
+        const SAMPLE = [
+            '## HEADLINE',
+            'Sales hit $1.2M, +12% vs prior period.',
+            '',
+            '## TRENDS',
+            '- Sales up 12% YoY',
+            '',
+            '## CUSTOMER PULSE',
+            'NPS 42 (▬ flat).',
+            '',
+            '## RISKS',
+            '- Concentration in top 3 accounts.',
+        ].join('\n');
+
+        it('case 8 — render-time skip respects the visibility set', () => {
+            const visible = new Set(['HEADLINE', 'TRENDS']);
+            const html = renderToStaticMarkup(
+                <>{__insightsRenderForTest.renderInsightsSections(SAMPLE, { visibleSectionTitles: visible })}</>
+            );
+            expect(html).toContain('data-section="HEADLINE"');
+            expect(html).toContain('data-section="TRENDS"');
+            expect(html).not.toContain('data-section="CUSTOMER PULSE"');
+            expect(html).not.toContain('data-section="RISKS"');
+        });
+
+        it('case 8b — null visibleSectionTitles renders every section (default behaviour)', () => {
+            const html = renderToStaticMarkup(
+                <>{__insightsRenderForTest.renderInsightsSections(SAMPLE, { visibleSectionTitles: null })}</>
+            );
+            expect(html).toContain('data-section="HEADLINE"');
+            expect(html).toContain('data-section="TRENDS"');
+            expect(html).toContain('data-section="CUSTOMER PULSE"');
+            expect(html).toContain('data-section="RISKS"');
+        });
+
+        it('case 8c — empty visibleSectionTitles set hides every section (no cards rendered)', () => {
+            const html = renderToStaticMarkup(
+                <>{__insightsRenderForTest.renderInsightsSections(SAMPLE, { visibleSectionTitles: new Set() })}</>
+            );
+            // The wrapper still renders, but no section cards inside it.
+            expect(html).not.toContain('data-section="HEADLINE"');
+            expect(html).not.toContain('data-section="TRENDS"');
+            expect(html).not.toContain('data-section="CUSTOMER PULSE"');
+            expect(html).not.toContain('data-section="RISKS"');
+        });
+
+        it('case 11 — visibility filter is applied AFTER content arrives, so toggling is instant from the same payload', () => {
+            // Simulate: the AI prompt already RAN and produced SAMPLE. Toggling
+            // hides "TRENDS" without changing the source content. A second
+            // render with TRENDS re-included should produce that section
+            // again from the same payload — proving cache survives toggles.
+            const hideTrends = new Set(['HEADLINE', 'CUSTOMER PULSE', 'RISKS']);
+            const showTrends = new Set(['HEADLINE', 'TRENDS', 'CUSTOMER PULSE', 'RISKS']);
+            const hidden = renderToStaticMarkup(
+                <>{__insightsRenderForTest.renderInsightsSections(SAMPLE, { visibleSectionTitles: hideTrends })}</>
+            );
+            const shown = renderToStaticMarkup(
+                <>{__insightsRenderForTest.renderInsightsSections(SAMPLE, { visibleSectionTitles: showTrends })}</>
+            );
+            expect(hidden).not.toContain('data-section="TRENDS"');
+            expect(shown).toContain('data-section="TRENDS"');
+            // Same underlying body content survives in both passes.
+            expect(hidden).toContain('NPS 42');
+            expect(shown).toContain('NPS 42');
+        });
+    });
 });

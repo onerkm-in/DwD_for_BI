@@ -152,6 +152,10 @@ export interface GenieVisualSettings {
     runtimeForbiddenColumns: string;
     runtimeMandatoryRowFilter: string;
     runtimeReadOnlyEnforced: boolean;
+    // Wave 38 Phase 1 — Setup tab access allowlist (UX gate; comma-separated
+    // emails / UPNs / role labels). Empty string ⇒ legacy `showSetupAccess`
+    // toggle behaviour preserved.
+    setupAccessAllowedUsers: string;
     // Wave 21 — SQL configuration (CTE preamble + forbidden tables + RLS template)
     sqlCtePreamble: string;
     sqlForbiddenTables: string;
@@ -472,8 +476,24 @@ class SecurityGroup extends FormattingSettingsGroup {
         value: false
     });
 
+    // Wave 38 Phase 1 — Setup tab access allowlist (UX gate, NOT an
+    // authorization gate). Comma-separated emails / UPNs / role labels;
+    // when non-empty the Setup tab is visible ONLY to viewers whose bound
+    // User Role / User Identity measure matches one of these entries.
+    // Leave blank to fall through to the legacy `showSetupAccess` toggle
+    // (Header & Layout group). PBI Desktop edit mode always bypasses this
+    // gate so authors can't lock themselves out.
+    setupAccessAllowedUsers = new formattingSettings.TextArea({
+        name: "setupAccessAllowedUsers",
+        displayName: "Setup Access Allowlist (optional)",
+        description: "Comma-separated emails / UPNs / role labels. When non-empty, the Setup tab is visible ONLY to viewers whose bound User Role measure matches one of these entries. Leave blank to fall back to the setupAccessEnabled toggle.",
+        placeholder: "alice@org.com, bob@org.com, GenieAuthors",
+        value: ""
+    });
+
     slices = [this.authMode, this.ucRowFiltersEnforced, this.ucColumnMasksEnforced,
-              this.runtimeForbiddenColumns, this.runtimeMandatoryRowFilter, this.runtimeReadOnlyEnforced];
+              this.runtimeForbiddenColumns, this.runtimeMandatoryRowFilter, this.runtimeReadOnlyEnforced,
+              this.setupAccessAllowedUsers];
 }
 
 // ─── Group 3 · Genie Instructions & Context ──────────────────────────────────
@@ -1402,6 +1422,8 @@ export function toGenieVisualSettings(model: VisualFormattingSettingsModel): Gen
         runtimeForbiddenColumns:  g.securityPosture.runtimeForbiddenColumns.value,
         runtimeMandatoryRowFilter: g.securityPosture.runtimeMandatoryRowFilter.value,
         runtimeReadOnlyEnforced:  g.securityPosture.runtimeReadOnlyEnforced.value,
+        // Wave 38 Phase 1 — additive; empty string preserves legacy gate behaviour
+        setupAccessAllowedUsers:  g.securityPosture.setupAccessAllowedUsers.value,
         // Wave 21 — SQL configuration
         sqlCtePreamble:    g.sqlConfig.sqlCtePreamble.value,
         sqlForbiddenTables: g.sqlConfig.sqlForbiddenTables.value,

@@ -23,6 +23,59 @@
 
 ---
 
+## Configuration model — the layered precedence (Wave 36)
+
+Connection details (workspace host, PAT, Genie space ID) can come from THREE places. The proxy resolves them in this priority order:
+
+| Layer | Where | Trust | Who can change |
+|---|---|---|---|
+| 1 (highest) | **Azure env vars / Key Vault** (via `proxy/config.json` populated from Key Vault) | 🔒🔒🔒 | Ops team only |
+| 2 | **Local `proxy/config.json`** | 🔒🔒 | Anyone with server file access |
+| 3 (lowest) | **Visual Setup tab** (sent as `X-Databricks-*` headers per request) | 🔒 | Anyone with the .pbix |
+
+**The rule:** higher-trust source wins. Lower-trust source can FILL IN missing fields when allowed.
+
+The `PROXY_INLINE_CREDENTIALS_MODE` env var controls how lower layers can contribute:
+
+| Mode | Behavior | When to use |
+|---|---|---|
+| `off` | Visual headers ignored entirely; only server config matters | **Recommended for Azure / shared production** |
+| `fallback` | Server config tried first; visual headers fill in any missing fields | Shared dev / staging where authors supply spaceId but creds stay server-side |
+| `override` | Visual headers WIN over config (Wave 31 v0.1 behavior) | Local dev only — `.pbix` is the source of truth |
+
+### Auto-default
+
+If you don't set `PROXY_INLINE_CREDENTIALS_MODE` explicitly, the proxy picks intelligently:
+
+- **`PROXY_SHARED_KEY` is set** OR **`WEBSITE_SITE_NAME` is present** (Azure App Service runtime indicator) → defaults to `off`
+- Otherwise (local dev, anonymous mode) → defaults to `override`
+
+This means **local-dev workflow is unchanged from Wave 31** — fill creds in Setup, they flow through. **Azure deployment is locked-down by default** — set creds in Key Vault, the .pbix can't override them.
+
+### Why this matters for your deployment
+
+Same `.pbix` file works in both environments without modification:
+- **Locally**: visual sends X-Databricks-* headers from Setup; mode auto-defaults to `override`; works
+- **Production Azure**: same visual sends the same headers, but mode auto-defaults to `off`; Azure-side Key Vault credentials are used; visual's stored creds are silently ignored
+- Authors can ship a `.pbix` with no creds at all → the proxy supplies them in every environment
+
+### Per-profile override
+
+A profile in `config.json` can opt out of inline overrides regardless of global mode:
+```json
+{
+  "name": "production-sales",
+  "host": "...",
+  "token": "...",
+  "spaceId": "...",
+  "acceptInlineOverride": false
+}
+```
+
+When `false`, headers are ignored even if global mode is `override`. Useful for "this profile is production — don't let visuals override it."
+
+---
+
 ## Prerequisites (already done in your earlier Cloud Shell session)
 
 You verified:
@@ -70,12 +123,17 @@ az keyvault create --name $KV --resource-group $RG --location $REGION --enable-r
 $KV_ID = (az keyvault show --name $KV --query id -o tsv)
 az role assignment create --role "Key Vault Secrets User" --assignee $MI_PRINCIPAL_ID --scope $KV_ID -o table
 
-# 7. App settings
+# 7. App settings — including Wave 36 precedence lock-down
 az webapp config appsettings set --name $APP --resource-group $RG --settings `
     WEBSITE_NODE_DEFAULT_VERSION="~20" `
     SCM_DO_BUILD_DURING_DEPLOYMENT="true" `
     KEY_VAULT_URI="https://$KV.vault.azure.net" `
+    PROXY_INLINE_CREDENTIALS_MODE="off" `
     -o table | Out-Null
+# PROXY_INLINE_CREDENTIALS_MODE="off" tells the proxy to IGNORE
+# X-Databricks-* headers from the visual. Connection details come ONLY
+# from Key Vault / config.json. Authors can ship .pbix files with any
+# (or no) credentials in Setup — Azure ignores them.
 
 Write-Host "`n=== INFRASTRUCTURE DONE ===" -ForegroundColor Green
 Write-Host "  App URL:       https://$APP.azurewebsites.net"

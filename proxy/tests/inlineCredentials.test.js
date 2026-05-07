@@ -48,6 +48,11 @@ const {
     sanitizeInlineHeader,
     extractInlineCredentials,
     INLINE_HEADER_MAX_LEN,
+    // Wave 36 — precedence inversion + mode flag
+    resolveInlineCredentialsMode,
+    applyInlineMode,
+    resolveProfile,
+    auditLog,
 } = require('../server');
 
 // Suppress audit-line console noise; some tests re-spy locally to assert.
@@ -289,5 +294,386 @@ describe('Inline credentials audit log redaction (Wave 31)', () => {
         expect(out.name).not.toContain('\\');
         expect(out.name).not.toContain('\n');
         expect(out.name).not.toContain('\r');
+    });
+});
+
+// ── Wave 36 — inline-credentials precedence inversion ────────────────────────
+//
+// Wave 31 v0.1 (cycle 7) shipped with header-wins precedence — anyone with the
+// .pbix could redirect traffic by sending all three inline headers. Wave 36
+// inverts that: server config now wins; the header path is opt-in via the
+// PROXY_INLINE_CREDENTIALS_MODE env var, with smart auto-defaults that match
+// "shared / production-ish" deployments.
+
+const FULL_HEADERS = {
+    'x-databricks-host':  'https://inline.example.com',
+    'x-databricks-token': 'dapi-inline-secret',
+    'x-genie-space-id':   'space-inline-xyz',
+};
+
+// Helper: temporarily set env vars for a single test, restore on teardown.
+function withEnv(overrides, fn) {
+    const saved = {};
+    for (const k of Object.keys(overrides)) {
+        saved[k] = process.env[k];
+        if (overrides[k] === undefined) delete process.env[k];
+        else process.env[k] = overrides[k];
+    }
+    try { return fn(); }
+    finally {
+        for (const k of Object.keys(saved)) {
+            if (saved[k] === undefined) delete process.env[k];
+            else process.env[k] = saved[k];
+        }
+    }
+}
+
+describe('Wave 36 — resolveInlineCredentialsMode auto-defaults', () => {
+    it('explicit PROXY_INLINE_CREDENTIALS_MODE wins over auto-detect', () => {
+        withEnv({
+            PROXY_INLINE_CREDENTIALS_MODE: 'fallback',
+            PROXY_SHARED_KEY: 'anything',     // would normally force "off"
+            WEBSITE_SITE_NAME: 'azure-app',   // ditto
+        }, () => {
+            expect(resolveInlineCredentialsMode()).toBe('fallback');
+        });
+    });
+
+    it('auto-defaults to "off" when PROXY_SHARED_KEY is set', () => {
+        withEnv({
+            PROXY_INLINE_CREDENTIALS_MODE: undefined,
+            PROXY_SHARED_KEY: 'guarded-key',
+            GENIE_PROXY_SHARED_KEY: undefined,
+            WEBSITE_SITE_NAME: undefined,
+        }, () => {
+            expect(resolveInlineCredentialsMode()).toBe('off');
+        });
+    });
+
+    it('auto-defaults to "off" when WEBSITE_SITE_NAME is set (Azure App Service)', () => {
+        withEnv({
+            PROXY_INLINE_CREDENTIALS_MODE: undefined,
+            PROXY_SHARED_KEY: undefined,
+            GENIE_PROXY_SHARED_KEY: undefined,
+            WEBSITE_SITE_NAME: 'my-azure-app',
+        }, () => {
+            expect(resolveInlineCredentialsMode()).toBe('off');
+        });
+    });
+
+    it('auto-defaults to "override" when neither shared-key nor Azure indicators set', () => {
+        withEnv({
+            PROXY_INLINE_CREDENTIALS_MODE: undefined,
+            PROXY_SHARED_KEY: undefined,
+            GENIE_PROXY_SHARED_KEY: undefined,
+            WEBSITE_SITE_NAME: undefined,
+        }, () => {
+            expect(resolveInlineCredentialsMode()).toBe('override');
+        });
+    });
+
+    it('ignores invalid mode strings and falls through to auto-detect', () => {
+        withEnv({
+            PROXY_INLINE_CREDENTIALS_MODE: 'something-bogus',
+            PROXY_SHARED_KEY: undefined,
+            GENIE_PROXY_SHARED_KEY: undefined,
+            WEBSITE_SITE_NAME: undefined,
+        }, () => {
+            expect(resolveInlineCredentialsMode()).toBe('override');
+        });
+    });
+
+    it('mode comparison is case-insensitive and trims whitespace', () => {
+        withEnv({ PROXY_INLINE_CREDENTIALS_MODE: '  OFF  ' }, () => {
+            expect(resolveInlineCredentialsMode()).toBe('off');
+        });
+    });
+});
+
+describe('Wave 36 — resolveProfile precedence by mode', () => {
+    it('mode="off" + headers + no config profile → 401-equivalent (returns null)', () => {
+        // Simulate "no config profile" by asking for an explicit name that
+        // doesn't exist; in mode "off" inline cannot rescue it.
+        fs.readFileSync.mockReturnValue(JSON.stringify({
+            ...MOCK_CONFIG_BASE,
+            profiles: { /* no "default" */ },
+        }));
+        withEnv({ PROXY_INLINE_CREDENTIALS_MODE: 'off' }, () => {
+            const resolved = resolveProfile({}, {}, FULL_HEADERS);
+            expect(resolved).toBeNull();
+        });
+    });
+
+    it('mode="off" + headers + config profile exists → uses config profile only', () => {
+        withEnv({ PROXY_INLINE_CREDENTIALS_MODE: 'off' }, () => {
+            const resolved = resolveProfile({}, {}, FULL_HEADERS);
+            expect(resolved).not.toBeNull();
+            expect(resolved.name).toBe('default');
+            // Config wins — none of the inline values appear.
+            expect(resolved.profile.host).toBe('https://named.azuredatabricks.net');
+            expect(resolved.profile.token).toBe('dapi-named-default-token');
+            expect(resolved.profile.spaceId).toBe('space-named-default');
+            // Inline meta records "not used".
+            expect(resolved.inline.used).toBe(false);
+            expect(resolved.inline.mode).toBe('off');
+        });
+    });
+
+    it('mode="fallback" + config has host but no spaceId + visual sends spaceId → merges', () => {
+        fs.readFileSync.mockReturnValue(JSON.stringify({
+            ...MOCK_CONFIG_BASE,
+            profiles: {
+                default: {
+                    host:  'https://config.azuredatabricks.net',
+                    token: 'dapi-config-token',
+                    // spaceId deliberately missing — the merge fills it.
+                },
+            },
+        }));
+        withEnv({ PROXY_INLINE_CREDENTIALS_MODE: 'fallback' }, () => {
+            const resolved = resolveProfile({}, {}, {
+                'x-genie-space-id': 'space-from-header',
+            });
+            expect(resolved).not.toBeNull();
+            // Config host + token preserved; spaceId filled from header.
+            expect(resolved.profile.host).toBe('https://config.azuredatabricks.net');
+            expect(resolved.profile.token).toBe('dapi-config-token');
+            expect(resolved.profile.spaceId).toBe('space-from-header');
+            expect(resolved.inline.used).toBe(true);
+            expect(resolved.inline.mode).toBe('fallback');
+            expect(resolved.inline.fields).toEqual(['spaceId']);
+        });
+    });
+
+    it('mode="fallback" + config has all 3 fields + headers send different spaceId → config wins', () => {
+        withEnv({ PROXY_INLINE_CREDENTIALS_MODE: 'fallback' }, () => {
+            const resolved = resolveProfile({}, {}, FULL_HEADERS);
+            // Config host/token/spaceId preserved unchanged.
+            expect(resolved.profile.host).toBe('https://named.azuredatabricks.net');
+            expect(resolved.profile.token).toBe('dapi-named-default-token');
+            expect(resolved.profile.spaceId).toBe('space-named-default');
+            // No fields filled — headers ignored.
+            expect(resolved.inline.used).toBe(false);
+            expect(resolved.inline.fields).toEqual([]);
+        });
+    });
+
+    it('mode="override" + headers win over config (Wave 31 behaviour preserved)', () => {
+        withEnv({ PROXY_INLINE_CREDENTIALS_MODE: 'override' }, () => {
+            const resolved = resolveProfile({}, {}, FULL_HEADERS);
+            expect(resolved.profile.host).toBe('https://inline.example.com');
+            expect(resolved.profile.token).toBe('dapi-inline-secret');
+            expect(resolved.profile.spaceId).toBe('space-inline-xyz');
+            expect(resolved.inline.used).toBe(true);
+            expect(resolved.inline.mode).toBe('override');
+            expect(resolved.inline.fields).toEqual(['host', 'token', 'spaceId']);
+        });
+    });
+
+    it('per-profile acceptInlineOverride=false + global mode "override" → headers ignored', () => {
+        fs.readFileSync.mockReturnValue(JSON.stringify({
+            ...MOCK_CONFIG_BASE,
+            profiles: {
+                default: {
+                    host: 'https://locked.azuredatabricks.net',
+                    token: 'dapi-locked-token',
+                    spaceId: 'space-locked',
+                    acceptInlineOverride: false,
+                },
+            },
+        }));
+        withEnv({ PROXY_INLINE_CREDENTIALS_MODE: 'override' }, () => {
+            const resolved = resolveProfile({}, {}, FULL_HEADERS);
+            // Locked profile preserved; inline values dropped on the floor.
+            expect(resolved.profile.host).toBe('https://locked.azuredatabricks.net');
+            expect(resolved.profile.token).toBe('dapi-locked-token');
+            expect(resolved.profile.spaceId).toBe('space-locked');
+            expect(resolved.inline.used).toBe(false);
+            expect(resolved.inline.reason).toBe('profile-opt-out');
+        });
+    });
+
+    it('per-profile acceptInlineOverride=true (or unset) → respects global mode', () => {
+        fs.readFileSync.mockReturnValue(JSON.stringify({
+            ...MOCK_CONFIG_BASE,
+            profiles: {
+                default: {
+                    host: 'https://config.azuredatabricks.net',
+                    token: 'dapi-config-token',
+                    spaceId: 'space-config',
+                    acceptInlineOverride: true,
+                },
+            },
+        }));
+        withEnv({ PROXY_INLINE_CREDENTIALS_MODE: 'override' }, () => {
+            const resolved = resolveProfile({}, {}, FULL_HEADERS);
+            expect(resolved.inline.used).toBe(true);
+            expect(resolved.profile.host).toBe('https://inline.example.com');
+        });
+    });
+
+    it('mode="fallback" + no config profile + partial headers → 401-equivalent (missing field)', () => {
+        // When mode is fallback and there is NO config profile AND only some
+        // headers are present, the merge produces an incomplete profile —
+        // upstream callers will fail with a "missing field" 401-equivalent.
+        // We verify the resolved profile is missing the field (token).
+        fs.readFileSync.mockReturnValue(JSON.stringify({
+            port: 0,
+            profiles: {}, // no profiles at all
+        }));
+        withEnv({ PROXY_INLINE_CREDENTIALS_MODE: 'fallback' }, () => {
+            const resolved = resolveProfile({}, {}, {
+                'x-databricks-host': 'https://partial.example.com',
+                'x-genie-space-id': 'space-partial',
+                // no x-databricks-token
+            });
+            // When base is null, applyInlineMode returns a partial merged
+            // profile so the calling route can detect the missing-token
+            // and fail the upstream call cleanly.
+            expect(resolved).not.toBeNull();
+            expect(resolved.profile.host).toBe('https://partial.example.com');
+            expect(resolved.profile.spaceId).toBe('space-partial');
+            expect(resolved.profile.token).toBeUndefined();
+            expect(resolved.inline.used).toBe(true);
+            expect(resolved.inline.fields).toEqual(['host', 'spaceId']);
+        });
+    });
+});
+
+describe('Wave 36 — auditLog inlineCredsUsed field', () => {
+    it('stamps inlineCredsUsed=true when resolveProfile fired the inline path', () => {
+        const auditLines = [];
+        const localSpy = jest.spyOn(console, 'log').mockImplementation((tag, line) => {
+            if (tag === '[audit]' && typeof line === 'string') auditLines.push(line);
+        });
+        try {
+            withEnv({ PROXY_INLINE_CREDENTIALS_MODE: 'override' }, () => {
+                const fakeReq = {
+                    ip: '127.0.0.1',
+                    socket: { remoteAddress: '127.0.0.1' },
+                    headers: { 'user-agent': 'jest' },
+                    method: 'POST',
+                    originalUrl: '/assistant/test',
+                };
+                // Simulate the resolveProfile() pass — meta is stashed on req.
+                const resolved = resolveProfile({}, {}, FULL_HEADERS, fakeReq);
+                expect(resolved.inline.used).toBe(true);
+                auditLog(fakeReq, {
+                    profileName: resolved.name,
+                    spaceId: resolved.profile.spaceId,
+                    action: 'test',
+                    status: 200,
+                });
+            });
+            expect(auditLines.length).toBe(1);
+            const parsed = JSON.parse(auditLines[0]);
+            expect(parsed.inlineCredsUsed).toBe(true);
+            expect(parsed.inlineCredsMode).toBe('override');
+            expect(parsed.inlineCredsFields).toEqual(['host', 'token', 'spaceId']);
+        } finally {
+            localSpy.mockRestore();
+        }
+    });
+
+    it('omits inlineCredsUsed when resolveProfile used the config-only path', () => {
+        const auditLines = [];
+        const localSpy = jest.spyOn(console, 'log').mockImplementation((tag, line) => {
+            if (tag === '[audit]' && typeof line === 'string') auditLines.push(line);
+        });
+        try {
+            withEnv({ PROXY_INLINE_CREDENTIALS_MODE: 'off' }, () => {
+                const fakeReq = {
+                    ip: '127.0.0.1',
+                    socket: { remoteAddress: '127.0.0.1' },
+                    headers: { 'user-agent': 'jest' },
+                    method: 'POST',
+                    originalUrl: '/assistant/test',
+                };
+                const resolved = resolveProfile({}, {}, FULL_HEADERS, fakeReq);
+                expect(resolved.inline.used).toBe(false);
+                auditLog(fakeReq, {
+                    profileName: resolved.name,
+                    spaceId: resolved.profile.spaceId,
+                    action: 'test',
+                    status: 200,
+                });
+            });
+            expect(auditLines.length).toBe(1);
+            const parsed = JSON.parse(auditLines[0]);
+            expect(parsed.inlineCredsUsed).toBeUndefined();
+            expect(parsed.inlineCredsMode).toBeUndefined();
+        } finally {
+            localSpy.mockRestore();
+        }
+    });
+
+    it('audit line NEVER contains the raw token value in any mode', () => {
+        const SECRET = 'dapi-WAVE36-DO-NOT-LEAK-this-token-please';
+        const auditLines = [];
+        const localSpy = jest.spyOn(console, 'log').mockImplementation((tag, line) => {
+            if (tag === '[audit]' && typeof line === 'string') auditLines.push(line);
+        });
+        try {
+            for (const mode of ['off', 'fallback', 'override']) {
+                withEnv({ PROXY_INLINE_CREDENTIALS_MODE: mode }, () => {
+                    const fakeReq = {
+                        ip: '127.0.0.1',
+                        socket: { remoteAddress: '127.0.0.1' },
+                        headers: { 'user-agent': 'jest' },
+                        method: 'POST',
+                        originalUrl: `/assistant/${mode}`,
+                    };
+                    const resolved = resolveProfile({}, {}, {
+                        ...FULL_HEADERS,
+                        'x-databricks-token': SECRET,
+                    }, fakeReq);
+                    if (resolved) {
+                        auditLog(fakeReq, {
+                            profileName: resolved.name,
+                            spaceId: resolved.profile.spaceId,
+                            action: 'test',
+                            status: 200,
+                        });
+                    }
+                });
+            }
+            // Sanity: at least one audit line written.
+            expect(auditLines.length).toBeGreaterThan(0);
+            for (const line of auditLines) {
+                expect(line).not.toContain(SECRET);
+                expect(line).not.toContain('dapi-WAVE36');
+            }
+        } finally {
+            localSpy.mockRestore();
+        }
+    });
+});
+
+describe('Wave 36 — applyInlineMode unit (no req plumbing)', () => {
+    const baseProfile = {
+        profile: { host: 'h', token: 't', spaceId: 's' },
+        name: 'default',
+    };
+    const inlineProfile = {
+        profile: { host: 'inline-h', token: 'inline-t', spaceId: 'inline-s' },
+        name: 'inline',
+    };
+
+    it('mode "off" returns base unchanged with reason=mode-off', () => {
+        const out = applyInlineMode(baseProfile, inlineProfile, 'off', FULL_HEADERS);
+        expect(out.profile).toBe(baseProfile.profile);
+        expect(out.inline.used).toBe(false);
+        expect(out.inline.reason).toBe('mode-off');
+    });
+
+    it('mode "off" with no base returns null', () => {
+        expect(applyInlineMode(null, inlineProfile, 'off', FULL_HEADERS)).toBeNull();
+    });
+
+    it('mode "override" with no inline triple returns base with reason=no-inline-headers', () => {
+        const out = applyInlineMode(baseProfile, null, 'override', {});
+        expect(out.profile).toBe(baseProfile.profile);
+        expect(out.inline.used).toBe(false);
+        expect(out.inline.reason).toBe('no-inline-headers');
     });
 });

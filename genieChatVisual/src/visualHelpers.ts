@@ -847,6 +847,17 @@ export interface HybridCustomSection {
      *  otherwise miscolour (e.g. cohort sizes, ratios, target counts). The flag
      *  is purely a rendering hint — prompt assembly ignores it. */
     disableTrendPills?: boolean;
+    /** Wave 37 — when true, the section is always visible in the AI Insights
+     *  output and the viewer-side Customize popover renders the row with a
+     *  disabled (always-checked) checkbox. Authors mark the executive HEADLINE
+     *  or any other "must-show" card with `lockedOn: true` so a viewer can't
+     *  accidentally hide it. Default false (viewer can toggle off). */
+    lockedOn?: boolean;
+    /** Wave 37 — when false, the section is hidden from the Customize popover
+     *  entirely (still rendered if otherwise visible). Authors set this for
+     *  housekeeping sections that should never appear as a viewer-facing toggle.
+     *  Default true (viewer can toggle on/off). */
+    userToggleable?: boolean;
     /** Wave 35 Phase 2 — section discriminator. "ai" (default) keeps the
      *  prompt-engineering pipeline; "sql" routes through Custom SQL Authoring
      *  Mode. When omitted, treated as "ai" for back-compat with every
@@ -892,6 +903,10 @@ export function parseCustomSections(raw: string | undefined | null): HybridCusto
                     instruction: String(src.instruction ?? "").trim()
                 };
                 if (src.disableTrendPills === true) out.disableTrendPills = true;
+                // Wave 37 — viewer-side toggle authoring markers. Round-trip
+                // only true / false so the JSON stays lean (omit for default).
+                if (src.lockedOn === true) out.lockedOn = true;
+                if (src.userToggleable === false) out.userToggleable = false;
                 // Wave 35 Phase 2 — SQL discriminator + payload. When kind=sql,
                 // an empty instruction is OK (the SQL replaces it).
                 if (isSqlKind) {
