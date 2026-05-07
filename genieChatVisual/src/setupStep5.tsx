@@ -2808,9 +2808,23 @@ export function SetupStep5(props: SetupStep5Props) {
     // Per-section toggle handler — only updates userOpen state when search
     // is inactive (otherwise the user's click would conflict with the
     // search-driven open state).
+    //
+    // CRITICAL: use `e.currentTarget` NOT `e.target`. When a nested
+    // <details> (e.g., a multi-space slot, metric rule card, or any other
+    // expandable child) fires its onToggle, React bubbles the event up to
+    // this section-level handler. `e.target` would point at the INNER
+    // <details> and we'd write its (now-collapsed) state to the OUTER
+    // section, collapsing the parent every time a child collapsed. With
+    // `e.currentTarget` we always read the open state of the section's
+    // OWN <details> element. Regression caught by user 2026-05-07 after
+    // cycle 11+12+13 added more nested <details> usage in Section A
+    // (Wave 40 metric rules) and Section D (multi-space slots).
     const onSectionToggle = (s: Step5Section) => (e: React.SyntheticEvent<HTMLDetailsElement>) => {
         if (q) return;
-        const isNowOpen = (e.target as HTMLDetailsElement).open;
+        // Defensive: only react when the bubbled event came from THIS
+        // section's <details>, not a nested one.
+        if (e.target !== e.currentTarget) return;
+        const isNowOpen = (e.currentTarget as HTMLDetailsElement).open;
         setOpenSections(prev => ({ ...prev, [s]: isNowOpen }));
     };
 
