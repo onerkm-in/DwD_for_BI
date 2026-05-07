@@ -50,8 +50,14 @@ export interface MetricRuleFormProps {
     onProseDerived?: (prose: string) => void;
     /** Optional — fires after every change with the derived JSON. */
     onJsonDerived?: (json: string) => void;
-    /** Optional — when set, the "⚙ Suggest from data" stub is rendered. */
-    onSuggestForCard?: (rule: MetricRule, idx: number) => MetricRule | undefined;
+    /** Optional — when set, the "⚙ Suggest from data" button is rendered.
+     *  Wave 41 cycle 12: now accepts a Promise return so the host can call
+     *  the proxy /insights/suggest-metric-rules route for a single metric.
+     *  Sync return (Wave 40 stub) is still supported for backward compat. */
+    onSuggestForCard?: (rule: MetricRule, idx: number) =>
+        | MetricRule
+        | undefined
+        | Promise<MetricRule | undefined>;
     /** Optional — disables editing (read-only preview). */
     readOnly?: boolean;
 }
@@ -107,6 +113,44 @@ export function MetricRuleForm(props: MetricRuleFormProps) {
         setPasteText("");
         setPasteError(null);
     };
+
+    // Wave 41 cycle 12 — per-card "⚙ Suggest" pending flag. Indexed by card
+    // index. Used to disable the button + render an inline "…" while the
+    // async host-supplied callback resolves.
+    const [suggestPending, setSuggestPending] = React.useState<Record<number, boolean>>({});
+
+    const handleSuggestForCard = React.useCallback(async (rule: MetricRule, idx: number) => {
+        if (!onSuggestForCard) return;
+        setSuggestPending(prev => ({ ...prev, [idx]: true }));
+        try {
+            const result = onSuggestForCard(rule, idx);
+            const resolved = await Promise.resolve(result);
+            if (resolved) {
+                // Scrub merged-in fields through the same sanitiser the form
+                // uses on every keystroke. Defence-in-depth: the proxy already
+                // sanitises but we re-scrub here so any future direct callers
+                // (tests, fixtures) can't bypass the Wave 22 contract.
+                const safe: Partial<MetricRule> = {
+                    name: scrubField(resolved.name || rule.name, MAX_NAME_LEN),
+                    higherIsBetter: !!resolved.higherIsBetter,
+                    aliases: (resolved.aliases || []).map(a => scrubField(a, MAX_ALIAS_LEN)).filter(Boolean),
+                    greenPct: typeof resolved.greenPct === "number" ? resolved.greenPct : rule.greenPct,
+                    amberPct: typeof resolved.amberPct === "number" ? resolved.amberPct : rule.amberPct,
+                    redPct: typeof resolved.redPct === "number" ? resolved.redPct : rule.redPct
+                };
+                // Re-derive next array inline so the change propagates through
+                // the same `propagate` channel and downstream prose/json fire.
+                const next = rules.map((r, i) => (i === idx ? { ...r, ...safe } : r));
+                propagate(next);
+            }
+        } finally {
+            setSuggestPending(prev => {
+                const copy = { ...prev };
+                delete copy[idx];
+                return copy;
+            });
+        }
+    }, [onSuggestForCard, rules, propagate]);
 
     // Computed prose / JSON for the read-only preview disclosures.
     const previewProse = React.useMemo(() => rulesToProse(rules), [rules]);
@@ -242,13 +286,11 @@ export function MetricRuleForm(props: MetricRuleFormProps) {
                                             <button
                                                 type="button"
                                                 className="gn-btn gn-btn--compact gn-btn--ghost"
-                                                onClick={() => {
-                                                    const suggestion = onSuggestForCard(rule, idx);
-                                                    if (suggestion) updateRule(idx, suggestion);
-                                                }}
-                                                disabled={readOnly}
-                                                title="Suggest plausible defaults from bound data range (full AI integration ships in Wave 41)"
-                                            >⚙ Suggest</button>
+                                                onClick={() => { void handleSuggestForCard(rule, idx); }}
+                                                disabled={readOnly || !!suggestPending[idx]}
+                                                title="Ask the AI for a plausible direction + thresholds for this metric (Wave 41)"
+                                                data-testid={`metric-rule-suggest-${idx}`}
+                                            >{suggestPending[idx] ? "⏳ …" : "⚙ Suggest"}</button>
                                         )}
                                         <button
                                             type="button"

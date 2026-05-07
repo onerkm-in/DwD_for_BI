@@ -126,7 +126,7 @@ The narrative is **directionally right** but **specifically over-promises** on v
 
 ##### Feature Guide — AI Assistant for Power BI
 
-> A plain-English walkthrough of every feature in the visual, with worked examples. Aimed at report authors, demo presenters, and anyone evaluating the tool.
+> A plain-English walkthrough of every feature in the visual, with worked examples. Aimed at report authors, demo presenters, and anyone evaluating PepPulse.
 >
 > **Last updated:** 2026-05-06 (Wave 30)
 

@@ -43,7 +43,10 @@ import {
     rulesToProse,
     rulesToJson,
     proseToRules,
-    migrateLegacy
+    migrateLegacy,
+    scrubField,
+    MAX_NAME_LEN as METRIC_NAME_MAX,
+    MAX_ALIAS_LEN as METRIC_ALIAS_MAX
 } from "./metricRulesEngine";
 import {
     nounFor,
@@ -965,6 +968,13 @@ export interface SetupStep5Props {
      *  a connected client + bound context are available. When undefined, the
      *  AI-assist mode shows a "no client available" placeholder. */
     onSuggestInsightsConfig?: () => Promise<InsightsConfigSuggestion | null>;
+    /** Wave 41 cycle 12 — async per-card metric-rule suggest callback. Calls
+     *  fetchSuggestedMetricRules on the active client with just the metric on
+     *  this card; merges the first matching result into the form on resolve. */
+    onSuggestMetricRuleForCard?: (rule: MetricRule, idx: number) =>
+        | MetricRule
+        | undefined
+        | Promise<MetricRule | undefined>;
     /** Wave 42 — current viewer identity from the bound USERPRINCIPALNAME()
      *  measure (props.context.dataUserId at the App level). When non-empty,
      *  Section H renders a "Currently bound" preview chip next to the
@@ -1242,6 +1252,15 @@ export function MetricKnowledgeBaseEditor(props: {
     legacyJson: string;
     onApplyText: (text: string) => void;
     onApplyJson: (json: string) => void;
+    /** Wave 41 cycle 12 — per-card suggest callback. Hosts (the SetupPanel
+     *  in visual.tsx) pass an async fetcher that calls
+     *  fetchSuggestedMetricRules on the active client for the single metric
+     *  named on the card and returns the first matching rule. Undefined =
+     *  feature disabled (no client / disconnected state). */
+    onSuggestForCard?: (rule: MetricRule, idx: number) =>
+        | MetricRule
+        | undefined
+        | Promise<MetricRule | undefined>;
 }) {
     // Hydrate ONCE from the legacy fields. After that, the form's own state
     // is authoritative — we don't reseed on every props.legacyText change
@@ -1317,6 +1336,7 @@ export function MetricKnowledgeBaseEditor(props: {
             <MetricRuleForm
                 rules={rules}
                 onChange={handleChange}
+                onSuggestForCard={props.onSuggestForCard}
             />
         </div>
     );
@@ -2024,17 +2044,36 @@ function DraftForm(props: DraftFormProps) {
 // Domain field when authoring mode is "ai-assisted". Auto-fires the
 // onSuggest callback the first time the panel mounts AND domain + sections
 // are both empty. Subsequent runs require an explicit click on "Re-suggest".
+//
+// Wave 41 cycle 12 — when the suggestion carries `suggestedMetricRules` (the
+// new optional array populated by visual.tsx via fetchSuggestedMetricRules),
+// an additional "✨ AI suggested N metric rules" panel renders below the
+// section list with one checkbox per rule. The author ticks which to apply
+// and clicks "Apply selected" — the rules are scrubbed via the metricRulesEngine
+// pipeline and merged into the existing metricDirectionRules + insightsMetricDirections
+// fields (Wave 40's MetricRuleForm derives both legacy fields automatically).
 export function AiAssistedSuggestionPanel(props: {
     onSuggest?: () => Promise<InsightsConfigSuggestion | null>;
     currentDomain: string;
     currentSectionsJson: string;
     onApplyDomain: (domain: string) => void;
     onApplySections: (json: string) => void;
+    /** Wave 41 cycle 12 — current metricDirectionRules text (legacy prose field). */
+    currentMetricRulesText?: string;
+    /** Wave 41 cycle 12 — current insightsMetricDirections JSON (legacy structured field). */
+    currentMetricRulesJson?: string;
+    /** Wave 41 cycle 12 — apply merged rules back to the legacy text field. */
+    onApplyMetricRulesText?: (text: string) => void;
+    /** Wave 41 cycle 12 — apply merged rules back to the legacy JSON field. */
+    onApplyMetricRulesJson?: (json: string) => void;
 }) {
     const [state, setState] = React.useState<"idle" | "loading" | "ready" | "error">("idle");
     const [suggestion, setSuggestion] = React.useState<InsightsConfigSuggestion | null>(null);
     const [errorMsg, setErrorMsg] = React.useState("");
     const [copyFeedback, setCopyFeedback] = React.useState<string | null>(null);
+    // Wave 41 cycle 12 — per-row tick state for the suggested-metric-rules panel.
+    // Map keyed by rule index so re-runs (which replace the suggestion) reset.
+    const [selectedRules, setSelectedRules] = React.useState<Record<number, boolean>>({});
     const autoFiredRef = React.useRef(false);
 
     const isEmpty = !props.currentDomain.trim()
@@ -2056,6 +2095,14 @@ export function AiAssistedSuggestionPanel(props: {
                 return;
             }
             setSuggestion(result);
+            // Wave 41 cycle 12 — pre-tick all suggested rules with confidence ≥ 0.75
+            // so the common case (high-confidence space-instruction-grounded rules)
+            // is one click. Author un-ticks the iffy ones if needed.
+            const preTicked: Record<number, boolean> = {};
+            (result.suggestedMetricRules || []).forEach((r, i) => {
+                if ((r.confidence || 0) >= 0.75) preTicked[i] = true;
+            });
+            setSelectedRules(preTicked);
             setState("ready");
         } catch (err: unknown) {
             const msg = err instanceof Error ? err.message : String(err);
@@ -2096,9 +2143,65 @@ export function AiAssistedSuggestionPanel(props: {
     };
     const dismiss = () => {
         setSuggestion(null);
+        setSelectedRules({});
         setState("idle");
     };
     const confLevel = (c: number) => c >= 0.75 ? "high" : c >= 0.5 ? "medium" : "low";
+
+    // Wave 41 cycle 12 — merge selected suggested rules into the existing
+    // metricDirectionRules text + insightsMetricDirections JSON, scrubbing
+    // each name + alias through the metricRulesEngine sanitiser before
+    // applying. De-dupes case-insensitively against existing rules so a
+    // re-suggest doesn't double up on names already in the form.
+    const applySelectedMetricRules = () => {
+        if (!suggestion?.suggestedMetricRules?.length) return;
+        const picked = suggestion.suggestedMetricRules.filter((_, i) => selectedRules[i]);
+        if (picked.length === 0) return;
+        // Hydrate existing rules from the legacy fields (mirrors MetricKnowledgeBaseEditor
+        // hydration so we land at the same MetricRule[] the form would show).
+        const existing = migrateLegacy(
+            props.currentMetricRulesText || "",
+            props.currentMetricRulesJson || ""
+        ).rules;
+        const existingKeys = new Set(existing.map(r => r.name.toLowerCase()));
+        const merged: MetricRule[] = [...existing];
+        for (const sug of picked) {
+            const safeName = scrubField(sug.name || "", METRIC_NAME_MAX);
+            if (!safeName) continue;
+            if (existingKeys.has(safeName.toLowerCase())) continue;
+            existingKeys.add(safeName.toLowerCase());
+            const safeAliases = (sug.aliases || [])
+                .map(a => scrubField(a || "", METRIC_ALIAS_MAX))
+                .filter(Boolean);
+            // Suggested rules carry amberPct/redPct (no greenPct in the LLM schema —
+            // intentional, the form's DEFAULT_GREEN fills that slot). When neither is
+            // supplied we leave thresholds undefined so the form's defaults take over.
+            const greenPct = sug.higherIsBetter
+                ? (typeof sug.amberPct === "number" ? sug.amberPct + 7 : undefined)
+                : (typeof sug.amberPct === "number" ? Math.max(0, sug.amberPct - 7) : undefined);
+            merged.push({
+                name: safeName,
+                higherIsBetter: !!sug.higherIsBetter,
+                aliases: safeAliases,
+                greenPct,
+                amberPct: typeof sug.amberPct === "number" ? sug.amberPct : undefined,
+                redPct: typeof sug.redPct === "number" ? sug.redPct : undefined
+            });
+        }
+        if (props.onApplyMetricRulesText) props.onApplyMetricRulesText(rulesToProse(merged));
+        if (props.onApplyMetricRulesJson) props.onApplyMetricRulesJson(rulesToJson(merged));
+        // Mark the merged rows so a re-click shows "already applied" — clear ticks.
+        setSelectedRules({});
+    };
+
+    const toggleRuleSelected = (idx: number) => {
+        setSelectedRules(prev => ({ ...prev, [idx]: !prev[idx] }));
+    };
+
+    const selectedCount = React.useMemo(
+        () => Object.values(selectedRules).filter(Boolean).length,
+        [selectedRules]
+    );
 
     return (
         <div className="gn-setup-ai-assist">
@@ -2160,6 +2263,110 @@ export function AiAssistedSuggestionPanel(props: {
                                     <div className="gn-setup-ai-assist-section-card-instr">{s.instruction}</div>
                                 </div>
                             ))}
+                        </div>
+                    )}
+                    {/* Wave 41 cycle 12 — suggested metric direction rules. Only renders
+                          when the suggestion carries a non-empty array (the field is
+                          optional — pre-Wave 41 callers never populate it). */}
+                    {suggestion.suggestedMetricRules && suggestion.suggestedMetricRules.length > 0 && (
+                        <div
+                            className="gn-setup-ai-assist-metric-rules"
+                            data-testid="ai-assist-metric-rules"
+                        >
+                            <div className="gn-setup-ai-assist-sections-head">
+                                <span>
+                                    ✨ AI suggested {suggestion.suggestedMetricRules.length}{" "}
+                                    metric rule{suggestion.suggestedMetricRules.length === 1 ? "" : "s"}
+                                </span>
+                            </div>
+                            <ul className="gn-setup-ai-assist-metric-rules-list" role="list">
+                                {suggestion.suggestedMetricRules.map((r, i) => {
+                                    const checked = !!selectedRules[i];
+                                    const dirArrow = r.higherIsBetter ? "↑" : "↓";
+                                    const dirLabel = r.higherIsBetter ? "higher is better" : "lower is better";
+                                    const thrParts: string[] = [];
+                                    if (typeof r.amberPct === "number") thrParts.push(`🟡 ${r.amberPct}`);
+                                    if (typeof r.redPct === "number") thrParts.push(`🔴 ${r.redPct}`);
+                                    const sourceTag = (() => {
+                                        switch (r.source) {
+                                            case "space-instructions": return "Genie space";
+                                            case "measure-name": return "Measure name";
+                                            case "data-distribution": return "Data distribution";
+                                            case "industry-pattern": return "Industry default";
+                                            case "section-h-cte": return "Section H CTE";
+                                            default: return "";
+                                        }
+                                    })();
+                                    return (
+                                        <li
+                                            key={i}
+                                            className="gn-setup-ai-assist-metric-rule-row"
+                                            data-testid={`ai-assist-metric-rule-${i}`}
+                                        >
+                                            <label className="gn-setup-ai-assist-metric-rule-tick">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={checked}
+                                                    onChange={() => toggleRuleSelected(i)}
+                                                    aria-label={`Select ${r.name} for apply`}
+                                                />
+                                                <span className="gn-setup-ai-assist-metric-rule-name">
+                                                    <strong>{r.name}</strong>
+                                                    <span className="gn-setup-ai-assist-metric-rule-dir">
+                                                        {dirArrow} {dirLabel}
+                                                    </span>
+                                                    {thrParts.length > 0 && (
+                                                        <span className="gn-setup-ai-assist-metric-rule-thr">
+                                                            • {thrParts.join(" ")}
+                                                        </span>
+                                                    )}
+                                                    <span className="gn-setup-ai-assist-confidence">
+                                                        {Math.round((r.confidence || 0) * 100)}%
+                                                    </span>
+                                                </span>
+                                            </label>
+                                            <div className="gn-setup-ai-assist-metric-rule-rationale">
+                                                {sourceTag && (
+                                                    <span className="gn-setup-ai-assist-metric-rule-source">
+                                                        [{sourceTag}]
+                                                    </span>
+                                                )}{" "}
+                                                {r.rationale}
+                                            </div>
+                                        </li>
+                                    );
+                                })}
+                            </ul>
+                            <div className="gn-setup-ai-assist-metric-rules-actions">
+                                <span className="gn-setup-ai-assist-metric-rules-count">
+                                    Selected: {selectedCount} of {suggestion.suggestedMetricRules.length}
+                                </span>
+                                <button
+                                    type="button"
+                                    className="gn-pill gn-pill--primary gn-pill--compact"
+                                    onClick={applySelectedMetricRules}
+                                    disabled={selectedCount === 0 || !props.onApplyMetricRulesText}
+                                    data-testid="ai-assist-metric-rules-apply"
+                                    title={
+                                        selectedCount === 0
+                                            ? "Tick at least one rule to apply"
+                                            : !props.onApplyMetricRulesText
+                                            ? "Metric rules apply path not wired"
+                                            : "Merge ticked rules into the metric direction rules form"
+                                    }
+                                >
+                                    Apply selected
+                                </button>
+                                <button
+                                    type="button"
+                                    className="gn-pill gn-pill--compact"
+                                    onClick={() => setSelectedRules({})}
+                                    disabled={selectedCount === 0}
+                                    title="Untick all rules"
+                                >
+                                    Skip
+                                </button>
+                            </div>
                         </div>
                     )}
                     <div className="gn-setup-ai-assist-actions">
@@ -2287,7 +2494,7 @@ function writeStep5Mode(mode: Step5Mode): void {
 }
 
 export function SetupStep5(props: SetupStep5Props) {
-    const { draft, setField, setBool, setNum, onSuggestInsightsConfig, boundUserId } = props;
+    const { draft, setField, setBool, setNum, onSuggestInsightsConfig, onSuggestMetricRuleForCard, boundUserId } = props;
     const setDraftField = props as unknown as { setDraftField?: (name: keyof SetupDraft, value: unknown) => void };
 
     // ── Session 53 — Guided wizard hidden per user direction. Setup is
@@ -3242,6 +3449,11 @@ export function SetupStep5(props: SetupStep5Props) {
                                     currentSectionsJson={draft.insightsCustomSections || "[]"}
                                     onApplyDomain={d => setField("insightsDomain", d)}
                                     onApplySections={j => setField("insightsCustomSections", j)}
+                                    /* Wave 41 cycle 12 — wire metric-rule suggestion merge path. */
+                                    currentMetricRulesText={draft.metricDirectionRules}
+                                    currentMetricRulesJson={draft.insightsMetricDirections}
+                                    onApplyMetricRulesText={text => setField("metricDirectionRules", text)}
+                                    onApplyMetricRulesJson={json => setField("insightsMetricDirections", json)}
                                 />
                             )}
 
@@ -3348,6 +3560,7 @@ export function SetupStep5(props: SetupStep5Props) {
                                     legacyJson={draft.insightsMetricDirections}
                                     onApplyText={text => setField("metricDirectionRules", text)}
                                     onApplyJson={json => setField("insightsMetricDirections", json)}
+                                    onSuggestForCard={onSuggestMetricRuleForCard}
                                 />
                             </FieldRow>
 

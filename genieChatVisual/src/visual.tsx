@@ -72,6 +72,8 @@ import {
 import { getMetricTone, parseMetricDirectionsJson, migrateLegacyMetricDirectionRules } from "./rendering/metricDirections";
 import { SetupDraft, setupDraftFromSettings } from "./setupDraft";
 import { SetupStep5, countCustomisedTotal, countDirtyVsBaseline } from "./setupStep5";
+// Wave 41 cycle 12 — type-only import for the per-card metric-rule suggest prop.
+import type { MetricRule as MetricRuleType } from "./metricRulesEngine";
 import { SetupWizard, shouldShowWizard, WizardDraft } from "./setupWizard";
 import {
     ALL_FILTER_VALUE,
@@ -4533,11 +4535,94 @@ function App(props: AppProps) {
                                         // suggest custom sections. Returns null on any failure
                                         // (no client, missing config, network issue, malformed
                                         // response) so the panel can show a friendly error.
+                                        //
+                                        // Wave 41 cycle 12 — fire the metric-rule suggest call
+                                        // in parallel and merge the result onto the suggestion
+                                        // before returning. Both calls are best-effort: a metric
+                                        // rules failure must NOT block the section suggestion
+                                        // (and vice-versa). Returns null only when the section
+                                        // suggestion itself fails.
                                         if (!activeClient) return null;
                                         const measures = Object.keys(props.context.measures || {});
                                         const dimensions = Object.keys(props.context.dimensions || {});
                                         const sample = props.context.safeContextText || "";
-                                        return activeClient.suggestInsightsConfig({ measures, dimensions, sampleContext: sample });
+                                        const sectionHCte = String(props.settings.sqlCtePreamble || "");
+                                        // Wave 41 cycle 12 — `fetchSuggestedMetricRules` is a
+                                        // GenieClient-only extension; cast through the optional
+                                        // shape so the AnyBackend interface stays unchanged.
+                                        const clientWithMetricRules = activeClient as AnyBackend & {
+                                            fetchSuggestedMetricRules?: (args: {
+                                                measureNames: string[];
+                                                dimensionNames?: string[];
+                                                sectionHCte?: string;
+                                                spaceId?: string;
+                                            }) => Promise<NonNullable<InsightsConfigSuggestion["suggestedMetricRules"]>>;
+                                        };
+                                        const [base, metricRules] = await Promise.all([
+                                            activeClient.suggestInsightsConfig({ measures, dimensions, sampleContext: sample }),
+                                            (async () => {
+                                                try {
+                                                    if (!clientWithMetricRules.fetchSuggestedMetricRules) return [];
+                                                    return await clientWithMetricRules.fetchSuggestedMetricRules({
+                                                        measureNames: measures,
+                                                        dimensionNames: dimensions,
+                                                        sectionHCte
+                                                    });
+                                                } catch {
+                                                    return [];
+                                                }
+                                            })()
+                                        ]);
+                                        if (!base) return null;
+                                        if (Array.isArray(metricRules) && metricRules.length > 0) {
+                                            base.suggestedMetricRules = metricRules;
+                                        }
+                                        return base;
+                                    }}
+                                    /* Wave 41 cycle 12 — per-card "⚙ Suggest" button on the
+                                       MetricRuleForm. Calls fetchSuggestedMetricRules with
+                                       just the card's metric name so the response is scoped
+                                       to that single rule. The proxy heuristic engine matches
+                                       on name → returns the best-fit direction + thresholds.
+                                       Returns undefined on no client / no match so the form
+                                       leaves the card unchanged. */
+                                    onSuggestMetricRuleForCard={async (rule, _idx) => {
+                                        if (!activeClient) return undefined;
+                                        const name = (rule.name || "").trim();
+                                        if (!name) return undefined;
+                                        const cwmr = activeClient as AnyBackend & {
+                                            fetchSuggestedMetricRules?: (args: {
+                                                measureNames: string[];
+                                                dimensionNames?: string[];
+                                                sectionHCte?: string;
+                                                spaceId?: string;
+                                            }) => Promise<NonNullable<InsightsConfigSuggestion["suggestedMetricRules"]>>;
+                                        };
+                                        if (!cwmr.fetchSuggestedMetricRules) return undefined;
+                                        try {
+                                            const all = await cwmr.fetchSuggestedMetricRules({
+                                                measureNames: [name],
+                                                dimensionNames: Object.keys(props.context.dimensions || {}),
+                                                sectionHCte: String(props.settings.sqlCtePreamble || "")
+                                            });
+                                            // Pick the first rule whose name matches (case-insensitive)
+                                            // — falls back to the first row if no exact match (the
+                                            // heuristic engine normalises measure names so an exact
+                                            // match is the common case).
+                                            const lower = name.toLowerCase();
+                                            const exact = (all || []).find(r => (r.name || "").toLowerCase() === lower);
+                                            const picked = exact || (all && all[0]);
+                                            if (!picked) return undefined;
+                                            return {
+                                                name: picked.name || name,
+                                                higherIsBetter: !!picked.higherIsBetter,
+                                                aliases: picked.aliases || [],
+                                                amberPct: typeof picked.amberPct === "number" ? picked.amberPct : undefined,
+                                                redPct: typeof picked.redPct === "number" ? picked.redPct : undefined
+                                            };
+                                        } catch {
+                                            return undefined;
+                                        }
                                     }}
                                 />
                             )}
@@ -4574,6 +4659,12 @@ function SetupPanel(props: {
     onProbeProxyHealth: () => void;
     /** 49.20 — AI-assisted introspection callback, threaded through to Section A. */
     onSuggestInsightsConfig?: () => Promise<InsightsConfigSuggestion | null>;
+    /** Wave 41 cycle 12 — async per-card metric-rule suggester, threaded
+     *  through to Section A's MetricRuleForm. */
+    onSuggestMetricRuleForCard?: (rule: MetricRuleType, idx: number) =>
+        | MetricRuleType
+        | undefined
+        | Promise<MetricRuleType | undefined>;
     /** Wave 42 — current viewer identity from the bound USERPRINCIPALNAME() measure
      *  (props.context.dataUserId). Used by Setup Section H to render a live
      *  "Currently bound" preview chip next to the role-hint toggle. */
@@ -4700,6 +4791,7 @@ function SetupPanel(props: {
                 proxyHealthProbing={props.proxyHealthProbing}
                 onProbeProxyHealth={props.onProbeProxyHealth}
                 onSuggestInsightsConfig={props.onSuggestInsightsConfig}
+                onSuggestMetricRuleForCard={props.onSuggestMetricRuleForCard}
                 boundUserId={props.boundUserId}
             />
         );
@@ -4953,6 +5045,12 @@ function SetupEditFlow(props: {
     proxyHealthProbing: boolean;
     onProbeProxyHealth: () => void;
     onSuggestInsightsConfig?: () => Promise<InsightsConfigSuggestion | null>;
+    /** Wave 41 cycle 12 — async per-card metric-rule suggester forwarded
+     *  through SetupStep5 → MetricKnowledgeBaseEditor → MetricRuleForm. */
+    onSuggestMetricRuleForCard?: (rule: MetricRuleType, idx: number) =>
+        | MetricRuleType
+        | undefined
+        | Promise<MetricRuleType | undefined>;
     /** Wave 42 — viewer identity from the bound USERPRINCIPALNAME() measure
      *  (props.context.dataUserId at the App level). Forwarded to SetupStep5
      *  so Section H can render a live "Currently bound" preview chip. */
@@ -5303,6 +5401,7 @@ function SetupEditFlow(props: {
                 setBool={setBool}
                 setNum={setNum}
                 onSuggestInsightsConfig={props.onSuggestInsightsConfig}
+                onSuggestMetricRuleForCard={props.onSuggestMetricRuleForCard}
                 boundUserId={props.boundUserId}
             />
 

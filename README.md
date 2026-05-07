@@ -9,17 +9,18 @@ data, and returns answers — all without leaving the report canvas.
 
 ---
 
-> [!CAUTION]
-> **AI-Generated Content Warning**
+> [!NOTE]
+> **Using PepPulse with AI**
 >
-> This tool uses Databricks Genie, which is powered by large language models.
-> AI-generated answers, SQL queries, and summaries **can be incorrect,
-> incomplete, or misleading**. Always verify output against authoritative
-> data sources before making business decisions.
+> PepPulse uses AI to summarize and explore your bound data. **Verify numbers
+> in critical workflows** — treat insights as a starting point for discussion,
+> not a final answer.
 >
-> **Do not use this tool as the sole basis for financial, legal, medical, or
-> regulatory decisions.** See [DISCLAIMER.md](./DISCLAIMER.md) for full
-> details.
+> For governed scenarios (finance close, regulatory reporting), pair with
+> deterministic SQL sections (**Section H + Custom SQL Mode**) so numbers come
+> from your warehouse and AI handles the narrative around them.
+>
+> → Full disclaimer: [DISCLAIMER.md](./DISCLAIMER.md)
 
 ---
 
