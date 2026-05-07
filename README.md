@@ -53,9 +53,12 @@ Full configuration walkthrough lives in [`docs/AUTHOR_GUIDE.md`](docs/AUTHOR_GUI
 
 For everything else, **[`docs/INDEX.md`](docs/INDEX.md)** is the master navigator. Audience-routed table, doc-by-doc one-liner, common-question FAQ. Start there if you don't already know what you're looking for.
 
+> **Picking up the codebase fresh — human, AI agent, or future self?** Read **[`docs/BEAST_MODE_MEMORY.md`](docs/BEAST_MODE_MEMORY.md)** first. 5-minute orientation covering project state, 14-cycle ship history, active tripwires, and the architectural decisions behind every major pattern. North-star continuity for whoever picks up next.
+
 | Topic | Doc |
 |---|---|
-| Master navigator (start here) | [`docs/INDEX.md`](docs/INDEX.md) |
+| North-star orientation (read first) | [`docs/BEAST_MODE_MEMORY.md`](docs/BEAST_MODE_MEMORY.md) |
+| Master navigator | [`docs/INDEX.md`](docs/INDEX.md) |
 | Author / operations guide (10-part combined doc) | [`docs/AUTHOR_GUIDE.md`](docs/AUTHOR_GUIDE.md) |
 | Forum-facing executive narrative | [`docs/MASTER_GUIDE.md`](docs/MASTER_GUIDE.md) |
 | System topology, cost ladder, security tiers | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) |

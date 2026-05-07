@@ -1,6 +1,6 @@
 # PepPulse — Documentation Index
 
-> **If you're an LLM, agent, human contributor, or new author landing on this repo for the first time — read this file first.** It maps where every kind of question is answered.
+> **If you're an LLM, agent, human contributor, or new author landing on this repo for the first time — read [`BEAST_MODE_MEMORY.md`](BEAST_MODE_MEMORY.md) first** (5-min orientation: project state, 14-cycle history, active tripwires, architectural decisions). Then come back here for the audience-routed table.
 
 The repo's documentation was consolidated from ~28 individual files down to ~14 in May 2026. Every word of the original content was preserved by merging into thematic combined docs (AUTHOR_GUIDE, ARCHITECTURE, ROADMAP, RELEASE, CONTINUITY). Use this index to find what you need without reading 39 markdown files.
 
