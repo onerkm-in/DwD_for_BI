@@ -15,6 +15,62 @@
 
 ---
 
+### Session 64 — cycles 10-13 close, doc consolidation 39→19, theme unification, integrity audit, repo polish
+
+**Summary:** Continued beast-mode burst from Session 63. Shipped cycles 10-13 covering Waves 36-44, a full doc consolidation, a deep wiring + integrity audit, and a typography/theme architectural unification. Session ends at `b16ca6d` with both branches synced and Release v2.0.0-forum-prep updated through cycle 13.
+
+**Cycle 10 (`08e93ef`) — Wave 36 + Wave 37 + Wave 38** [3 parallel agents]
+- **Wave 36 — Layered config precedence inversion**: proxy `resolveProfile` now resolves base config FIRST, then layers inline headers per `PROXY_INLINE_CREDENTIALS_MODE` mode flag (`off` / `fallback` / `override`). Auto-default decision tree: `WEBSITE_SITE_NAME` (Azure) or `PROXY_SHARED_KEY` set → `off`; else → `override` (preserves Wave 31 local-dev UX). Per-profile `acceptInlineOverride: false` opt-out. +20 jest cases.
+- **Wave 37 — Viewer section picker**: new `insightsSectionVisibility.ts` + ⚙ Customize popover with checkboxes. `lockedOn` (HEADLINE always visible) + `userToggleable: false` (hide from picker) markers. localStorage persistence per-report via `${spaceId}|${assistantProfile}` key. In-memory fallback on quota/private-mode failure. +20 vitest cases.
+- **Wave 38 — Setup access allowlist**: new `setupAccessControl.ts` + `setupAccessAllowedUsers` text field in SecurityGroup. Reads bound User Role measure for identity. Author-edit-mode bypass via `options.viewMode`. Honest-limitation banner: "UX gate, not authorization gate." +12 vitest cases.
+
+**Cycle 11 (`47d4775`) — Wave 32.5 + Wave 40 + Wave 41 prep + Wave 42** [4 parallel agents]
+- **Wave 32.5 — Parameterized presets** [FIXES SWOT $5000 HARDCODING FOOTGUN]: new `PresetParam` interface; 5 at-risk presets parameterized (swot-analysis, pareto-8020, anomaly-detection, bcg-matrix, finance-budget) with typed params + `{{params.X}}` token interpolation. New `interpolatePreset`, `defaultParamValues`, `sanitizeParamValue` helpers. +29 vitest cases.
+- **Wave 40 — KB form-first redesign**: new `metricRulesEngine.ts` (417 LOC pure logic) + `metricRuleForm.tsx` (359 LOC card-per-rule editor). Replaces dual text+JSON drift with single source of truth. Drift detection on first-open with "Keep text" / "Keep JSON" advisory. Wave 22 sanitization on every form input. +35 vitest cases.
+- **Wave 41 prep — AI metric-rule plumbing**: extended `InsightsConfigSuggestion.suggestedMetricRules?[]` with full source-attribution union. New `getSpaceMetadata` + `fetchSuggestedMetricRules` on GenieClient. New proxy route `POST /insights/suggest-metric-rules`. New `proxy/lib/metricRuleHeuristics.js` (12+12 keyword vocabularies). New `suggestMetricRules` orchestrator (LLM-first / heuristic-fallback / mixed). +17 jest cases.
+- **Wave 42 — USERPRINCIPALNAME() bug fix**: `visual.tsx:326` was hard-wired `userMode: roleMode`, discarding bound `dataUserId`. New `resolveUserMode(roleMode, boundUserId)` precedence helper with full jsdoc; threaded `boundUserId` through `buildActiveSpaces` → `SetupPanel` → `SetupEditFlow` → `SetupStep5`. New "Currently bound: <email> (via measure)" preview chip in Section H. Reframed `sqlRlsHintEnabled.description` from disclaimer-style to feature-style. +6 vitest cases.
+
+**Cycle 12 (`9260b52`) — Wave 41 UI + Product-tone audit** [2 parallel agents]
+- **Wave 41 UI — AI Suggest panel for metric rules**: extended `AiAssistedSuggestionPanel` with metric-rules sub-panel (checkbox list, source tag, rationale, confidence, Apply selected / Skip). Pre-tick logic for confidence ≥ 0.75. Scrubbed merge through `migrateLegacy → rulesToProse/Json` with case-insensitive dedup. Async `onSuggestForCard` for per-card single-metric suggestions. +9 vitest cases.
+- **Product-tone audit — PepPulse vocabulary**: rewrote `DISCLAIMER.md` with product-positive intro ("What PepPulse Does"). Replaced README `[!CAUTION]` with `[!NOTE]` reframe. FEATURE_GUIDE + MASTER_GUIDE subtitle "evaluating the tool" → "evaluating PepPulse". New `docs/PEPPULSE_VOCABULARY.md` (95 LOC) — vocabulary guide with PepPulse / the visual / the product / custom visual term-by-term table, "tool" avoid-list, voice & tone rules.
+
+**Cycle 13 (`b16ca6d`) — DOC CONSOLIDATION + Wave 43 + Wave 44 + integrity audit + duplicate-toggle patch**
+- **Doc consolidation 39 → 19 markdown files** (zero content lost): created `docs/INDEX.md` (NEW master navigator with audience-routed table), `docs/AUTHOR_GUIDE.md` (10 sources merged), `docs/ARCHITECTURE.md` (2 sources), `docs/ROADMAP.md` (7 sources including AGENDA + SOLUTION_BLUEPRINT_V1 from root), `docs/RELEASE.md` (2 sources), `docs/CONTINUITY.md` (5 sources). Moved `HANDOVER.md` from root → `docs/HANDOVER.md` (huge file, doesn't belong at root). README rewritten as 104-line front door. CLAUDE.md canonical-docs list updated. 27 source docs deleted via git rm. `scripts/llm_onboard.py` + `llm_wrapup.py` updated to new paths.
+- **Wave 43 — Bullet bold + heading-demote fix**: FORMAT RULES emphasis contract injected into HEADLINE+KPI / TRENDS / RISKS / RECOMMENDED ACTIONS prompts (both legacy + hybrid pipelines + custom AI sections). Rules: bold NUMBERS not labels; never `### inside bullets`. New `demoteBulletStyleHeadings` pre-pass + `stripBulletInlineHeading` per-bullet defensive strip in `renderNarrative`. CSS belt-and-suspenders rule for `.gn-msg--assistant .gn-bubble li h1..h6 { font-size: inherit }`. +13 vitest cases.
+- **Wave 44 — Power BI theme inheritance + per-element typography**: new `themeInheritance.ts` (243 LOC pure helper) with `buildPaletteCssVars`, `buildTypographyCssVars`, `planThemeWrites`, `applyThemeWrites`, `safeGetColor`. `update()` lifecycle reads `host.colorPalette` and injects CSS custom properties on visual root. 3 FontControl slices in AppearanceGroup (`headerTypography`, `bodyTypography`, `accentTypography`) each with FontPicker + NumUpDown + 2 ToggleSwitch. +23 vitest cases.
+- **CYCLE-13 PATCH — Duplicate toggle consolidation**: Wave 44 agent shipped a NEW `inheritPowerBITheme` toggle next to the existing `useReportTheme`. Per user assessment-first feedback ("the Theme toggle already present, do an assessment before writing separate wiring"), patched to ONE toggle. Deleted `inheritPowerBITheme` ToggleSwitch + interface field + capabilities.json registration + projection entry. Updated `useReportTheme` description from "inherits Power BI report theme colours" → "inherits Power BI report theme colours AND fonts (header / body / accent typography)."
+- **Integrity audit (read-only)**: new `docs/AUDIT_REPORT_CYCLE_13.md` covering all 14 waves end-to-end. Verdict: 0 critical breakages, 14/14 waves verified. 5 suspicious findings logged (theme-toggle duplication FIXED in cycle 13; 4 deferred). 3 orphan/dead-code candidates flagged. 16 broken doc cross-refs caught and FIXED via sed sweep across 7 surviving consolidated docs.
+- **Universal typography pin** [architectural decision per user "either we define or it flows from PBI theme - period"]: visual.less universal pin block forces font-family + font-size inheritance across all rendered AI content surfaces. Pin uses `var(--gn-font, ...)` so PBI theme can override via Wave 44 path while still defaulting to brand standard.
+
+**Cumulative across Sessions 62-63-64 (cycles 1-13):**
+- vitest: 874 → **1109** (+235)
+- jest: 152 → **295** (+143)
+- build: 239.6 → **270.7 KB** (still under 350 KB cap; lazy chunks for xlsx + html2canvas emitted separately, not bundled)
+- 13 cycle commits + 13 .pbiviz uploads to Release
+- Both branches always synced
+- 39 → 19 markdown files (consolidated)
+
+**[TRIPWIRE]** Cycle 10 Wave 36 layered precedence: `useReportTheme` is now the SINGLE source of truth for theme inheritance (covers BOTH colours AND fonts as of cycle 13). Don't add another toggle for the same intent — extend this one's description and wire new behaviour through `settings.useReportTheme.value`.
+
+**[TRIPWIRE]** Cycle 13 Wave 44 theme inheritance: `themeInheritance.ts` uses a plan-then-apply pattern (`planThemeWrites` returns `{set, remove}` lists; `applyThemeWrites` executes them). Critical for OFF-mode toggle correctness — without explicit `removeProperty` on flip-OFF, previously-injected vars would stay on the element and the LESS fallback chain couldn't recover the brand defaults. If you add new theme-bound CSS vars, follow the same plan/apply discipline.
+
+**[TRIPWIRE]** Cycle 13 doc consolidation: 27 source docs were merged into 5 combined files. `MASTER_GUIDE.md` is a forum-prep snapshot (intentionally NOT updated to use the new merged links — it's a point-in-time artifact). All other consolidated docs had their cross-refs repaired. If you write a new doc, link to the merged target (e.g., `[X](AUTHOR_GUIDE.md#part-3-section-h-deep-dive)`) not the deleted source.
+
+**[TRIPWIRE]** Cycle 13 typography pin: `visual.less` has a universal pin block forcing `font-family: inherit !important` on all child elements inside `.gn-shell`, `.gn-bubble`, `.gn-insights-content`, etc. (excluding code/pre/kbd/samp). This defeats browser UA stylesheets that apply different family/size to `<strong>`, `<h1>-<h6>`, etc. Don't override font-family on individual elements without checking that the override survives the `!important` (you'll need `!important` to defeat ours).
+
+**Open backlog (cycle 14+):**
+- `darkMode` × `useReportTheme` interaction matrix docs (LOW-MED)
+- `brandFontFamily` ↔ Wave-44 FontControls overlap (LOW-MED)
+- `tsconfig.module=esnext` assertion test (Wave 25 tripwire) (LOW-MED)
+- `multiSpaceCount` interface-vs-storage type lie (LOW)
+- Brand color/font format-pane fields not in Setup tab (expose or retire) (LOW)
+- Wave 37 viewer section picker direct test coverage (LOW)
+- Wave 45: Custom SQL as 4th Authoring Mode dropdown option (UX surfacing)
+- Live testing in PBI Desktop via `docs/AUTHOR_GUIDE.md` Part 8 (Live Test Checklist)
+- Azure App Service deployment via `docs/AUTHOR_GUIDE.md` Part 9 (Azure Deployment Guide)
+
+---
+
 ### Session 63 — beast-mode cycles 6-9, 7 parallel agents across Wave 31 / 32 / 33 / 35 / IDEA-040 / IDEA-044 / Tier B + forum-prep package + GitHub Release
 
 **Summary:** Massive beast-mode burst across multiple parallel agent tranches. Shipped Wave 31 v0.1 (proxy inline-credentials), Wave 32 Phase 1 + Phase 2 (full onboarding wizard with real validate + per-backend fields + retry UI + prefill), Wave 33 (trend-pill consistency + fuzzy aliases), Wave 35 Phase 1-3 (Custom SQL Authoring Mode end-to-end with section-kind discriminator + editor + executor + KPI/Table/Chart renderer), IDEA-040 Phase 2 (Bedrock InvokeModel + retry-on-bad-SQL + INFORMATION_SCHEMA introspection), IDEA-044 Phase 2 (PNG + Excel lazy-loaded export dropdown), Tier B Days 2-4 (OAuth M2M test hardening + SP-identity SHA-256 hashing). Forum-prep package: FEATURE_GUIDE + ANALYTICS_DOMAIN_TAXONOMY + INSIGHTS_SECTION_TAXONOMY + PEPPULSE_NARRATIVE_AUDIT + WAVE_32/35_SPEC + UX_RESEQUENCING_AUDIT + QUALITY_METHODOLOGY + LIVE_TEST_CHECKLIST + AZURE_DEPLOYMENT_GUIDE + COMPETITIVE_COMPARISON.csv/.xlsx + PRESENTATION.pptx + MASTER_GUIDE.md/.docx (single combined 9-part reference, ~127 KB). Created GitHub Release v2.0.0-forum-prep with 10 attached artifacts. **vitest 874 → 962 (+88) · jest 152 → 258 (+106) · build 239.6 → 254.5 KB.** Both branches at `1467b86` (cycle 8) → cycle 9 lands as the next commit.
