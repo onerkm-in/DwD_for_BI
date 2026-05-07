@@ -70,6 +70,90 @@
 @gn-font: var(--gn-font, "Segoe UI", -apple-system, system-ui, sans-serif);
 @gn-mono: "Cascadia Code", "Consolas", monospace;
 
+/* ── Wave 44 — Power BI theme inheritance + per-element typography ──
+   These CSS-var-backed LESS aliases give every renderable surface a single
+   knob to ride. Brand defaults live in the var() fallback; when the new
+   `inheritPowerBITheme` toggle is ON, visual.tsx update() injects live
+   theme values onto the visual root (palette colours) AND any non-empty
+   per-element FontControl picks (header / body / accent typography).
+   When OFF those vars are explicitly cleared so these fallbacks win. The
+   default sizes match the Wave 43 typography pin's body baseline so a
+   FontControl with no override reads identical to today. */
+@gn-font-header:      var(--gn-font-header, @gn-font);
+@gn-font-body:        var(--gn-font-body,   @gn-font);
+@gn-font-accent:      var(--gn-font-accent, @gn-font);
+@gn-font-size-header: var(--gn-font-size-header, 18pt);
+@gn-font-size-body:   var(--gn-font-size-body,   14pt);
+@gn-font-size-accent: var(--gn-font-size-accent, 28pt);
+/* Semantic palette tokens (Wave 44 colour set). The first three already
+   exist above as legacy `@gn-accent` etc.; these add the `--gn-primary`
+   PBI slot and the `--gn-positive` / `--gn-negative` semantic pair so
+   the host palette has somewhere to land without colliding with the
+   existing accent-stack rules. */
+@gn-primary:          var(--gn-primary,  @gn-accent);
+@gn-positive:         var(--gn-positive, @gn-success);
+@gn-negative:         var(--gn-negative, @gn-error);
+
+/* Wave 43 — Universal typography pin across all rendered AI content.
+   Architectural decision: typography is "defined BY US" — we control
+   font-family AND size — rather than flowing from PBI's theme. Reasons:
+   1. Power BI doesn't reliably inject typography into custom-visual
+      iframes; theme support is color-focused, not font.
+   2. Browser user-agent stylesheets apply different family AND size to
+      <strong>, <em>, <h1>-<h6>, <code>, etc. Without an explicit pin we
+      get visual drift inside a single rendered card (e.g., bold labels
+      showing as serif/larger while body shows as Segoe UI/14px).
+   3. Single source of truth = `@gn-font` (Segoe UI stack with CSS-var
+      escape hatch via `--gn-font` if PBI ever wires it).
+   `!important` is load-bearing because some PBI host environments inject
+   inline-style fallbacks at the iframe level that we cannot disable from
+   inside the visual sandbox.
+   Code blocks intentionally stay monospace via @gn-mono. */
+.gn-shell,
+.gn-bubble,
+.gn-insights-content,
+.gn-insights-section,
+.gn-msg-content,
+.gn-headline-card,
+.gn-fusion-body,
+.gn-kpi-card,
+.gn-confidence-entry,
+.gn-welcome-section,
+.gn-chat-area {
+    /* Font-family pin — every child inherits except intentional monospace */
+    *:not(code):not(pre):not(kbd):not(samp):not(.gn-code-block):not(.gn-mono) {
+        font-family: inherit !important;
+    }
+    code, pre, kbd, samp, .gn-code-block, .gn-mono {
+        font-family: @gn-mono;
+    }
+
+    /* Font-size pin — heading elements inside narrative content must NOT
+       balloon to browser-default heading sizes. Headings as semantic
+       structure (`<h2>` for section title) keep size; headings emitted
+       inside bullet items / paragraphs (the AI-drift case from Wave 43)
+       are demoted via the markdown renderer. This rule is the CSS belt
+       to that suspenders — any heading inside a bullet, table cell, or
+       paragraph inherits the surrounding body size. */
+    li h1, li h2, li h3, li h4, li h5, li h6,
+    p h1, p h2, p h3, p h4, p h5, p h6,
+    td h1, td h2, td h3, td h4, td h5, td h6,
+    blockquote h1, blockquote h2, blockquote h3, blockquote h4, blockquote h5, blockquote h6 {
+        font-size: inherit !important;
+        font-weight: bold;
+        margin: 0;
+        line-height: inherit;
+    }
+
+    /* Strong / em / b / i should be SAME size as surrounding text — only
+       weight/style varies. Some browsers / system fonts have explicit
+       size tweaks for these. */
+    strong, b, em, i {
+        font-size: inherit !important;
+        line-height: inherit;
+    }
+}
+
 /* Motion */
 @gn-ease:    cubic-bezier(0.22, 1, 0.36, 1);
 @gn-ease-in: cubic-bezier(0.4, 0, 1, 1);
@@ -85,7 +169,11 @@
     min-height: 0;
     background: @gn-bg;
     color: @gn-text;
-    font-family: @gn-font;
+    /* Wave 44 — `@gn-font-body` is `@gn-font` by default (CSS-var
+       fallback chain), so this is a no-op for existing reports. When
+       the author flips `inheritPowerBITheme` ON or sets a body
+       FontControl override, the var() lookup picks up the live value. */
+    font-family: @gn-font-body;
     font-size: 14px;
     line-height: 1.5;
     overflow: hidden;
@@ -1008,6 +1096,10 @@
 }
 
 .gn-header-title {
+    /* Wave 44 — header typography. Family + size come from var()-backed
+       LESS aliases that fall through to brand defaults (Segoe UI / 13.5px)
+       when no FontControl override and `inheritPowerBITheme` is OFF. */
+    font-family: @gn-font-header;
     font-size: 13.5px;
     font-weight: 700;
     color: @gn-text;
@@ -1663,6 +1755,29 @@
     list-style: disc;
     li {
         margin-bottom: 4px;
+    }
+}
+
+// Wave 43 — defensive font-size normalization for AI-drift output.
+// Live testing surfaced cards where the AI emitted `### Label` markup
+// inside bullet items, so the rendered list mixed heading-size fonts
+// with body text. The renderer's `demoteBulletStyleHeadings` +
+// `stripBulletInlineHeading` passes catch most of this drift, but if a
+// heading tag survives those passes (or a future code path renders raw
+// markdown), this rule forces all heading levels INSIDE bullet items to
+// inherit the bullet's body font-size so the card stays visually
+// consistent. The bold weight is preserved because the original intent
+// was almost always emphasis.
+.gn-msg--assistant .gn-bubble li,
+.gn-narrative-list li,
+.gn-insights-content li {
+    h1, h2, h3, h4, h5, h6 {
+        font-size: inherit;
+        font-weight: bold;
+        line-height: inherit;
+        margin: 0;
+        padding: 0;
+        display: inline;
     }
 }
 

@@ -1129,6 +1129,30 @@ describe('buildInsightsStagePrompts', () => {
         // DRIVERS stage uses dimensions
         expect(stages[2]).toContain('available dimensions');
     });
+
+    // Wave 43 — FORMAT RULES emphasis contract injection. The HEADLINE
+    // and KPI SNAPSHOT cards are the highest-visibility surface in the
+    // pipeline, and live screenshots showed AI drift (heading markup
+    // inside bullet labels). The prompt now carries an explicit FORMAT
+    // RULES block that tells the model to bold numeric values and never
+    // use heading markdown inside narrative/bullets.
+    it('Wave 43 — HEADLINE+KPI prompt includes FORMAT RULES emphasis contract', () => {
+        const { stages } = buildInsightsStagePrompts(sampleCtx, 'business');
+        const stage1 = stages[0];
+        expect(stage1).toContain('FORMAT RULES');
+        expect(stage1).toContain('Bold (**value**) every NUMERIC VALUE');
+        expect(stage1).toContain('Do NOT bold dimensional labels');
+        expect(stage1).toContain('Do NOT use heading markdown');
+    });
+
+    it('Wave 43 — TRENDS / RISKS / RECOMMENDED ACTIONS prompts also carry the FORMAT RULES block', () => {
+        const { stages } = buildInsightsStagePrompts(sampleCtx, 'business');
+        // TRENDS = 1, RISKS = 3, RECOMMENDED ACTIONS = 4 in the legacy
+        // 5-stage builder.
+        expect(stages[1]).toContain('FORMAT RULES');
+        expect(stages[3]).toContain('FORMAT RULES');
+        expect(stages[4]).toContain('FORMAT RULES');
+    });
 });
 
 describe('canonicalizeFieldName', () => {

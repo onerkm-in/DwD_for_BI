@@ -2,7 +2,7 @@
 
 > What we measure today, what we don't, and what's on the roadmap.
 >
-> This doc closes the credibility gap surfaced in [PEPPULSE_NARRATIVE_AUDIT.md](PEPPULSE_NARRATIVE_AUDIT.md) demo risk #5: *"the 70%→99% accuracy claim is unmeasured."* The honest answer is below — read this before promising any number on stage.
+> This doc closes the credibility gap surfaced in the PepPulse Narrative Audit (now [`ROADMAP.md`](ROADMAP.md) Part 6) demo risk #5: *"the 70%→99% accuracy claim is unmeasured."* The honest answer is below — read this before promising any number on stage.
 
 ---
 
@@ -22,7 +22,7 @@ These tests assert that the code emits the **right shape** of output (correct pr
 - Pre-commit hook gates
 
 ### 3. Live qualitative review (manual)
-After each Wave shipment, the maintainer manually clicks through the visual against the canonical demo PBIP (`PBI/DwD_PBI_Demo.Report/`) and reviews 5-10 representative AI Insights / Chat outputs. Defects are filed in `FEEDBACK_TRACKER.md` and addressed in the next cycle.
+After each Wave shipment, the maintainer manually clicks through the visual against the canonical demo PBIP (`PBI/DwD_PBI_Demo.Report/`) and reviews 5-10 representative AI Insights / Chat outputs. Defects are filed in the feedback tracker (now [`CONTINUITY.md`](CONTINUITY.md) Part 1) and addressed in the next cycle.
 
 ---
 

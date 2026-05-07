@@ -56,6 +56,36 @@ describe('Format contract — pp delta rule (L3)', () => {
     });
 });
 
+describe('Wave 43 — markdown emphasis contract (FORMAT RULES block)', () => {
+    it('injects the FORMAT RULES block into the HEADLINE+KPI stage', () => {
+        const out = buildHybridInsightsStagePrompts(CTX, 'Sales', [], 'analyst');
+        const stage1 = out.stages[0];
+        expect(stage1).toMatch(/FORMAT RULES \(STRICT/);
+        expect(stage1).toMatch(/Bold \(\*\*value\*\*\) every NUMERIC VALUE/);
+        expect(stage1).toMatch(/Do NOT bold dimensional labels/);
+        expect(stage1).toMatch(/Do NOT use heading markdown/);
+    });
+
+    it('every stage (universal + custom) carries the FORMAT RULES block so AI cant drift mid-pipeline', () => {
+        const out = buildHybridInsightsStagePrompts(CTX, 'Sales', [
+            { name: 'REGIONAL BREAKDOWN', instruction: 'Group by region.' },
+            { name: 'CATEGORY MIX', instruction: 'Group by category.' },
+        ], 'analyst');
+        for (const stage of out.stages) {
+            expect(stage).toMatch(/FORMAT RULES \(STRICT/);
+        }
+    });
+
+    it('rule explicitly lists the bullet-label-then-bold-numbers pattern as the canonical shape', () => {
+        const out = buildHybridInsightsStagePrompts(CTX, 'Sales', [], 'analyst');
+        const stage1 = out.stages[0];
+        // The forbidden pattern from the live screenshot ("### Label" + body)
+        // is called out by name so the model sees an explicit anti-example.
+        expect(stage1).toContain('- **Label:** body text with **bold numbers**');
+        expect(stage1).toContain('NOT "### Label" followed by body');
+    });
+});
+
 describe('HEADLINE shape contract (L1)', () => {
     it('forbids SITUATION/IMPLICATION framing in the HEADLINE+KPI stage', () => {
         const out = buildHybridInsightsStagePrompts(CTX, 'Sales', [], 'analyst');

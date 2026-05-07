@@ -147,6 +147,9 @@ import {
     validateAssignedFields,
 } from "./visualHelpers";
 import { buildThemeFromHost, buildThemeStyle, mergeTheme, ThemeName } from "./themeConfig";
+// Wave 44 — Power BI theme inheritance + per-element typography. Pure
+// helpers; the Visual class flushes the resulting plan onto `this.target`.
+import { planThemeWrites, applyThemeWrites } from "./themeInheritance";
 import { cleanInsightsContent, stripTrailingProse, normalizeStageHeading, enforceStageScope, stripEmptyEmphasis } from "./rendering/contentSanitizer";
 // IDEA-044 Phase 1 MVP — CSV export of the first pipe-table found in the
 // active Insights output. Pure client-side, no proxy round-trip required.
@@ -506,11 +509,16 @@ interface AppProps {
 export class Visual implements IVisual {
     private readonly host: IVisualHost;
     private readonly root: Root;
+    /** Wave 44 — kept as a typed handle so update() can write CSS custom
+     *  properties on the host DOM node (theme palette + per-element font
+     *  vars cascade into .gn-shell from here). */
+    private readonly target: HTMLElement;
     private readonly formattingSettingsService: FormattingSettingsService;
     private formattingSettingsModel: VisualFormattingSettingsModel;
 
     constructor(options: VisualConstructorOptions) {
         this.host = options.host;
+        this.target = options.element;
         this.root = createRoot(options.element);
         this.formattingSettingsService = new FormattingSettingsService(this.host.createLocalizationManager());
         this.formattingSettingsModel = new VisualFormattingSettingsModel();
@@ -557,6 +565,33 @@ export class Visual implements IVisual {
         // Capture host colour palette for "Use Report Theme" mode.
         // colorPalette may be undefined in older SDK versions — guard safely.
         const palette = (this.host as any).colorPalette ?? null;
+
+        // Wave 44 — Power BI theme inheritance + per-element typography.
+        // When `useReportTheme` is ON (cycle-13 patch consolidated this
+        // from a duplicate `inheritPowerBITheme` toggle into the existing
+        // useReportTheme — single source of truth) we map host.colorPalette
+        // onto CSS custom properties on the visual root (--gn-bg / --gn-text
+        // / --gn-primary / etc.) AND inject theme-aware fonts. When OFF we
+        // explicitly clear any vars we wrote in a previous render so the
+        // brand defaults from visual.less can take effect again. Per-element
+        // font overrides (header / body / accent FontControls) are honoured
+        // in BOTH modes — empty fontFamily means "use theme/default", an
+        // explicit value always wins. The plan-based separation keeps the
+        // logic pure (testable in vitest with no jsdom required) and means
+        // partial palettes don't leave stale residue on the element.
+        const themePlan = planThemeWrites(
+            settings.useReportTheme,
+            palette,
+            {
+                headerFontFamily: settings.headerFontFamily,
+                headerFontSize:   settings.headerFontSize,
+                bodyFontFamily:   settings.bodyFontFamily,
+                bodyFontSize:     settings.bodyFontSize,
+                accentFontFamily: settings.accentFontFamily,
+                accentFontSize:   settings.accentFontSize
+            }
+        );
+        applyThemeWrites(this.target, themePlan);
 
         // Wave 38 Phase 1 — detect Desktop edit/in-focus-edit mode so the
         // Setup tab access gate can ALWAYS allow authors editing the report,
@@ -6170,8 +6205,81 @@ function normaliseAmbiguousArrows(text: string): string {
     return normaliseDirectionalGlyphs(text);
 }
 
+/**
+ * Wave 43 — bullet-content heading demotion. Detects the AI-drift pattern
+ *
+ *     ### Consumer, Technology, West:
+ *     Total Sales $132,991.75, Profit Margin 0.2089
+ *
+ * (heading line that is conceptually a bullet label, followed by a non-
+ * heading body line at the same indent — ambient evidence that the AI
+ * MEANT a bullet item but used heading markup) and rewrites it to
+ *
+ *     - **Consumer, Technology, West:** Total Sales $132,991.75, Profit
+ *       Margin 0.2089
+ *
+ * so the renderer's normal bullet branch handles it. Catches drift even
+ * when the FORMAT RULES prompt is followed perfectly, because LLMs still
+ * occasionally regress under streaming pressure.
+ *
+ * Heading lines that AREN'T followed by a continuation paragraph are
+ * left alone — those are intentional sub-headings (e.g., "## TRENDS"
+ * inside a multi-section custom prompt) and demoting them would break
+ * authored layouts. The heuristic only fires for the bullet-label
+ * pattern.
+ *
+ * Pure string transform, runs once before line iteration begins.
+ */
+function demoteBulletStyleHeadings(text: string): string {
+    if (!text || (!text.includes("#") && !text.includes("###"))) return text;
+    const HEADING_RE = /^([ \t]*)(#{1,4})\s+(.+?)\s*$/;
+    const lines = text.split("\n");
+    const out: string[] = [];
+    for (let i = 0; i < lines.length; i++) {
+        const m = HEADING_RE.exec(lines[i]);
+        if (!m) { out.push(lines[i]); continue; }
+        const indent = m[1];
+        const level = m[2].length;
+        const content = m[3];
+        // Find the next non-empty line — that's the candidate continuation.
+        let j = i + 1;
+        while (j < lines.length && lines[j].trim() === "") j++;
+        const next = j < lines.length ? lines[j] : "";
+        const nextTrimmed = next.trim();
+        const nextIsHeading = /^#{1,6}\s+/.test(nextTrimmed);
+        const nextIsBullet = /^[-*•]\s+/.test(nextTrimmed);
+        const nextIsTablePipe = /^\|.+\|$/.test(nextTrimmed);
+        const nextIsBlankAtEnd = nextTrimmed === "";
+        // Drift signal:
+        //   - level >= 3 (### or ####) — these are the AI's bullet-label
+        //     mistake; ## and # are typically intentional sub-headings.
+        //   - the heading content ends in a colon (label pattern), OR
+        //     the next non-empty line is plain text / bullet / table
+        //     content (meaning the heading was NOT a structural section
+        //     break, but a bullet-style label).
+        // Conservative: leave alone if there's no body following at all
+        // (could be a final standalone heading), or if the next line is
+        // ANOTHER heading (intentional sub-section sequence).
+        const looksLikeBulletLabel = level >= 3
+            && !nextIsBlankAtEnd
+            && !nextIsHeading
+            && (content.endsWith(":") || nextIsBullet || nextIsTablePipe || /^[A-Za-z0-9$+\-]/.test(nextTrimmed));
+        if (looksLikeBulletLabel) {
+            // Rewrite as a bullet line whose label is bolded; the
+            // continuation line(s) stay as the bullet's body. We keep
+            // the colon so downstream `inlineFormat` recognises the
+            // label-then-data pattern.
+            const labelText = content.replace(/\*\*/g, "");
+            out.push(`${indent}- **${labelText}**`);
+        } else {
+            out.push(lines[i]);
+        }
+    }
+    return out.join("\n");
+}
+
 function renderNarrative(text: string, sectionTitle?: string, metricRules?: InlineMetricRules): React.ReactNode {
-    const normalised = normaliseAmbiguousArrows(text);
+    const normalised = demoteBulletStyleHeadings(normaliseAmbiguousArrows(text));
     const lines = normalised.split("\n");
     const elements: React.ReactNode[] = [];
     let listItems: React.ReactNode[] = [];
@@ -6182,6 +6290,52 @@ function renderNarrative(text: string, sectionTitle?: string, metricRules?: Inli
             elements.push(<ul key={`ul-${elements.length}`} className="gn-narrative-list">{listItems}</ul>);
             listItems = [];
         }
+    };
+
+    /**
+     * Wave 43 — strip leading heading markdown that survived the
+     * bullet-style demotion pass (e.g., heading inside a bullet body
+     * line that the upstream pre-processor couldn't reach because the
+     * bullet was already structurally a list item). Replaces a leading
+     * `### Foo:` inside a bullet's content with `**Foo:**` so the
+     * rendered card stays font-size consistent. The label scope is
+     * narrowed to "up to the first colon, or up to the first sentence
+     * boundary" so we don't accidentally wrap the entire bullet body
+     * in bold (which would break the inline-trend-pill detection
+     * downstream — the bold scope would consume `+12.4%` and friends).
+     *
+     * The CSS rule `.gn-narrative-list li h1..h6 { font-size: inherit;
+     * ... }` is the defensive belt for anything this misses.
+     */
+    const stripBulletInlineHeading = (raw: string): string => {
+        // Only fire on a LEADING heading prefix; everything else passes
+        // through unchanged.
+        const m = /^(#{1,6})\s+(.+)$/.exec(raw);
+        if (!m) return raw;
+        const body = m[2];
+        // Find the natural label boundary: prefer the first colon (the
+        // canonical "Label: data" pattern), then fall back to the first
+        // em-dash / hyphen separator. If neither is present, only bold
+        // the leading word group up to the first 8 words so the rest of
+        // the bullet (which may carry **bold numbers**) renders normally.
+        const colonIdx = body.indexOf(":");
+        let labelEnd = -1;
+        if (colonIdx > -1 && colonIdx < 80) {
+            labelEnd = colonIdx + 1; // include the colon in the label
+        } else {
+            const dashMatch = /\s[—–-]\s/.exec(body);
+            if (dashMatch && dashMatch.index < 80) {
+                labelEnd = dashMatch.index;
+            } else {
+                // Fall back to first 8 words.
+                const words = body.split(/\s+/);
+                labelEnd = words.slice(0, 8).join(" ").length;
+            }
+        }
+        const labelRaw = body.slice(0, labelEnd).trim();
+        const rest = body.slice(labelEnd);
+        const labelClean = labelRaw.replace(/\*\*/g, "");
+        return `**${labelClean}**${rest}`;
     };
 
     while (i < lines.length) {
@@ -6236,7 +6390,14 @@ function renderNarrative(text: string, sectionTitle?: string, metricRules?: Inli
 
         // Bullet list item
         if (/^[-*•]\s+/.test(trimmed)) {
-            listItems.push(<li key={`li-${i}`}>{inlineFormat(trimmed.replace(/^[-*•]\s+/, ""), sectionTitle, metricRules)}</li>);
+            // Wave 43 — defensive: if the bullet's body starts with
+            // heading markdown (### / ##), demote to inline bold so the
+            // rendered card doesn't mix font sizes within a list. This
+            // is the second layer of defence behind the upstream
+            // `demoteBulletStyleHeadings` pass and the CSS rule that
+            // forces inheritance for any heading tag inside a list item.
+            const bulletBody = stripBulletInlineHeading(trimmed.replace(/^[-*•]\s+/, ""));
+            listItems.push(<li key={`li-${i}`}>{inlineFormat(bulletBody, sectionTitle, metricRules)}</li>);
             i++; continue;
         }
 
@@ -7254,4 +7415,9 @@ export const __insightsRenderForTest = {
     extractRuleMetricNames,
     decorateNeutralRulePills,
     matchesFuzzyAlias,
+    // Wave 43 — bullet-content heading-demotion helper + the narrative
+    // renderer itself exposed for unit testing of the new defensive
+    // normalization (heading-inside-bullet → inline bold).
+    renderNarrative,
+    demoteBulletStyleHeadings,
 };

@@ -167,6 +167,25 @@ export interface GenieVisualSettings {
     brandTextColor: string;
     brandBgColor: string;
     brandFontFamily: string;
+    // Wave 44 — Per-element FontControl overrides. Theme inheritance itself
+    // is gated by the existing `useReportTheme` field (above) whose scope was
+    // expanded in the cycle-13 patch to cover BOTH colours AND fonts. Empty
+    // fontFamily ⇒ inherit theme/default; non-empty ⇒ explicit override.
+    /** Header typography — empty fontFamily ⇒ inherit theme/default. */
+    headerFontFamily: string;
+    headerFontSize: number;
+    headerBold: boolean;
+    headerItalic: boolean;
+    /** Body typography — used for chat bubbles, insights paragraphs, etc. */
+    bodyFontFamily: string;
+    bodyFontSize: number;
+    bodyBold: boolean;
+    bodyItalic: boolean;
+    /** Accent typography — large headline / KPI / hero numbers. */
+    accentFontFamily: string;
+    accentFontSize: number;
+    accentBold: boolean;
+    accentItalic: boolean;
     // Knowledge Base
     kbEnabled: boolean;
     kbChartRules: boolean;
@@ -746,8 +765,8 @@ class AppearanceGroup extends FormattingSettingsGroup {
 
     useReportTheme = new formattingSettings.ToggleSwitch({
         name: "useReportTheme",
-        displayName: "Use Report Theme",
-        description: "When ON, the visual inherits the Power BI report theme colours (background, text, accent) so it blends in with the rest of the report. When OFF, the UniBridge AI built-in theme below is used. Default: OFF.",
+        displayName: "Use Report Theme (colours + fonts)",
+        description: "When ON, the visual inherits the Power BI report theme colours (background, text, accent) AND fonts (header / body / accent typography) via host.colorPalette. Per-element FontControl overrides below are still respected. When OFF (default), the UniBridge AI built-in theme below is used.",
         value: false
     });
 
@@ -805,6 +824,89 @@ class AppearanceGroup extends FormattingSettingsGroup {
         value: ""
     });
 
+    // ─── Wave 44 — Power BI theme inheritance + per-element typography ─────
+    // CONSOLIDATED in cycle-13 patch: the existing `useReportTheme` toggle
+    // (above, line 770) is the SINGLE source of truth — its description was
+    // updated to cover BOTH colours AND fonts. The 3 FontControl slices
+    // below are independent overrides that work in either theme mode.
+    headerTypography = new formattingSettings.FontControl({
+        name: "headerTypography",
+        displayName: "Header typography",
+        description: "Font used for the visual's internal header title. Leave font family blank to inherit from the theme / Segoe UI default.",
+        fontFamily: new formattingSettings.FontPicker({
+            name: "headerFontFamily",
+            displayName: "Header font",
+            value: ""
+        }),
+        fontSize: new formattingSettings.NumUpDown({
+            name: "headerFontSize",
+            displayName: "Header size (pt)",
+            value: 18
+        }),
+        bold: new formattingSettings.ToggleSwitch({
+            name: "headerBold",
+            displayName: "Header bold",
+            value: true
+        }),
+        italic: new formattingSettings.ToggleSwitch({
+            name: "headerItalic",
+            displayName: "Header italic",
+            value: false
+        })
+    });
+
+    bodyTypography = new formattingSettings.FontControl({
+        name: "bodyTypography",
+        displayName: "Body typography",
+        description: "Font used for chat bubbles, AI Insights paragraphs, and most reading copy. Default 14pt regular weight.",
+        fontFamily: new formattingSettings.FontPicker({
+            name: "bodyFontFamily",
+            displayName: "Body font",
+            value: ""
+        }),
+        fontSize: new formattingSettings.NumUpDown({
+            name: "bodyFontSize",
+            displayName: "Body size (pt)",
+            value: 14
+        }),
+        bold: new formattingSettings.ToggleSwitch({
+            name: "bodyBold",
+            displayName: "Body bold",
+            value: false
+        }),
+        italic: new formattingSettings.ToggleSwitch({
+            name: "bodyItalic",
+            displayName: "Body italic",
+            value: false
+        })
+    });
+
+    accentTypography = new formattingSettings.FontControl({
+        name: "accentTypography",
+        displayName: "Accent typography",
+        description: "Font used for hero numbers, KPI tiles, and headline figures. Default 28pt bold.",
+        fontFamily: new formattingSettings.FontPicker({
+            name: "accentFontFamily",
+            displayName: "Accent font",
+            value: ""
+        }),
+        fontSize: new formattingSettings.NumUpDown({
+            name: "accentFontSize",
+            displayName: "Accent size (pt)",
+            value: 28
+        }),
+        bold: new formattingSettings.ToggleSwitch({
+            name: "accentBold",
+            displayName: "Accent bold",
+            value: true
+        }),
+        italic: new formattingSettings.ToggleSwitch({
+            name: "accentItalic",
+            displayName: "Accent italic",
+            value: false
+        })
+    });
+
     slices = [
         this.useReportTheme,
         this.themeName,
@@ -812,7 +914,12 @@ class AppearanceGroup extends FormattingSettingsGroup {
         this.brandAccentColor,
         this.brandTextColor,
         this.brandBgColor,
-        this.brandFontFamily
+        this.brandFontFamily,
+        // Wave 44 additions — per-element FontControls (theme inheritance
+        // is gated by useReportTheme above; consolidated cycle-13 patch).
+        this.headerTypography,
+        this.bodyTypography,
+        this.accentTypography
     ];
 }
 
@@ -1435,6 +1542,25 @@ export function toGenieVisualSettings(model: VisualFormattingSettingsModel): Gen
         brandTextColor:        g.appearance.brandTextColor.value,
         brandBgColor:          g.appearance.brandBgColor.value,
         brandFontFamily:       g.appearance.brandFontFamily.value,
+        // Wave 44 — Power BI theme inheritance + per-element typography.
+        // FontControl is a CompositeSlice that holds nested SimpleSlices
+        // (fontFamily, fontSize, bold, italic). Project each leaf onto the
+        // flat settings shape so the rest of the visual can read them
+        // without knowing about CompositeSlice ergonomics. Number coercion
+        // guards against undefined/NaN at runtime if a future format-pane
+        // bug ever sends a non-numeric value through.
+        headerFontFamily:      String(g.appearance.headerTypography.fontFamily.value ?? ""),
+        headerFontSize:        Number(g.appearance.headerTypography.fontSize.value) || 18,
+        headerBold:            g.appearance.headerTypography.bold?.value ?? true,
+        headerItalic:          g.appearance.headerTypography.italic?.value ?? false,
+        bodyFontFamily:        String(g.appearance.bodyTypography.fontFamily.value ?? ""),
+        bodyFontSize:          Number(g.appearance.bodyTypography.fontSize.value) || 14,
+        bodyBold:              g.appearance.bodyTypography.bold?.value ?? false,
+        bodyItalic:            g.appearance.bodyTypography.italic?.value ?? false,
+        accentFontFamily:      String(g.appearance.accentTypography.fontFamily.value ?? ""),
+        accentFontSize:        Number(g.appearance.accentTypography.fontSize.value) || 28,
+        accentBold:            g.appearance.accentTypography.bold?.value ?? true,
+        accentItalic:          g.appearance.accentTypography.italic?.value ?? false,
         // Knowledge Base
         kbEnabled:             g.knowledgeBase.kbEnabled.value,
         kbChartRules:          g.knowledgeBase.kbChartRules.value,

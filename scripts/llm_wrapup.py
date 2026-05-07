@@ -98,23 +98,24 @@ def write_state(state: dict) -> None:
 # ── Checks ───────────────────────────────────────────────────────────────────
 
 def check_handover_touched(session_start_iso: str) -> tuple[bool, str]:
-    handover = PROJECT_ROOT / "HANDOVER.md"
+    handover = PROJECT_ROOT / "docs" / "HANDOVER.md"
     if not handover.exists():
-        return False, "HANDOVER.md missing"
+        return False, "docs/HANDOVER.md missing"
     if not file_modified_since(handover, session_start_iso):
-        return False, "HANDOVER.md was not modified during this session — append a new Session N+1 block at the top before wrapping up."
-    return True, "HANDOVER.md updated this session."
+        return False, "docs/HANDOVER.md was not modified during this session — append a new Session N+1 block at the top before wrapping up."
+    return True, "docs/HANDOVER.md updated this session."
 
 
 def check_tracker_touched(session_start_iso: str, code_touched: bool) -> tuple[bool, str]:
-    tracker = PROJECT_ROOT / "docs" / "FEEDBACK_TRACKER.md"
+    # Feedback tracker now lives as Part 1 of docs/CONTINUITY.md (May 2026 consolidation).
+    tracker = PROJECT_ROOT / "docs" / "CONTINUITY.md"
     if not code_touched:
         return True, "No code changed; tracker update not required."
     if not tracker.exists():
-        return False, "docs/FEEDBACK_TRACKER.md missing"
+        return False, "docs/CONTINUITY.md missing"
     if not file_modified_since(tracker, session_start_iso):
-        return False, "Code changed but FEEDBACK_TRACKER.md was not updated — flip closed bugs and log new ones."
-    return True, "FEEDBACK_TRACKER.md updated this session."
+        return False, "Code changed but docs/CONTINUITY.md (feedback tracker, Part 1) was not updated — flip closed bugs and log new ones."
+    return True, "docs/CONTINUITY.md updated this session."
 
 
 def code_touched_during_session(head_at_start: str) -> bool:
@@ -156,12 +157,12 @@ def main() -> int:
 
     # 1. HANDOVER must be touched.
     ok_handover, msg_handover = check_handover_touched(started_at)
-    print(f"  [{'OK' if ok_handover else 'FAIL'}] HANDOVER.md  -- {msg_handover}")
+    print(f"  [{'OK' if ok_handover else 'FAIL'}] docs/HANDOVER.md  -- {msg_handover}")
 
-    # 2. If code changed, FEEDBACK_TRACKER must be touched.
+    # 2. If code changed, the feedback tracker (CONTINUITY.md Part 1) must be touched.
     code_touched = code_touched_during_session(head_at_start)
     ok_tracker, msg_tracker = check_tracker_touched(started_at, code_touched)
-    print(f"  [{'OK' if ok_tracker else 'FAIL'}] FEEDBACK_TRACKER.md  -- {msg_tracker}")
+    print(f"  [{'OK' if ok_tracker else 'FAIL'}] docs/CONTINUITY.md  -- {msg_tracker}")
 
     all_ok = ok_handover and ok_tracker
 

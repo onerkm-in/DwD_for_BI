@@ -748,10 +748,24 @@ export function buildInsightsStagePrompts(
     const kb = kbFlags ?? { enabled: true, charts: true, stats: true, reporting: true };
     const kbBlock = kb.enabled ? getKBSystemPrompt(kb.charts, kb.stats, kb.reporting) : "";
 
+    // Wave 43 — markdown emphasis contract for the legacy 5-stage prompt
+    // builder. Mirrors the rule injected into the hybrid pipeline (see
+    // `markdownEmphasisRules` inside buildHybridInsightsStagePrompts).
+    // Bold the numbers, never bold the dimensional labels, never use
+    // heading markdown inside bullets/paragraphs.
+    const markdownEmphasisRules = "FORMAT RULES (STRICT — output is rendered as markdown in a Power BI card):\n" +
+        "- Bold (**value**) every NUMERIC VALUE in the output: currencies, percentages, counts, ratios, growth rates. Bold the value AND its qualifier where it improves scannability (e.g., \"**$132,991.75**\" or \"**+12.4%**\" or \"**5,009 orders**\").\n" +
+        "- Do NOT bold dimensional labels (segment names, region names, category names, product names, time periods). They are context, not the headline data.\n" +
+        "- Do NOT use heading markdown (#, ##, ###, ####) inside bullet items, paragraphs, or ANYWHERE in this stage's output beyond the single section heading at the very top. Heading markup renders with larger font and breaks card layout. Use plain text or **bold** only for emphasis.\n" +
+        "- Bullet items must use plain \"- \" prefix. The label-then-data pattern is: \"- **Label:** body text with **bold numbers**\" — NOT \"### Label\" followed by body.\n" +
+        "- Inline bold using **text** only. No heading-style emphasis inside narrative or bullets.";
+
     // Stage 1: HEADLINE + KPI SNAPSHOT in one call.
     // One conversation = one SQL execution = no competing cold-starts.
     const sHeadlineKpi = [
         ...(kbBlock ? [kbBlock, ""] : []),
+        markdownEmphasisRules,
+        "",
         "Produce EXACTLY two markdown sections in this order and nothing else.",
         "",
         "## HEADLINE",
@@ -768,6 +782,8 @@ export function buildInsightsStagePrompts(
     const noAsk = "Rules: Never ask a clarifying question. Never offer alternatives. Use all available data and state any assumptions inline.";
 
     const sTrends = [
+        markdownEmphasisRules,
+        "",
         "Produce EXACTLY one markdown section and nothing else.",
         "",
         "## TRENDS",
@@ -788,6 +804,8 @@ export function buildInsightsStagePrompts(
     ].join("\n");
 
     const sRisks = [
+        markdownEmphasisRules,
+        "",
         "Produce EXACTLY one markdown section and nothing else.",
         "",
         "## RISKS",
@@ -798,6 +816,8 @@ export function buildInsightsStagePrompts(
     ].join("\n");
 
     const sActions = [
+        markdownEmphasisRules,
+        "",
         "Produce EXACTLY one markdown section and nothing else.",
         "",
         "## RECOMMENDED ACTIONS",
@@ -1086,6 +1106,37 @@ export function buildHybridInsightsStagePrompts(
         ? `\nPRECEDENCE — the author's guidance below takes priority over the default format / time-scope / metric-direction contracts above. If they conflict, follow the author's rules verbatim. This includes number format (e.g. \`##.##%\` vs abbreviated), abbreviation convention (e.g. Roman M/MM/B for thousand/million/billion vs tech K/M/B), currency symbol, decimal precision, and any other formatting choice.\n\n[Author guidance]\n${authorGuidance!.trim()}`
         : "";
 
+    // Wave 43 — markdown emphasis contract (load-bearing for executive
+    // scannability). Live testing surfaced two bugs in HEADLINE / KPI
+    // SNAPSHOT bullet rendering:
+    //   1. Dimensional labels were getting bolded / heading-ified while the
+    //      numeric values stayed plain text — the opposite of what an
+    //      executive scanning the card needs.
+    //   2. Models drifted to `### Label` heading markup INSIDE bullet items,
+    //      which renders with heading-size font and breaks card layout
+    //      (mixed font sizes within one card).
+    //
+    // This contract bans heading markdown anywhere inside narrative /
+    // bullet output and codifies the bold-the-numbers, never-bold-the-
+    // labels pattern. Injected verbatim into HEADLINE+KPI, TRENDS, RISKS,
+    // RECOMMENDED ACTIONS, and every author-defined custom AI section
+    // (anything that emits paragraph or bullet narrative). The renderer
+    // ALSO defensively strips heading-prefixed bullets, so this is the
+    // belt-and-braces fix.
+    //
+    // Author-defined sections that intentionally use sub-headings (e.g.,
+    // a scorecard divided into "## Wins / ## Losses") are unaffected
+    // because the ban applies to bullet content + paragraph narrative,
+    // not to the section's TOP-level heading (which is always emitted
+    // BEFORE this contract takes effect — the heading is structural, not
+    // emphasis).
+    const markdownEmphasisRules = "FORMAT RULES (STRICT — output is rendered as markdown in a Power BI card):\n" +
+        "- Bold (**value**) every NUMERIC VALUE in the output: currencies, percentages, counts, ratios, growth rates. Bold the value AND its qualifier where it improves scannability (e.g., \"**$132,991.75**\" or \"**+12.4%**\" or \"**5,009 orders**\").\n" +
+        "- Do NOT bold dimensional labels (segment names, region names, category names, product names, time periods). They are context, not the headline data.\n" +
+        "- Do NOT use heading markdown (#, ##, ###, ####) inside bullet items, paragraphs, or ANYWHERE in this stage's output beyond the single section heading at the very top. Heading markup renders with larger font and breaks card layout. Use plain text or **bold** only for emphasis.\n" +
+        "- Bullet items must use plain \"- \" prefix. The label-then-data pattern is: \"- **Label:** body text with **bold numbers**\" — NOT \"### Label\" followed by body.\n" +
+        "- Inline bold using **text** only. No heading-style emphasis inside narrative or bullets.";
+
     // Stage 1 — universal: HEADLINE + KPI SNAPSHOT, domain-coloured, auto-bound.
     const sHeadlineKpi = [
         ...(kbBlock ? [kbBlock, ""] : []),
@@ -1098,6 +1149,9 @@ export function buildHybridInsightsStagePrompts(
         timeScope,
         metricDirection,
         authorPrecedence,
+        // Wave 43 — emphasis contract MUST be present for HEADLINE + KPI
+        // SNAPSHOT (the highest-visibility cards in the pipeline).
+        markdownEmphasisRules,
         "",
         "Produce EXACTLY two markdown sections in this order and nothing else.",
         "",
@@ -1148,6 +1202,10 @@ export function buildHybridInsightsStagePrompts(
         timeScope,
         metricDirection,
         authorPrecedence,
+        // Wave 43 — emphasis contract for trend bullets so direction
+        // magnitudes (e.g. **+12.4%**) get bolded instead of the metric
+        // name being heading-ified.
+        markdownEmphasisRules,
         "",
         "Produce EXACTLY one markdown section and nothing else.",
         "",
@@ -1196,6 +1254,13 @@ export function buildHybridInsightsStagePrompts(
             // convention (e.g., Roman M/MM/B) was honoured in universal
             // stages but silently ignored in custom sections.
             authorPrecedence,
+            // Wave 43 — emphasis contract for any custom AI section that
+            // emits paragraph or bullet narrative. Authors that intentionally
+            // use a sub-heading inside their custom prompt are unaffected
+            // (the contract bans heading markdown inside bullets/paragraphs;
+            // the section's own top-level heading is emitted BEFORE the
+            // body and isn't an emphasis device).
+            markdownEmphasisRules,
             "",
             "Produce EXACTLY one markdown section and nothing else.",
             "",
@@ -1229,6 +1294,9 @@ export function buildHybridInsightsStagePrompts(
         timeScope,
         metricDirection,
         authorPrecedence,
+        // Wave 43 — emphasis contract so each risk bullet's numeric
+        // magnitude gets bolded, not the risk label.
+        markdownEmphasisRules,
         "",
         "Produce EXACTLY one markdown section and nothing else.",
         "",
@@ -1313,6 +1381,9 @@ export function buildHybridInsightsStagePrompts(
         timeScope,
         metricDirection,
         authorPrecedence,
+        // Wave 43 — emphasis contract so action items bold their target
+        // numbers (e.g. "**1pp** margin lift") not the segment label.
+        markdownEmphasisRules,
         "",
         "Produce EXACTLY one markdown section and nothing else.",
         "",

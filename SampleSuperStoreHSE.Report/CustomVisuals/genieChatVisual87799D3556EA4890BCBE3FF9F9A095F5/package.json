@@ -1,0 +1,17 @@
+{
+		"version": "2.0.0.0",
+		"author": {"name":"UniBridge AI","email":"onerkm@gmail.com"},
+		"resources": [
+			{
+				"resourceId": "rId0",
+				"sourceType": 5,
+				"file": "resources/genieChatVisual87799D3556EA4890BCBE3FF9F9A095F5.pbiviz.json"
+			}
+		],
+		"visual": {"name":"dwdForBI","displayName":"UniBridge AI for Power BI","guid":"genieChatVisual87799D3556EA4890BCBE3FF9F9A095F5","visualClassName":"Visual","version":"2.0.0.0","description":"Plug-and-play universal AI bridge for Power BI — connects to Databricks Genie, Azure OpenAI, AWS Bedrock, and Microsoft Fabric MCP.","supportUrl":"https://github.com/onerkm-in/UniBridge-AI-for-PBI","gitHubUrl":"https://github.com/onerkm-in/UniBridge-AI-for-PBI"},
+		"metadata": {
+			"pbivizjson": {
+				"resourceId": "rId0"
+			}
+		}
+	}

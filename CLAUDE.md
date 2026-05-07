@@ -10,12 +10,28 @@ python scripts/llm_onboard.py --terse
 
 This prints, in one sweep:
 - Crash recovery context if the prior session didn't wrap up (git status, files changed since prior HEAD, latest HANDOVER block, IN PROGRESS tracker items).
-- The 10 canonical docs (CLAUDE.md, **AGENDA.md**, HANDOVER.md, README.md, all `docs/*.md`).
+- The canonical docs after the May 2026 consolidation: `CLAUDE.md`, `README.md`, and every `docs/*.md`. The active set is now ~14 files instead of 39 — see [`docs/INDEX.md`](docs/INDEX.md) for the full audience-routed map. The previously-separate root files `AGENDA.md`, `HANDOVER.md`, `SOLUTION_BLUEPRINT_V1.md`, and `databricks_genie_formatting_prompt.md` were merged/relocated into `docs/ROADMAP.md`, `docs/HANDOVER.md`, and `docs/AUTHOR_GUIDE.md` respectively.
 - The full auto-memory directory (Claude Code per-project memory — what was learned across sessions).
 - The last 40 lines of each proxy log (`proxy.out.log`, `proxy.err.log`, `feedback.log`).
 - The last 20 git commits.
 
 Mode flags: `--terse` (40-line caps per file), `--no-memory`, `--no-logs`, `--no-git`, `--paths-only`, `--goal "..."`.
+
+**Canonical docs after May 2026 consolidation (read these first):**
+1. [`README.md`](README.md) — front door, quick start, links
+2. [`CLAUDE.md`](CLAUDE.md) — this file (LLM session rules)
+3. [`docs/INDEX.md`](docs/INDEX.md) — master navigator, audience-routed
+4. [`docs/AUTHOR_GUIDE.md`](docs/AUTHOR_GUIDE.md) — operational combined doc (10 parts)
+5. [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — system topology + analytics knowledge base
+6. [`docs/ROADMAP.md`](docs/ROADMAP.md) — agenda + blueprint + wave specs + UX/narrative audits
+7. [`docs/HANDOVER.md`](docs/HANDOVER.md) — chronological session log (LIFO; relocated from root)
+8. [`docs/RELEASE.md`](docs/RELEASE.md) — release checklist + cumulative notes
+9. [`docs/CONTINUITY.md`](docs/CONTINUITY.md) — feedback tracker + stale-code + project memory + Copilot bootstrap
+10. [`docs/MASTER_GUIDE.md`](docs/MASTER_GUIDE.md) — forum-facing executive narrative (snapshot)
+11. [`docs/SECURITY_REVIEW.md`](docs/SECURITY_REVIEW.md) — standalone security audit
+12. [`docs/QUALITY_METHODOLOGY.md`](docs/QUALITY_METHODOLOGY.md) — honest statement of what we measure
+13. [`docs/ANALYTICS_DOMAIN_TAXONOMY.md`](docs/ANALYTICS_DOMAIN_TAXONOMY.md) — research bibliography (kept separate)
+14. [`docs/INSIGHTS_SECTION_TAXONOMY.md`](docs/INSIGHTS_SECTION_TAXONOMY.md) — research bibliography (kept separate)
 
 **Exit point:** before ending any meaningful work, run:
 
@@ -23,7 +39,7 @@ Mode flags: `--terse` (40-line caps per file), `--no-memory`, `--no-logs`, `--no
 python scripts/llm_wrapup.py --note "one-line summary of what shipped"
 ```
 
-The wrap-up script verifies HANDOVER.md was touched this session (and FEEDBACK_TRACKER.md if code changed), then marks `.dwd-session.state.json` complete. If checks fail, the script refuses to mark the session complete — the next session will then see it as crashed and pick up the in-flight context. Use `--force` only when you're knowingly skipping a doc update.
+The wrap-up script verifies `docs/HANDOVER.md` was touched this session (and `docs/CONTINUITY.md` Part 1 — the feedback tracker — if code changed), then marks `.dwd-session.state.json` complete. If checks fail, the script refuses to mark the session complete — the next session will then see it as crashed and pick up the in-flight context. Use `--force` only when you're knowingly skipping a doc update.
 
 State file `.dwd-session.state.json` is gitignored. Full doc list and crash-detection details are in [scripts/llm_onboard.py](scripts/llm_onboard.py).
 

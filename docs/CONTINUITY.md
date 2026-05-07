@@ -1,11 +1,26 @@
-# DwD AI Assistant for PBI — Feedback Tracker
+# PepPulse — Continuity & Session Bookkeeping (Consolidated)
+
+> **The operational session-to-session bookkeeping: feedback tracker (every BUG-NNN / IDEA-NNN), stale-code audit log, project-memory discovery doc, Copilot bootstrap prompt, and the Copilot scratchpad.**
+>
+> Audience: maintainers, contributing LLMs/agents, anyone picking up in-flight work.
+>
+> **Cross-references:** [`INDEX.md`](INDEX.md), [`HANDOVER.md`](HANDOVER.md), [`ROADMAP.md`](ROADMAP.md), [`AUTHOR_GUIDE.md`](AUTHOR_GUIDE.md), [`../CLAUDE.md`](../CLAUDE.md).
+
+
+---
+
+## Part 1 — Feedback Tracker — every BUG-NNN / IDEA-NNN with status
+
+*Source: `docs/FEEDBACK_TRACKER.md` — original title: "DwD AI Assistant for PBI — Feedback Tracker".*
+
+## DwD AI Assistant for PBI — Feedback Tracker
 
 > **Purpose**: Capture all feedback, bugs, and improvement ideas raised during testing sessions before any code changes are made.
 > **Updated**: 2026-05-02
 
 ---
 
-## 🟢 Session 53.AA close (2026-05-02) — IDEA-023 phase 3 (BackendFactory dispatch — plug-and-play architecturally complete)
+### 🟢 Session 53.AA close (2026-05-02) — IDEA-023 phase 3 (BackendFactory dispatch — plug-and-play architecturally complete)
 
 | ID | Title | Status |
 |---|---|---|
@@ -20,7 +35,7 @@
 
 ---
 
-## 🟢 Session 53.Z close (2026-05-02) — IDEA-023 phase 2 + UX trio (Expand-All / search / wider drawer) + iter harness mirror
+### 🟢 Session 53.Z close (2026-05-02) — IDEA-023 phase 2 + UX trio (Expand-All / search / wider drawer) + iter harness mirror
 
 | ID | Title | Status |
 |---|---|---|
@@ -40,7 +55,7 @@
 
 ---
 
-## 🟢 Session 53.Y close (2026-05-02) — Auto-retry + Export JSON + iter validation + cloud-rendering proof
+### 🟢 Session 53.Y close (2026-05-02) — Auto-retry + Export JSON + iter validation + cloud-rendering proof
 
 | ID | Title | Status |
 |---|---|---|
@@ -59,7 +74,7 @@
 
 ---
 
-## 🟢 Session 53.X close (2026-05-02) — AI Insights tab restructure + BackendAdapter spike + heading normalizer
+### 🟢 Session 53.X close (2026-05-02) — AI Insights tab restructure + BackendAdapter spike + heading normalizer
 
 | ID | Title | Status |
 |---|---|---|
@@ -87,7 +102,7 @@
 
 ---
 
-## 🟢 Session 53 close (2026-05-02) — Build unblock + doc-graph consolidation + close-out validation
+### 🟢 Session 53 close (2026-05-02) — Build unblock + doc-graph consolidation + close-out validation
 
 | ID | Title | Status |
 |---|---|---|
@@ -105,7 +120,7 @@
 
 ---
 
-## 🟢 Session 52 close (2026-05-01) — Codex Review #2 + R1/R2 + ECONNRESET
+### 🟢 Session 52 close (2026-05-01) — Codex Review #2 + R1/R2 + ECONNRESET
 
 | ID | Title | Status |
 |---|---|---|
@@ -136,13 +151,13 @@
 | **L2, L4** | Two renderer-only fixes (neutral pill for `▪`/`flat`; orphan-noun stripper after STRUCTURED_TABLE rows) | 🟡 Queued — pending sign-off |
 | **L5** | `Supplies` sub-category hallucination — needs data check, not code | 🟡 Investigation, not code |
 
-Full live-test reading + proposed fixes are in [`docs/FEEDBACK_BY_COPILOT.md`](FEEDBACK_BY_COPILOT.md) — newest entry at the bottom.
+Full live-test reading + proposed fixes are in [`docs/FEEDBACK_BY_COPILOT.md`](CONTINUITY.md) — newest entry at the bottom.
 
 ---
 
-## 🧪 Live-test feedback — Session 50 (closed by Session 52)
+### 🧪 Live-test feedback — Session 50 (closed by Session 52)
 
-### IDEA-039 — AI Insights gold-standard sprint (live-test driven, in flight)
+#### IDEA-039 — AI Insights gold-standard sprint (live-test driven, in flight)
 | Field | Detail |
 |---|---|
 | **Component** | `genieChatVisual/src/visual.tsx` (runInsights + trace pane), `genieChatVisual/src/visualHelpers.ts` (`buildHybridInsightsStagePrompts`, `inlineFormat`), `genieChatVisual/src/insightsCache.ts` (`buildInsightsCacheKey`), `genieChatVisual/src/settings.ts` (new `insightsDomainGuidance`, metric direction map), `scripts/smoke-full.ps1` (Phase 1 hurdle), PBIP `pg_genie_single` + `pg_supervisor` |
@@ -179,9 +194,9 @@ Full live-test reading + proposed fixes are in [`docs/FEEDBACK_BY_COPILOT.md`](F
 
 ---
 
-## 🧪 Live-test feedback — Session 49
+### 🧪 Live-test feedback — Session 49
 
-### TRIPWIRE — External LLM codebase sweep regression (2026-04-29)
+#### TRIPWIRE — External LLM codebase sweep regression (2026-04-29)
 | Field | Detail |
 |---|---|
 | **Component** | `visual.tsx`, `genie.ts`, `visual.less`, `visualHelpers.ts`, `insightsCache.ts`, `connectionMatrix.ts`, `progressVocab.ts` |
@@ -197,7 +212,7 @@ Full live-test reading + proposed fixes are in [`docs/FEEDBACK_BY_COPILOT.md`](F
 
 ---
 
-### IDEA-034 — Move stable formatting rules from renderer into stage prompts (parked, medium priority)
+#### IDEA-034 — Move stable formatting rules from renderer into stage prompts (parked, medium priority)
 | Field | Detail |
 |---|---|
 | **Component** | `genieChatVisual/src/visual.tsx` → `inlineFormat` (renderer regex layer), `genieChatVisual/src/visualHelpers.ts` → `buildInsightsStagePrompts` (stage prompt contracts) |
@@ -264,7 +279,7 @@ Not urgent. The code today works (vitest 645 / Sessions 49.1-49.3 ship the BUG-0
 
 ---
 
-### IDEA-033 — Setup tab is too clumsy/dense — slim, polish, cut friction; reconsider what should live in PBI format pane vs Setup
+#### IDEA-033 — Setup tab is too clumsy/dense — slim, polish, cut friction; reconsider what should live in PBI format pane vs Setup
 | Field | Detail |
 |---|---|
 | **Component** | `genieChatVisual/src/setupStep5.tsx` (Step 5 redesign), `setupStep5Guided.tsx` (Guided wizard), `setupStep5SectionG.tsx` (Section G), `genieChatVisual/style/visual.less` (entire setup-tab styling), `visual.tsx` SetupPanel + SetupEditFlow + SummaryView |
@@ -359,7 +374,7 @@ This is **high but not a merge-blocker.** The current Step 5 *works*; it just do
 
 ---
 
-### IDEA-032 — Move Insights "Continue in Chat" follow-up suggestions into the Chat tab's "Try asking" strip
+#### IDEA-032 — Move Insights "Continue in Chat" follow-up suggestions into the Chat tab's "Try asking" strip
 | Field | Detail |
 |---|---|
 | **Component** | `genieChatVisual/src/visual.tsx` (Insights pane footer block + Chat pane "Try asking" suggestion strip), `insightsFollowUps` state, `INSIGHTS_PROMPT_SUGGESTIONS` |
@@ -417,7 +432,7 @@ Below BUG-017 (which is the actual functional problem) but above IDEA-031 (which
 
 ---
 
-### BUG-017 — Insights → Chat handoff loses context, "Continue in Chat" follow-up answers without insights grounding
+#### BUG-017 — Insights → Chat handoff loses context, "Continue in Chat" follow-up answers without insights grounding
 | Field | Detail |
 |---|---|
 | **Component** | `genieChatVisual/src/visual.tsx` (Insights → Chat tab handoff, follow-up suggestion handler), `genieChatVisual/src/genie.ts` (conversation continuity), `proxy/server.js` (conversation context propagation) |
@@ -465,7 +480,7 @@ This is the most user-visible quality-degradation issue we've seen so far in the
 
 ---
 
-### BUG-016 — AI Insights narrative: trend-arrow / number / period highlighting is over-eager and miscoloured
+#### BUG-016 — AI Insights narrative: trend-arrow / number / period highlighting is over-eager and miscoloured
 | Field | Detail |
 |---|---|
 | **Component** | `genieChatVisual/src/visual.tsx` → `renderNarrative` / `inlineFormat` (the markdown renderer that decorates ▲/▼ arrows + percentages + period mentions inside narrative text) |
@@ -519,7 +534,7 @@ This is one step worse than IDEA-031 (cosmetic) — the visual is **representing
 
 ---
 
-### IDEA-031 — AI Insights header is space-hungry: tighten "Adjust summary" + "Done · Step 5 of 5" rows
+#### IDEA-031 — AI Insights header is space-hungry: tighten "Adjust summary" + "Done · Step 5 of 5" rows
 | Field | Detail |
 |---|---|
 | **Component** | `genieChatVisual/src/visual.tsx` (AI Insights pane header), `genieChatVisual/src/progressIndicator.tsx`, `genieChatVisual/style/visual.less` |
@@ -559,9 +574,9 @@ Not a blocker for merge — visual works correctly. But it directly degrades the
 
 ---
 
-## 💡 Ideas — Active
+### 💡 Ideas — Active
 
-### IDEA-022 — Setup Step 5 redesign: feature gate · self-documenting fields · Guided wizard · Genie-space sync
+#### IDEA-022 — Setup Step 5 redesign: feature gate · self-documenting fields · Guided wizard · Genie-space sync
 | Field | Detail |
 |---|---|
 | **Component** | `genieChatVisual/src/setupStep5.tsx` (new), `setupStep5Guided.tsx` (new), `setupStep5SectionG.tsx` (new), `setupStep5Validation.ts` (new), `genieSpaceTypes.ts` (new), `genieSpaceSync.ts` (new), `proxy/server.js` (new routes) |
@@ -602,9 +617,9 @@ Session 47 exposed all 70 operational fields in Step 5 but the form was flat —
 
 ---
 
-## 🐛 Bugs
+### 🐛 Bugs
 
-### BUG-015 — Cost-bearing proxy routes open even when sharedKey was configured
+#### BUG-015 — Cost-bearing proxy routes open even when sharedKey was configured
 | Field | Detail |
 |---|---|
 | **Component** | `proxy/server.js` → middleware mounting block |
@@ -639,7 +654,7 @@ app.use('/history',                           sharedKeyMiddleware);
 
 ---
 
-### BUG-014 — Setup configuration disappears when switching Dev-Tools tabs
+#### BUG-014 — Setup configuration disappears when switching Dev-Tools tabs
 | Field | Detail |
 |---|---|
 | **Component** | `genieChatVisual/src/visual.tsx` → `SetupPanel` inside Developer Tools modal |
@@ -666,7 +681,7 @@ Two-part fix in Session 32:
 
 ---
 
-### BUG-001 — Copy Button Disabled Even When Content is Visible
+#### BUG-001 — Copy Button Disabled Even When Content is Visible
 | Field | Detail |
 |---|---|
 | **Component** | `genieChatVisual/src/visual.tsx` → AI Insights panel → Copy button |
@@ -686,7 +701,7 @@ The button's `disabled` condition checked `insightsResult.status !== "COMPLETED"
 
 ---
 
-### BUG-002 — AI Insights Failed: Request failed with status 0
+#### BUG-002 — AI Insights Failed: Request failed with status 0
 | Field | Detail |
 |---|---|
 | **Component** | AI Insights → Proxy connection · `genieChatVisual/src/genie.ts` (XHR error message) · `genieChatVisual/src/visual.tsx` (auto health probe + ProxyStatusBanner) |
@@ -722,7 +737,7 @@ node proxy/server.js
 
 ---
 
-### BUG-003 — System Prompt Leaking into AI Insights HEADLINE Section
+#### BUG-003 — System Prompt Leaking into AI Insights HEADLINE Section
 | Field | Detail |
 |---|---|
 | **Component** | `proxy/server.js` → poll handler |
@@ -735,7 +750,7 @@ Added `normalizeGenieResponse(data)` in `proxy/server.js` that rewrites `data.co
 
 ---
 
-### Original BUG-003 description (kept for context)
+#### Original BUG-003 description (kept for context)
 
 **Description**  
 The AI Insights panel consistently shows the full system prompt as the HEADLINE content instead of an AI-generated response. This happens on every refresh — it is not a transient error.
@@ -852,7 +867,7 @@ This is correct defensive design. The prompt structure itself is not the bug —
 
 
 
-### DATA-001 — Category Field Missing in PBI Visuals
+#### DATA-001 — Category Field Missing in PBI Visuals
 | Field | Detail |
 |---|---|
 | **Component** | `PBI/DwD_PBI_Demo.SemanticModel` → `DimProduct` table |
@@ -879,9 +894,9 @@ Session 9's Hybrid Schema refactoring (`sql/02_hybrid_schema.sql`) moved `catego
 
 ---
 
-## 💡 Improvement Ideas
+### 💡 Improvement Ideas
 
-### IDEA-001 — Better "Proxy Offline" Error Message
+#### IDEA-001 — Better "Proxy Offline" Error Message
 | Field | Detail |
 |---|---|
 | **Component** | Visual UI — connection error handling |
@@ -893,7 +908,7 @@ When the proxy is unreachable, the visual logs "Request failed with status 0" wh
 
 ---
 
-### IDEA-002 — Auto Health Check for Proxy on Visual Load
+#### IDEA-002 — Auto Health Check for Proxy on Visual Load
 | Field | Detail |
 |---|---|
 | **Component** | `proxy/server.js` / Visual startup |
@@ -904,7 +919,7 @@ The visual could send a lightweight `GET /health` ping on load and display a sof
 
 ---
 
-### BUG-004 — Header Elements Overlapping on Small Widths
+#### BUG-004 — Header Elements Overlapping on Small Widths
 | Field | Detail |
 |---|---|
 | **Component** | `style/visual.less` → `.gn-header` |
@@ -924,7 +939,7 @@ The header flexbox uses `flex: 1` for both `.gn-header-left` and `.gn-header-rig
 
 ---
 
-### BUG-005 — Trend Pills (Increase/Decrease) Lacking Light Theme Styles
+#### BUG-005 — Trend Pills (Increase/Decrease) Lacking Light Theme Styles
 | Field | Detail |
 |---|---|
 | **Component** | `style/visual.less` → `.gn-trend-pill` |
@@ -945,7 +960,7 @@ The `.gn-trend-up` and `.gn-trend-down` classes are currently nested entirely in
 
 ---
 
-### BUG-006 — Stale Confidence Score Displayed After Request Failure
+#### BUG-006 — Stale Confidence Score Displayed After Request Failure
 | Field | Detail |
 |---|---|
 | **Component** | `src/visual.tsx` → `confidenceLog` state |
@@ -969,7 +984,7 @@ vitest 354/354 green. The cumulative `confidenceLog` is preserved (so successful
 
 ---
 
-### BUG-007 — Visual Header Title & Subtitle are Hardcoded / Missing Sync
+#### BUG-007 — Visual Header Title & Subtitle are Hardcoded / Missing Sync
 | Field | Detail |
 |---|---|
 | **Component** | `src/visual.tsx` → `.gn-header` |
@@ -990,7 +1005,7 @@ The title text is a hardcoded string literal in `visual.tsx`. The layout does no
 
 ---
 
-### IDEA-003 — Merge Information Icon into Connection Pill
+#### IDEA-003 — Merge Information Icon into Connection Pill
 | Field | Detail |
 |---|---|
 | **Component** | `src/visual.tsx` → `.gn-header-right` |
@@ -1008,7 +1023,7 @@ To simplify the header and reduce horizontal space consumption, the separate "(i
 
 ---
 
-### IDEA-004 — Simplify Landing Page (Remove Hero Logo/Title)
+#### IDEA-004 — Simplify Landing Page (Remove Hero Logo/Title)
 | Field | Detail |
 |---|---|
 | **Component** | `src/visual.tsx` → `WelcomeSection` |
@@ -1025,7 +1040,7 @@ The landing page for the Chat tab contains a large logo, assistant name, and rol
 
 ---
 
-### IDEA-005 — Evaluate/Remove Internal Guided Filters
+#### IDEA-005 — Evaluate/Remove Internal Guided Filters
 | Field | Detail |
 |---|---|
 | **Component** | `src/visual.tsx` → `.gn-filters-section` |
@@ -1043,7 +1058,7 @@ The visual currently includes an internal "Filters" section that renders dropdow
 
 ---
 
-### IDEA-006 — Replace Static "Quick Start/Try Asking" with Dynamic Questions
+#### IDEA-006 — Replace Static "Quick Start/Try Asking" with Dynamic Questions
 | Field | Detail |
 |---|---|
 | **Component** | `proxy/server.js` `/assistant/home` · `proxy/config.example.json` per-profile field |
@@ -1071,7 +1086,7 @@ The static "Quick Start" and "Try Asking" sections on the Chat landing page are 
 
 ---
 
-### IDEA-007 — Adaptive Typography and Sizing Controls
+#### IDEA-007 — Adaptive Typography and Sizing Controls
 | Field | Detail |
 |---|---|
 | **Component** | `settings.ts` & `visual.less` |
@@ -1089,7 +1104,7 @@ The visual needs to handle a wide range of sizes (from full-page to small sideba
 
 ---
 
-### BUG-008 — Ineffective Header Wrapping in Narrow Views
+#### BUG-008 — Ineffective Header Wrapping in Narrow Views
 | Field | Detail |
 |---|---|
 | **Component** | `visual.less` → `.gn-header` |
@@ -1106,7 +1121,7 @@ In narrow Power BI visual panes, the header wraps in a way that looks "not very 
 
 ---
 
-### BUG-009 — Chat History Save Failure (Supervisor Mode)
+#### BUG-009 — Chat History Save Failure (Supervisor Mode)
 | Field | Detail |
 |---|---|
 | **Component** | `proxy/server.js` → `POST /history` and `GET /history` · `pickHistoryProfile` helper · `genieChatVisual/src/visual.tsx` (WARN message) |
@@ -1138,7 +1153,7 @@ Likely one of:
 
 ---
 
-### BUG-010 — Genie Clarifying Follow-up Questions Appearing in AI Insights
+#### BUG-010 — Genie Clarifying Follow-up Questions Appearing in AI Insights
 | Field | Detail |
 |---|---|
 | **Component** | `genieChatVisual/src/visualHelpers.ts` → `stripClarifyingQuestions` + `visual.tsx` insights intake |
@@ -1154,7 +1169,7 @@ Genie's AI Insights output included conversational clarifying questions (e.g. *"
 
 ---
 
-### BUG-011 — AI Insights Re-runs on Every Page Switch / Theme Apply
+#### BUG-011 — AI Insights Re-runs on Every Page Switch / Theme Apply
 | Field | Detail |
 |---|---|
 | **Component** | `genieChatVisual/src/insightsCache.ts` (new) + `visual.tsx` auto-fire effect |
@@ -1170,7 +1185,7 @@ Two-tier cache (`insightsCache.ts`) — module-level Map for instant in-session 
 
 ---
 
-### IDEA-008 — Route Genie Clarifying Questions to Chat Follow-ups
+#### IDEA-008 — Route Genie Clarifying Questions to Chat Follow-ups
 | Field | Detail |
 |---|---|
 | **Component** | `genieChatVisual/src/visualHelpers.ts` `extractAndStripClarifiers` · `genieChatVisual/src/visual.tsx` (Insights follow-up chip strip + Chat trailing-clarifier extraction) |
@@ -1196,7 +1211,7 @@ Currently `stripClarifyingQuestions` (BUG-010 fix) drops Genie's clarifying ques
 
 ---
 
-### BUG-012 — "Direct" connection mode is currently dead code (always uses proxy)
+#### BUG-012 — "Direct" connection mode is currently dead code (always uses proxy)
 | Field | Detail |
 |---|---|
 | **Component** | `genieChatVisual/src/genie.ts` → `getBaseUrl()` and `request()` |
@@ -1232,7 +1247,7 @@ Don't package or test the visual until pending step 1 (poll branch) lands — Di
 
 ---
 
-### BUG-013 — Supervisor fusion output leaks "Genie space" jargon and internal profile keys
+#### BUG-013 — Supervisor fusion output leaks "Genie space" jargon and internal profile keys
 | Field | Detail |
 |---|---|
 | **Component** | `proxy/server.js` → `synthesizeSupervisorAnswer` (synthesis prompt + source blocks) + `proxy/config.example.json` (new optional `displayName` / `dataDomain` per profile) + `genieChatVisual/src/genie.ts` → `AssistantProfileMetadata` + `genieChatVisual/src/visual.tsx` → SetupPanel profile dropdown |
@@ -1258,7 +1273,7 @@ Restarted local proxy and ran a real multi-space supervisor question end-to-end 
 
 ---
 
-### Original BUG-013 description (kept for context)
+#### Original BUG-013 description (kept for context)
 
 **Description (user-observed)**
 The supervisor's fused executive summary still talks like an internal monitoring dashboard:
@@ -1322,7 +1337,7 @@ The supervisor pitch is "board-level synthesis." Leaking the system topology int
 
 ---
 
-### IDEA-012 — Move Operational Genie Configuration into an In-Visual Setup Screen
+#### IDEA-012 — Move Operational Genie Configuration into an In-Visual Setup Screen
 | Field | Detail |
 |---|---|
 | **Component** | `genieChatVisual/capabilities.json` + `genieChatVisual/src/settings.ts` + `genieChatVisual/src/visual.tsx` + `proxy/server.js` profile discovery |
@@ -1400,7 +1415,7 @@ The current "Proxy Profile Name" text box is blind. The proxy already knows prof
 
 ---
 
-### IDEA-014 — SetupPanel Validation Flow Phase 2
+#### IDEA-014 — SetupPanel Validation Flow Phase 2
 | Field | Detail |
 |---|---|
 | **Component** | `genieChatVisual/src/genie.ts` + `genieChatVisual/src/visual.tsx` |
@@ -1423,7 +1438,7 @@ Added 4 `genie.test.ts` cases covering proxy start/poll, direct REST start/poll,
 
 ---
 
-### IDEA-011 — Scale multi-space from 4 to up to 10 with an "Additional Genie Spaces" picker
+#### IDEA-011 — Scale multi-space from 4 to up to 10 with an "Additional Genie Spaces" picker
 | Field | Detail |
 |---|---|
 | **Component** | `genieChatVisual/capabilities.json` + `genieChatVisual/src/settings.ts` + `genieChatVisual/src/visual.tsx` (active-space resolver) + format-pane UX |
@@ -1479,7 +1494,7 @@ Going from 4 to 10 spaces is mostly mechanical, but the format-pane UX choice (A
 
 ---
 
-### IDEA-015 — Guided Proxy Setup in UniBridge Setup
+#### IDEA-015 — Guided Proxy Setup in UniBridge Setup
 | Field | Detail |
 |---|---|
 | **Component** | `genieChatVisual/src/visual.tsx` SetupPanel + ProxyStatusBanner + `genieChatVisual/src/genie.ts` checkProxyHealth + `proxy/server.js` /health and /assistant/profiles |
@@ -1526,7 +1541,7 @@ Proxy configuration is central to UniBridge AI, but the current Setup panel pres
 
 ---
 
-### IDEA-041 — Per-question Genie Mode toggle (Chat vs Agent)
+#### IDEA-041 — Per-question Genie Mode toggle (Chat vs Agent)
 | Field | Detail |
 |---|---|
 | **Component** | `genieChatVisual/src/genie.ts` request shape + `proxy/server.js` request forwarding + `setupStep5.tsx` UI toggle |
@@ -1554,7 +1569,7 @@ The mode is currently set in the Genie space's own configuration in Databricks; 
 
 ---
 
-### IDEA-016 — Lean Proxy + Dynamic Profile Registry
+#### IDEA-016 — Lean Proxy + Dynamic Profile Registry
 | Field | Detail |
 |---|---|
 | **Component** | `proxy/server.js` profile loading/routing + future registry storage |
@@ -1607,7 +1622,7 @@ Onboarding a new project should become low-code/no-code: add or publish a profil
 
 ---
 
-### IDEA-020 — Unified Progress Indicator + friendly step vocabulary (closes BUG-013 generically)
+#### IDEA-020 — Unified Progress Indicator + friendly step vocabulary (closes BUG-013 generically)
 | Field | Detail |
 |---|---|
 | **Component** | `genieChatVisual/src/progressVocab.ts` (NEW) · `progressIndicator.tsx` (NEW) · `visual.tsx` (Insights + Chat + Supervisor wiring) · `proxy/server.js` (NDJSON helper events + profile `displayName` + `dataDomain`) · `proxy/config.example.json` |
@@ -1665,7 +1680,7 @@ The visual has four different loading vocabularies today (AI Insights stage card
 
 ---
 
-### IDEA-018 — Per-mode demo pages in DwD_PBI_Demo (Databricks-first closeout)
+#### IDEA-018 — Per-mode demo pages in DwD_PBI_Demo (Databricks-first closeout)
 | Field | Detail |
 |---|---|
 | **Component** | `PBI/DwD_PBI_Demo.Report/` (PBIP report layout + visual instances) |
@@ -1701,7 +1716,7 @@ The demo PBIP today has three visual instances (`dwd_genie_single`, `dwd_genie_m
 
 ---
 
-### IDEA-019 — Azure OpenAI + AWS Bedrock demo pages (after Databricks closeout)
+#### IDEA-019 — Azure OpenAI + AWS Bedrock demo pages (after Databricks closeout)
 | Field | Detail |
 |---|---|
 | **Component** | `PBI/DwD_PBI_Demo.Report/` + `proxy/config.json` (real endpoints) |
@@ -1730,7 +1745,7 @@ The proxy already has Azure OpenAI and Bedrock route handlers (Sessions 5 / 5a).
 
 ---
 
-### IDEA-017 — Split Connection Mode into Transport + Backend (intuitive Setup form)
+#### IDEA-017 — Split Connection Mode into Transport + Backend (intuitive Setup form)
 | Field | Detail |
 |---|---|
 | **Component** | `genieChatVisual/src/connectionMatrix.ts` (NEW) · `genieChatVisual/src/visual.tsx` (SetupEditFlow) · `genieChatVisual/style/visual.less` |
@@ -1748,7 +1763,7 @@ The proxy already has Azure OpenAI and Bedrock route handlers (Sessions 5 / 5a).
 
 ---
 
-### IDEA-017 (original design + plan, kept for context)
+#### IDEA-017 (original design + plan, kept for context)
 | Field | Detail |
 |---|---|
 | **Component** | `genieChatVisual/src/settings.ts` · `capabilities.json` · `genieChatVisual/src/visual.tsx` (SetupPanel) |
@@ -1852,7 +1867,7 @@ Existing `connectionMode = "supervisor" | "azure-openai" | ...` PBIP files keep 
 
 ---
 
-### IDEA-010 — Add Node engines constraint + Node 24 refusal in build.ps1
+#### IDEA-010 — Add Node engines constraint + Node 24 refusal in build.ps1
 | Field | Detail |
 |---|---|
 | **Component** | `genieChatVisual/package.json` (engines field) + `build.ps1` |
@@ -1871,7 +1886,7 @@ Existing `connectionMode = "supervisor" | "azure-openai" | ...` PBIP files keep 
 
 ---
 
-### IDEA-009 — Configurable AI Insights Cache TTL
+#### IDEA-009 — Configurable AI Insights Cache TTL
 | Field | Detail |
 |---|---|
 | **Component** | `genieChatVisual/src/settings.ts` (InsightsGroup `insightsCacheTtlMinutes`) + `insightsCache.ts` (TTL parameter on read/write/prune) + `capabilities.json` |
@@ -1898,29 +1913,578 @@ The AI Insights cache currently uses a hardcoded 30-min TTL. Some tenants will w
 
 ---
 
-### Session 2026-04-25 (Updated)
+#### Session 2026-04-25 (Updated)
 - Identified and logged BUG-004/008 (Header), BUG-005 (Trends), BUG-006 (Confidence), BUG-007 (Title sync), BUG-009 (History).
 - Added IDEA-003 (Merge Info), IDEA-004 (Clean Landing), IDEA-005 (Filters), IDEA-006 (Dynamic Suggestions), IDEA-007 (Adaptive sizing).
 - Reverted experimental code changes to maintain documentation-first process.
 - Confirmed "Status 0" (BUG-002) is persistent and timing (~2s) points to Windows IPv6 loopback behavior.
 - Traced BUG-003 (System prompt leak) to proxy-side response mapping.
 
-### Session 2026-04-26 (Session 23)
+#### Session 2026-04-26 (Session 23)
 - ✅ FIXED BUG-003 (system prompt leak) via `normalizeGenieResponse` in proxy poll handler.
 - ✅ FIXED BUG-010 (clarifying follow-ups in Insights) via `stripClarifyingQuestions` at insights intake.
 - ✅ FIXED BUG-011 (visual re-runs on page-switch / theme apply) via two-tier `insightsCache.ts` (memory + localStorage, 30-min TTL).
 - Added IDEA-008 (route clarifiers to Chat follow-ups) and IDEA-009 (configurable cache TTL).
 - Validation: vitest 338/338 · proxy jest 62/62 · tsc + lint clean · `.\build.ps1` PASS.
 
-### Session 2026-04-26 (Session 24)
+#### Session 2026-04-26 (Session 24)
 - ✅ FIXED BUG-012 — Direct mode revived. `genie.ts` now does true browser → Databricks Genie REST with PAT for dev / lower envs.
 - ✅ FIXED IDEA-010 — `engines: ">=18 <23"` in package.json + Node 24 refusal in `build.ps1`.
 - Sharpened CLAUDE.md tripwire (Node 18–22 supported; Node 24+ crashes; Node 22 NOT broken).
 - Validation: vitest 354/354 · proxy jest 62/62 · tsc + lint clean · `.\build.ps1` PASS · `.pbiviz` 196.6 KB.
 
-### Session 2026-04-26 (Session 27 planning)
+#### Session 2026-04-26 (Session 27 planning)
 - Added IDEA-012 — move operational Genie configuration into an in-visual Setup tab.
 - Product direction: Power BI format pane keeps Appearance + Header & Layout; Setup access is toggled from the format pane and opened from the Connected/status capsule.
 - Credential decision: PAT/shared-secret fields stay available to report authors/developers, masked by default with reveal toggles.
 - Proxy direction: add safe profile discovery so authors can select configured proxy profiles instead of typing blind keys.
 - First implementation slice: `showSetupAccess` setting added, gated read-only Setup tab shell added to Developer Tools, visual tests 362/362, `.\build.ps1` PASS.
+
+
+---
+
+## Part 2 — Stale Code Log — audit-only cleanup candidates
+
+*Source: `docs/STALE_CODE_LOG.md` — original title: "Stale Code Log — Session 56 (audit-only, no edits)".*
+
+## Stale Code Log — Session 56 (audit-only, no edits)
+
+> NOTE: This file is for human review during integration cleanup.
+> Items here are CANDIDATES for removal — verify each before deleting.
+> Do NOT remove anything that test suites reference (rename instead).
+
+Scope: visual.tsx, setupStep5.tsx, settings.ts, contextBuilder.ts, visualHelpers.ts, visual.less, proxy/server.js. Method: cross-file grep for symbol usage, class-name usage, and dead-flag patterns. Tests/dist not consulted — items marked "Verify with grep" must be checked against `genieChatVisual/tests/` before removal.
+
+### A. Imported but unused symbols
+
+| File:Line | Symbol | Notes |
+|---|---|---|
+| visual.tsx:32 | `getKBChatHint` | 0 references in visual.tsx body. Used only in visualHelpers.ts. Safe to drop from this import. |
+| visual.tsx:32 | `parseOrgRules` | 0 references in visual.tsx body. Safe to drop from this import. |
+| visual.tsx:18 | `GenieClient` | Comment claims "kept for backwards-compat type hint at one call site" — grep finds 0 type usages in visual.tsx (only comment mentions on lines 508/510). Verify with grep — fix comment or drop import. |
+| visualHelpers.ts:178 | `fallbackCopy` | `export const fallbackCopy = execCommandCopy;` — 0 importers in src/. Verify with grep against tests/. |
+| visualHelpers.ts:118 | `getActiveFormatRules` | Counterpart to `setActiveFormatRules` (which has consumers). Getter has 0 consumers in src/. Verify with grep against tests/. |
+| visualHelpers.ts:1460 | `stripClarifyingQuestions` | Comment at 1427 says questions are no longer dropped. 0 callers in src/. Verify with grep against tests/. |
+
+### B. Dead React branches
+
+| File:Line | What | Notes |
+|---|---|---|
+| setupStep5.tsx:2047 | `{(false as boolean) && (<SetupStep5Guided ... />)}` | Explicit dead branch. Comment 2044-2046 says "kept as code for future first-run wizard optionality". Removing this orphans the entire `setupStep5Guided.tsx` module. Decision: keep or delete based on product intent. |
+| setupStep5.tsx:1644-1646 | `const mode: Step5Mode = "advanced"; const setMode = (_next) => {/* no-op */}; const switchMode = (next) => setMode(next);` | `mode` hard-coded; `setMode` no-op. The `display:` ternary at line 2068 always evaluates true. Once Guided is fully retired the whole `mode/Step5Mode` machinery collapses. |
+| setupStep5.tsx:2023 | `void setDraftField; // reserved for future targeted setters` | Explicit "reserved for future" hint. Safe to remove unless wired up before deploy. |
+| genie.ts:759-761 (out of primary scope) | `void onPhase1; void onPhase2; void payload;` | Same pattern — "future enhancement; left unwired for now". Flagged. |
+
+### C. Settings persisted but never consumed
+
+No outright orphan settings fields detected. Every key in `GenieVisualSettings` is read by at least one of {visual.tsx, visualHelpers.ts, themeConfig.ts, setupDraft.ts}. Items to verify:
+
+| File:Line | Field | Notes |
+|---|---|---|
+| settings.ts:139-142 | `insightsHeadlineOverride / insightsTrendsOverride / insightsRisksOverride / insightsActionsOverride` | All 4 round-tripped through settings/setupDraft/setupStep5 (131 references across 7 files). Verify each is actually substituted into its corresponding stage in `buildHybridInsightsStagePrompts` — if any one of the 4 isn't read, that's a settings bug, not stale code. |
+| settings.ts:233 | `lastSpaceSyncAt` | Persisted as epoch-ms. Verify it is displayed by setupStep5SectionG. Cost is near-zero if write-only. |
+| settings.ts:223 | `showSetupAccess` | Defined and round-tripped; not directly grepped to a header/Setup-cog visibility consumer in visual.tsx during this pass. Verify with grep. |
+
+### D. CSS classes defined but unreferenced
+
+Spot-checked `.gn-*` selectors against `genieChatVisual/src/**/*.tsx`. No definitive orphan classes proven during this pass — every selector spot-checked had at least one tsx consumer (`gn-fusion-pending` v.tsx:3186, `gn-multi-pane` v.tsx:2998, `gn-route-label/-meta` v.tsx:4194/4307, `gn-history-*` v.tsx:2882-2940, `gn-snapshot-*` v.tsx:4099-4101, `gn-affinity-*` setupStep5 affinity wiring, etc.).
+
+| File:Line (less) | Class | Notes |
+|---|---|---|
+| visual.less:1717 | `.gn-chart-meta` | Not seen in spot-search of visual.tsx; chart header was simplified Session 50+. Verify with grep. |
+
+Recommendation: a focused full sweep with a one-off script (every `^\.gn-` selector vs full `src/` tree) before final cleanup. No high-confidence removals from this audit.
+
+### E. Stale comments / TODO references to past sessions
+
+Comments in production source still reference old Sessions despite the policy that "LIFO HANDOVER entries are never edited" — the source-comment policy is different. These are cosmetic but inflate code-archaeology cost.
+
+| File:Line | Quote (abridged) |
+|---|---|
+| visual.tsx:1840, 1856, 1928, 4740, 4904 | "Session 53.X — auto-retry…", "L13 (Session 56)…", "Session 53 — normalise…", "Session 56 — pills are now ON…", "Session 56 perf hot-spot fix (sub-agent #9 A1)…" |
+| visual.tsx:5322-5325 | Move-pointer comment "STRUCTURED_LIST_SECTIONS, … now live in `./rendering/contentSanitizer` (H1 split, Codex Review)." Useful immediately post-refactor; dead weight at deploy. |
+| setupStep5.tsx:609, 843, 978, 1163, 1547, 1639-1647, 1651-1661, 2031-2034, 2044-2046, 2250 | Multiple "Session 53 / Session 53.AB / Session 53.X / Session 53.Y / IDEA-043 (Session 56)" framing. |
+| settings.ts:132, 543 | "IDEA-043 (Session 56) — universal-stage visibility…" |
+| contextBuilder.ts:45-54, 137-145, 199-203 | "Session 56 watchdog fix / principle (per user direction)…" |
+
+Recommendation: a single pre-deploy regex sweep replacing `Session 5\d[\.A-Z]*\s*[—-]\s*` and `\(?IDEA-0\d\d\)?\s*\(?Session 5\d\)?\s*[—-]?\s*` with empty string would de-personalise comments without changing behavior. Keep functional rationale; drop session anchors.
+
+Risk: HANDOVER.md and other docs/*.md are out of audit scope and intentionally LIFO-preserved — do not touch.
+
+### F. Debug code / console.log statements
+
+Visual code is clean — only 2 `console.error` calls in visual.tsx (lines 427 and 3446), both legitimate error reporting.
+
+The proxy is the noisy module — ~30 `console.log` calls in `proxy/server.js`:
+
+| Lines | Category | Recommendation |
+|---|---|---|
+| 320, 471, 479, 671, 683, 685, 698, 700, 836, 1034, 1076, 1105, 1136, 1180, 1410, 1436, 1594, 1619, 1731, 1755, 2472, 2543, 2592, 2690 | Per-request operational logs (`[space-fetch]`, `[start]`, `[send]`, `[poll]`, `[history]`, `[openai/start]`, `[bedrock/start]`, `[supervisor/...]`) | Server-ops logs — typical for an Express service. Keep, but consider funnelling through a single `audit()` helper (line 836 already does this for `[audit]`) so verbosity becomes one toggle for production. |
+| 2748-2774 | Startup banner + security warning ("⚠ Security: N profile(s) using user PAT…") | Important operator output. Keep. |
+
+No `console.debug`, `debugger`, or `// DEBUG:` markers in any audited file. No `TODO/FIXME/XXX/HACK` markers in visual.tsx, settings.ts, contextBuilder.ts, visualHelpers.ts, or proxy/server.js.
+
+### G. Test fixtures with outdated data shapes
+
+Out of scope for this audit (tests excluded by instruction). Two production-side hooks suggest a fixture audit is warranted:
+
+- visualHelpers.ts:2012 `isCalendarYear` — only consumer in same file. If a test still treats it as a public formatter contract, that is real coverage. No action.
+- proxy/server.js:1875 `LEGACY_DEMO_SCHEMAS` and 2194 `LEGACY_DEMO_SYNTHETIC_FIELDS` — explicitly named "legacy". Per CLAUDE.md, the `SampleSuperStoreAnalysis.Report` and `SampleSuperStoreHSE.Report` PBIPs were retired Session 50 (only `PBI/DwD_PBI_Demo.Report/` is active). If no live profile name maps to those keys, both LEGACY_DEMO_* constants and their helpers (lines ~1917-1932 and 2200-2215) can be deleted. Verify against `proxy/config.example.json`.
+
+### H. Legacy code paths (kept for back-compat but no callers found)
+
+| File:Line | Path | Notes |
+|---|---|---|
+| proxy/server.js:1875-1932 | `LEGACY_DEMO_SCHEMAS` + fallback resolver | See section G — verify against current profiles before removing. |
+| proxy/server.js:2193-2215 | `LEGACY_DEMO_SYNTHETIC_FIELDS` | Same as above. |
+| proxy/server.js:2651 | "Mosaic legacy output → data.output.content" branch in supervisor response normaliser | Likely still needed — Databricks Mosaic AI sometimes returns this older shape. Keep — no good way to know upstream version. |
+| visualHelpers.ts:178 | `fallbackCopy` alias | See section A. Verify with grep against tests/. |
+| visualHelpers.ts:118 | `getActiveFormatRules` | See section A. Verify with grep against tests/. |
+| visualHelpers.ts:1460 | `stripClarifyingQuestions` | See section A. |
+| Multiple sites in visual.tsx/visualHelpers.ts | `legacyMetricDirectionRules?: string` (passed through `InsightsRenderOptions`) | Bridge field for back-compat free-text metric-direction rules. Live (visual.tsx:2824, visualHelpers.ts:5258/5429/5489). Keep — PBIPs in the wild may still use it. Document in deprecation roadmap. |
+| visual.tsx:18 | `GenieClient` import comment "kept for backwards-compat type hint at one call site" | The "one call site" claim is not borne out by grep. Either delete the import or fix the comment. |
+
+### Summary — recommended cleanup order
+
+Highest-confidence (small, safe, mechanical):
+1. Drop unused imports `getKBChatHint`, `parseOrgRules` (visual.tsx:32) and `GenieClient` (visual.tsx:18 — verify the comment claim first).
+2. Delete the `(false as boolean) && <SetupStep5Guided>` branch (setupStep5.tsx:2047) once product confirms Guided wizard is permanently retired. Unlocks deletion of `setupStep5Guided.tsx`, the `mode/setMode/switchMode` no-op machinery (lines 1644-1646), and the always-true `display:` ternary.
+3. Drop `fallbackCopy`, `getActiveFormatRules`, `stripClarifyingQuestions` after confirming no test consumers (rename in tests if needed).
+4. Sweep `Session 5\d` and `IDEA-0\d\d (Session …)` parenthetical tags from production source comments at deploy. Keep functional rationale; drop session anchors. Save the session log itself in HANDOVER.md.
+
+Medium-confidence (needs profile-config check):
+5. `LEGACY_DEMO_SCHEMAS` + `LEGACY_DEMO_SYNTHETIC_FIELDS` in proxy/server.js — delete if no live profile name matches the bundled SuperStore demo keys (per CLAUDE.md, retired Session 50).
+
+Lower-priority (verification, not removal):
+6. Confirm each of the 4 universal-stage `*Override` settings is actually substituted into its corresponding stage in `buildHybridInsightsStagePrompts`. If any is unread, it's a settings bug not stale code.
+
+No `console.log`, `debugger`, or TODO/FIXME found in audited visual code. Proxy logs are operationally useful and should remain.
+
+
+---
+
+## Part 3 — Project Memory Discovery — audit & fix-phase memory
+
+*Source: `docs/PROJECT_MEMORY_DISCOVERY.md` — original title: "Project Memory: Discovery & Documentation Phase (2026-04-25 → 2026-04-26)".*
+
+## Project Memory: Discovery & Documentation Phase (2026-04-25 → 2026-04-26)
+
+This document serves as the persistent "memory" of the audit, discovery, and active fix phase. It consolidates all findings, root causes, user feedback, and **what has been resolved so far**.
+
+> **Last touched:** 2026-04-27 — Session 46 generic-supervisor proxy refactor + visual hardening + **BUG-015** (rate limiter + sharedKey middleware extended to `/supervisor` `/confidence` `/openai` `/bedrock`, previously open on cost-bearing paths even with sharedKey set). Sessions 27→45 also captured: setup-screen direction (IDEA-012), BUG-001 / BUG-002 / BUG-003 / BUG-005 / BUG-006 / BUG-009 / BUG-010 / BUG-011 / BUG-012 / BUG-013 / BUG-014 closed; IDEA-004 / IDEA-006 / IDEA-008 / IDEA-009 / IDEA-010 / IDEA-011 / IDEA-012 / IDEA-013 / IDEA-014 / IDEA-015 / IDEA-016 phases 1+2 / IDEA-017 / IDEA-018 / IDEA-020 shipped.
+
+### 1. Technical Audit Summary
+
+#### The "Status 0" Connectivity Wall (BUG-002)
+- **Observation**: Visual fails with "Request failed with status 0" on Windows.
+- **Root Cause**: Windows IPv6 loopback behavior. The browser attempts to reach `localhost` via `::1` (IPv6), fails, and doesn't fall back to `127.0.0.1` consistently.
+- **Evidence**: Session logs show failures occurring in exactly 2 seconds on subsequent requests.
+- **Solution**: Bind the Proxy server to both `127.0.0.1` and `::1` explicitly.
+
+#### The System Prompt Leakage (BUG-003) — ✅ RESOLVED 2026-04-26
+- **Observation**: Genie answers were prefixed with the raw system prompt/instructions.
+- **Root Cause**: The Proxy's polling handler returned Databricks' raw `data` directly. Databricks puts the user's question in `data.content` and the AI answer inside `attachments[].text.content`.
+- **Resolution**: `normalizeGenieResponse(data)` in `proxy/server.js` rewrites `data.content` from joined `attachments[].text.content` (or `''` if no answer text). Wired into the GET poll handler. Covers single + multi-space Insights and Chat. Direct mode still leaks (bypasses proxy, dev/demo only).
+
+#### History Save Failure (BUG-009)
+- **Observation**: Visual logs `WARN: Chat history could not be saved` after successful supervisor responses.
+- **Root Cause**: Potential SQL table missing or permissions issue when writing synthesis results to the Databricks history table.
+
+---
+
+### 2. UI/UX "Look & Feel" Roadmap
+
+The guiding principle for the next phase is **Clean, Minimalist, and Data-Driven.**
+
+#### Space Optimization
+- **IDEA-003**: Merge the "(i) Information" icon into the "Connected" status pill.
+- **IDEA-004**: Remove the large Hero logo and application name from the chat landing page.
+- **IDEA-007**: Implement "Auto-Shrink" for typography and header elements instead of just wrapping.
+
+#### Content & Branding
+- **BUG-007**: Sync the internal header title/subtitle with the standard Power BI Title/Subtitle metadata.
+- **IDEA-006**: Replace static "Quick Start" and "Try Asking" buttons with dynamic `suggested_questions` from the Genie API.
+
+#### Configuration UX
+- **IDEA-012**: Move operational Genie configuration out of the Power BI format pane and into an in-visual Setup tab. The format pane should keep visual presentation controls only: Appearance, Header & Layout, UI scale/compact mode, and a toggle to show setup access.
+- Setup access should be clutter-free: clicking the existing Connected / status capsule opens the Developer Tools modal; when enabled, the modal shows a Setup tab beside Diagnostics and Session Log.
+- PAT/token fields remain available because the report author is the developer/operator in this workflow. Mask secrets by default and add a reveal toggle. Treat this as author-visible secret storage, not a secure vault.
+- The proxy should expose safe profile discovery (profile names and non-secret metadata) so authors do not type blind profile keys. Never return proxy-side PATs from the proxy.
+
+---
+
+### 3. Current State of Workspace
+- **Database**: `vw_smpl_dim_product` has been restored with `category` and `sub_category` columns.
+- **Documentation**: [FEEDBACK_TRACKER.md](file:///d:/Working_Folder/Projects/DwD_AI_Assistant_for_PBI/docs/FEEDBACK_TRACKER.md) is the source of truth for all 16 tracked items (9 Bugs, 7 Ideas).
+- **Proxy**: The proxy is running locally at `http://127.0.0.1:8787`.
+
+### 4. Next Steps (Authorized only when USER confirms)
+
+#### Done in Session 23 (2026-04-26)
+1. ✅ **Data Normalization** — `normalizeGenieResponse` in proxy poll handler (BUG-003).
+2. ✅ **Insights Output Cleanup** — `stripClarifyingQuestions` removes Genie clarifying follow-ups from AI Insights output (BUG-010).
+3. ✅ **AI Insights Caching** — two-tier (memory + localStorage, 30-min TTL) keyed by scope/space/profile so PBI page-switch and theme-apply no longer trigger fresh 5-stage runs (BUG-011).
+
+#### Done in Session 24 (2026-04-26)
+4. ✅ **Direct Mode Revival** (BUG-012) — `genie.ts` now does true browser → Databricks Genie REST with PAT for dev / lower envs. BUG-003 fix mirrored client-side via `extractAnswerText`. Proxy-only features (feedback, history, supervisor, Phase 2 confidence) silently no-op. Status pill shows `Direct (dev only)` warn-level.
+5. ✅ **Node Version Sharpened** (IDEA-010) — `engines: ">=18 <23"` codified in `genieChatVisual/package.json`; `build.ps1` refuses Node 23+ with a clear message. CLAUDE.md tripwire wording corrected: Node 22 is NOT broken — that was an over-generalisation. Node 18–22 supported, Node 24+ broken.
+
+#### Done in Session 26 (2026-04-26)
+6. ✅ **BUG-001 Copy Button** — Copy now enables whenever visible AI Insights content exists, even after a partial/failed run.
+7. ✅ **BUG-006 Stale Confidence** — Failed chat requests clear pending confidence state and suppress the stale indicator beside failed messages.
+
+#### Captured in Session 27 planning (2026-04-26)
+8. 🟡 **IDEA-012 Setup Screen Migration** — Product direction agreed. First opt-in Setup tab shell implemented; operational form/editing still pending.
+
+#### Still pending (priority order)
+1. **IDEA-012** Move operational Genie settings to the in-visual Setup tab; keep Power BI format pane focused on appearance/layout.
+2. **BUG-005** Trend pills missing light-theme styles.
+3. **BUG-013** Supervisor fusion output leaks "Genie space" jargon — design discussion before code.
+4. **IDEA-011** Scale multi-space from 4 to up to 10 — design discussion before code.
+5. **IDEA-006** Dynamic suggestions from Genie home payload.
+6. **IDEA-008** Route Genie clarifiers to Chat follow-up suggestions.
+7. **IDEA-009** Configurable insights-cache TTL.
+8. **BUG-009** Chat history save failure — needs proxy logging first.
+9. **BUG-002** "Status 0" — environment / proxy startup; mitigated by IPv4/IPv6 dual-bind already in place.
+
+#### Live test pending (Session 24 deliverables)
+- **Direct mode end-to-end smoke** in PBI Desktop against a real Databricks workspace. Set `connectionMode = "direct"`, fill in `host` + `token` + `spaceId`, clear `apiBaseUrl`. Run AI Insights and Chat. Verify: BUG-003 fix applies (no system prompt in HEADLINE), polls hit `*.azuredatabricks.net` directly, status pill reads "Direct (dev only)" amber.
+
+### 5. Active Tripwires (don't break these)
+
+- **BUG-003 fix is now applied on BOTH transports** — proxy via `normalizeGenieResponse` and Direct mode via `extractAnswerText` in `genie.ts`. If you add a new transport, mirror the same logic.
+- **Direct mode is dev-only** — PAT is exposed in browser memory. PBI Desktop only (PBI Service may fail CORS on `*.azuredatabricks.net`). Status pill flagged warn-level "Direct (dev only)" with feature-disable list in tooltip.
+- **Direct mode silently disables**: feedback log, history persistence, supervisor synthesis, Phase 2 (LLM business reason) confidence. All return early without network calls.
+- **Node version constraint is enforced**: `genieChatVisual/package.json` declares `>=18 <23`. `build.ps1` refuses Node 23+. Don't loosen this without verifying pbiviz on the new major.
+- **AI Insights cache key includes `connectionMode`** — direct vs proxy don't cross-pollute. If a future change makes theme affect Genie output (it shouldn't), bump the cache prefix from `dwd-ai-insights:v1:` to `:v2:`.
+- **`stripClarifyingQuestions` only applies on the AI Insights path** (`visual.tsx` insights-stage intake). Chat tab still shows clarifying questions inline — intentional until IDEA-008 lands.
+- **Setup screen secrets are author-visible, not vaulted** — PAT/shared-secret fields may be shown in the in-visual setup form with password masking and reveal toggles. This is acceptable for report authors/developers in the current workflow, but production managed-service deployments should prefer proxy-side profiles and avoid echoing proxy-side tokens to the visual.
+- **Power BI format pane should become presentation-focused** — do not add new operational config there unless it is a migration bridge. Long-term, operational settings belong in the Setup tab.
+
+
+---
+
+## Part 4 — Copilot Bootstrap Prompt — fresh-session onboarding
+
+*Source: `docs/COPILOT_BOOTSTRAP_PROMPT.md` — original title: "Copilot Bootstrap Prompt".*
+
+## Copilot Bootstrap Prompt
+
+> **How to use:** open this file, copy everything below the `--- BEGIN PROMPT ---`
+> line, paste into GitHub Copilot Chat (or any LLM chat) as the FIRST message in
+> a new session. Copilot will then be self-aware of the entire project — its
+> purpose, architecture, key files, conventions, current state, and tripwires —
+> without any further explanation needed from you.
+>
+> Best paired with: open the repo root in VS Code first so Copilot has file
+> access, then paste the prompt. Update this file at the end of every major
+> session so the prompt stays current.
+
+--- BEGIN PROMPT ---
+
+You are now joining the DwD AI Assistant for Power BI codebase as an engineering
+collaborator. Read this entire bootstrap before responding to any task. Treat it
+as authoritative project context — do not assume anything contradicting it.
+
+**ASSUME A FRESH ENVIRONMENT.** No prior conversation memory exists. No prior
+LLM auto-memory exists. No `proxy/config.json` exists yet (it is gitignored
+and must be created locally before the proxy can run). The git remote may be
+different from what was used during initial development — do not assume any
+specific GitHub URL or organisation. Trust ONLY this prompt + the files
+present in the current workspace.
+
+### Project in one line
+
+A Power BI custom visual that embeds Databricks Genie (natural language → SQL)
+plus a multi-domain Mosaic AI Supervisor Agent + Azure OpenAI + AWS Bedrock + a
+multi-space connector, exposed as a two-tab UI (AI Insights pipeline + Chat) inside
+PBI reports. Author-configurable via an in-visual Setup tab; viewer-facing as
+two independent surfaces.
+
+### First-run setup on a fresh machine (do these once)
+
+```powershell
+# 1. Install Node 20 LTS (NOT 23+, build.ps1 refuses Node 23+).
+# 2. Install Python 3.10+ (only needed for smoke scripts).
+# 3. Install PowerShell 7+ (build.ps1 uses it).
+# 4. Install npm deps:
+cd genieChatVisual && npm install
+cd ../proxy && npm install
+cd ..
+# 5. Recreate proxy/config.json from the template:
+cp proxy/config.example.json proxy/config.json
+# 6. Edit proxy/config.json with the Databricks host + spaceIds + PATs
+#    for each profile (sales / customer / ops / hse / default / supervisor).
+#    Without this, the proxy starts but every profile-routed call returns
+#    "No matching profile configured".
+# 7. Verify build:
+.\build.ps1     # should produce a ~303 KB .pbiviz, no errors
+# 8. Verify tests:
+cd genieChatVisual && npx vitest run    # expect 754/754
+cd ../proxy && npm test                 # expect 112/112
+# 9. Start the proxy in a separate terminal:
+cd proxy && npm start
+# expect: "[proxy] listening on 127.0.0.1:8787"
+# 10. Open PBI Desktop -> File -> Open -> PBI\DwD_PBI_Demo.pbip
+```
+
+If anything in steps 1-9 fails, surface the error to the developer before
+attempting work. Do not assume the environment is ready.
+
+### Onboarding ritual (run at start of every session, after first-run setup)
+
+```bash
+python scripts/llm_onboard.py --terse
+```
+
+Prints in one sweep: crash recovery context, the 10 canonical docs (CLAUDE.md,
+AGENDA.md, HANDOVER.md, README.md, all docs/*.md), auto-memory, last 40 lines
+of each proxy log, last 20 commits.
+
+Exit ritual:
+
+```bash
+python scripts/llm_wrapup.py --note "one-line summary of what shipped"
+```
+
+Refuses to mark complete unless HANDOVER.md was touched (and FEEDBACK_TRACKER.md
+if code changed).
+
+### Tech stack
+
+- **Visual** (`genieChatVisual/`): React 18 + TypeScript + powerbi-visuals-tools 7.x.
+  Builds to a `.pbiviz` zip. Tested with vitest. Bundles to ~303 KB (under 350 KB cap).
+- **Proxy** (`proxy/`): Express. Routes auth + rate-limits requests to Databricks
+  Genie REST + Mosaic AI serving endpoints + Azure OpenAI + AWS Bedrock. Tested
+  with jest. Listens on `127.0.0.1:8787` (dual-binds IPv4 + IPv6).
+- **Supervisor agent** (`databricks-agents/supervisor/`): Python, LangGraph
+  StateGraph + ChatAgent wrapper, deployed as a Mosaic AI serving endpoint via
+  `deploy.ipynb`. Wraps 4 GenieAgent tools (sales / customer / ops / hse).
+  **OWNED BY A DIFFERENT TEAM in production scenarios — visual repo doesn't
+  redeploy this; the local file is reference/documentation.**
+
+### Key directories
+
+| Path | Purpose |
+|---|---|
+| `genieChatVisual/src/visual.tsx` | Main React UI (~5,500 lines). State, tabs, orchestration, renderer. |
+| `genieChatVisual/src/genie.ts` | Databricks Genie REST client. **XHR ONLY, never fetch** (PBI Desktop sandbox blocks fetch). |
+| `genieChatVisual/src/contextBuilder.ts` | Power BI DataView → Genie context string. PII redaction. Multi-space gate (per Session 56). |
+| `genieChatVisual/src/visualHelpers.ts` | `buildHybridInsightsStagePrompts` (the hybrid pipeline assembling HEADLINE / TRENDS / custom sections / RISKS / RECOMMENDED ACTIONS). Formatting helpers. |
+| `genieChatVisual/src/settings.ts` | Format-pane settings model. Connection / security / instructions / insights / theme / KB / multi-space. |
+| `genieChatVisual/src/setupStep5.tsx` | In-visual Setup tab UI (~3,500 lines). 9 sections × 90 fields. |
+| `genieChatVisual/capabilities.json` | Data roles, WebAccess allowlist, format-pane object registration. |
+| `proxy/server.js` | Express proxy. CORS bypass, auth routing, rate limiting, `/supervisor/*` routes, feedback log. |
+| `proxy/config.example.json` | Profile template. Real `proxy/config.json` is gitignored — must be created on each machine. |
+
+### Canonical run sequence (must pass before any commit)
+
+```powershell
+# Use build.ps1 (sets Node 20, runs lint/tsc, packages pbiviz)
+.\build.ps1
+
+# Proxy tests
+cd proxy && npm test    # expect 112/112
+
+# Visual tests
+cd genieChatVisual && npx vitest run    # expect 754/754
+
+# Smoke
+pwsh -NoProfile -File .\scripts\smoke-full.ps1
+pwsh -NoProfile -File .\scripts\smoke-rls-ols.ps1
+```
+
+After `.\build.ps1`, deploy to the single PBIP sandbox by extracting the
+`.pbiviz` zip and copying `package.json` + `resources/*.pbiviz.json` into
+`PBI/DwD_PBI_Demo.Report/CustomVisuals/genieChatVisual87799D3556EA4890BCBE3FF9F9A095F5/`.
+
+Per Session 50 the older `SampleSuperStoreAnalysis.Report/` and
+`SampleSuperStoreHSE.Report/` sandboxes were retired. Only `PBI/DwD_PBI_Demo.Report/` is active.
+
+### Six connection modes (in `proxy/config.json` profiles + `connectionMode` setting)
+
+1. **Direct** — PAT auth straight to Databricks Genie REST. Browser → Databricks.
+   Bypasses proxy. PAT stored in `.pbix`. Dev/lower envs only.
+2. **Proxy** (default, recommended) — local Express proxy at `127.0.0.1:8787`.
+   CORS bypass + profile routing + audit log + rate limit.
+3. **Gateway (MCP)** — Databricks AI Gateway. Marked `(experimental)`,
+   parked per `docs/GATEWAY_MCP.md`.
+4. **Azure OpenAI** — proxy-routed. Real `OpenAIBackend` (IDEA-040).
+   Currently chat-only; not data-grounded over Databricks SQL yet.
+5. **AWS Bedrock** — proxy-routed. Real `BedrockBackend` (IDEA-040). Same caveat.
+6. **Supervisor (Mosaic AI)** — proxy `/supervisor/*` routes call the deployed
+   Databricks model serving endpoint. Routes 4 GenieAgent tools, fuses results.
+
+Plus **Multi-space connector** — orthogonal toggle (`multiSpaceEnabled`).
+Visual fans out to 1-9 additional Genie spaces in parallel + fuses client-side.
+Chat-only; AI Insights uses primary space.
+
+### Tripwires (read before changing the relevant area)
+
+1. **Operational setup belongs in the in-visual Setup tab.** Power BI format pane
+   stays focused on presentation: Appearance + Header & Layout + UI scale +
+   compactMode + setupAccess toggle. Connection / runtime / admin go to Setup tab.
+2. **Node 18-22 supported; Node 24+ crashes pbiviz.** `powerbi-visuals-tools` 7.x
+   declares `engines.node: ">=18.0.0"` but crashes on Node 24+ at
+   `WebPackWrap.configureAPIVersion`. Project pins Node 20.19.1 (portable).
+   `genieChatVisual/package.json` declares `"engines": { "node": ">=18 <23" }`.
+   `build.ps1` refuses Node 23+ outright.
+3. **Use `127.0.0.1`, not `localhost`, for proxy URLs.** On Windows, `localhost`
+   resolves to `::1` (IPv6) first — without dual-bind it pays a ~2s fallback per
+   request. Proxy now dual-binds. All PBIP `visual.json` files use `127.0.0.1:8787`.
+4. **XHR only in `genie.ts` — never use fetch.** PBI Desktop's visual sandbox
+   blocks `fetch`. `genie.ts` uses `XMLHttpRequest` throughout.
+5. **Security badge ≠ enforcement.** The `ucRowFiltersEnforced` /
+   `ucColumnMasksEnforced` toggles are DECLARATIVE only. Real enforcement lives
+   in Databricks Unity Catalog. The badge in the visual just declares what the
+   author has configured upstream.
+6. **LESS must be imported in TypeScript.** `import "../style/visual.less"` must
+   stay in `visual.tsx`. Setting `pbiviz.json.style` alone is not sufficient —
+   build succeeds but `content.css` is missing.
+7. **Custom visuals cannot see PBI viewer identity.** Hard PBI sandbox constraint.
+   No per-viewer SSO / OAuth-OBO is feasible inside the visual without rebuilding
+   as a PBI Embedded sidecar app. The `authMode: oauthObo` setting is currently
+   informational; real OBO would need a proxy v2 that's not implemented.
+
+### Current state (Session 56 close, 2026-05-03)
+
+- Branch: `feature/setup-advanced-fields` (12 commits ahead of where Session 55
+  closed). Latest commit: `ecbd0c2` (Wave 18: trend pill contrast + drop dashed
+  header border).
+- Tests: vitest **754/754**, jest **112/112**, tsc clean.
+- Build: `.pbiviz` 303.2 KB.
+- Brutal smoke battery v2: **53/57 = 93% OK rate** (50 questions across
+  medium/high/ultra/cross/strategic/adversarial bands × 4 prompt styles ×
+  randomized profile routing). Zero hallucinations, zero clarify leaks.
+  Remaining 4 failures: 2 supervisor strategic 180s timeouts (S01/S03) +
+  2 adversarial out-of-scope proxy timeouts. Not algorithmic defects.
+
+#### Session 56 shipped (18 waves):
+
+- Wave 3-7: contextBuilder ratio gate + multi-space aggregation toggle, RECOMMENDED
+  ACTIONS prompt reorder (direction-consistency + period-scoping hoisted),
+  FieldHelp viewport-clamped JS positioning, hint rewrites Sections A/B/D/E/G,
+  theme tokens replacing hard-coded colors.
+- Wave 8: tab strip role=tablist + arrow-key cycling + tabpanel.
+- Wave 9: hoist `inlineFormat`'s 12-group regex to module scope.
+- Wave 11: dev-tools modal role=dialog + Esc handler + focus-on-open + return-focus.
+- Wave 12: reveal-token aria-pressed + partial-failure role=alert.
+- Wave 13: ~80 user-facing string-literal renames "Genie" → "AI" / "AI workspace".
+  Identifiers, settings property names, file paths, HTTP headers, REST paths
+  all DELIBERATELY UNCHANGED. Plus `docs/STALE_CODE_LOG.md` (cleanup candidates).
+- Wave 14: htmlFor + aria-required on all 6 connection inputs + sr-only utility.
+- Wave 15: dedicated aria-live for AI Insights stage progress.
+- Wave 16: focus-visible ring on tab + space-tab pills.
+- Wave 17: settingsSignature memoised.
+- Wave 18: trend pill contrast bumped to ~5.4:1 / ~5.7:1 + dropped dashed header border.
+
+#### Critical context fix (lightweight-mediator principle)
+
+`contextBuilder.ts` now sends measure NAMES only by default
+(`Bound measures (server-side aggregation): Sales, Profit, Profit Margin`) —
+respects single-space Genie + supervisor's authoritative server-side aggregation.
+Eliminates the recurring "Profit Margin: 4.37% diverges from computed 12.73%"
+bug. Multi-space mode opts in via `includeAggregatedMeasures: true`.
+
+### Audit findings (still open, deferred polish)
+
+- a11y: contrast bumps on remaining cell-pill warn variant; menu keyboard
+  pattern for preset dropdowns
+- perf: sql-formatter lazy-load (~40-80 KB savings); bounded `confidenceLog` +
+  per-space maps; adaptive Genie poll backoff (currently fixed 2s)
+- UX: CSS media-query fallback for compact mode (currently JS-resize-observer-only);
+  monochrome SVG tab icons
+- Live-test all 18 waves in PBI Desktop with a real screen reader
+
+See `docs/STALE_CODE_LOG.md` for code-cleanup candidates from sub-agent audit.
+
+### How to interpret common asks
+
+- "Why is the AI saying X?" → check `genieChatVisual/src/visualHelpers.ts`
+  `buildHybridInsightsStagePrompts` for the assembled prompt; expand the Hybrid
+  Preview panel in the Setup tab to see exactly what was sent per stage.
+- "Why is RECOMMENDED ACTIONS as prose not numbered?" → that's the bug Wave 3-7
+  hoisted-direction-consistency tries to fix. If it recurs, look at the model
+  output, not the prompt — the prompt explicitly forbids prose.
+- "The metric is wrong / numbers don't add up" → `[Power BI Context]` in the
+  prompt now sends NAMES only (not pre-aggregated values). Check Genie's own SQL
+  result, not the visual's computed value.
+- "i-button popover gets cut off at the right edge" → that was Wave 5 / Wave 18.
+  Now uses JS-measured `position: fixed` + viewport clamp.
+- "Tabs / modal not keyboard accessible" → Wave 8 + Wave 11 + Wave 14 wired
+  ARIA roles, arrow nav, Esc, focus management. Verify with a real screen
+  reader before declaring "done".
+
+### Conventions (please follow)
+
+- Don't introduce React.memo aggressively without measuring; don't drop tests.
+- Don't rename TypeScript identifiers (the rebrand was string-literal-only;
+  see commit 3368776 for the rules).
+- Don't touch settings property `name:` fields (they're persisted in
+  capabilities.json — renaming orphans user data).
+- Don't redeploy `databricks-agents/supervisor/agent.py` — owned by a different
+  team in production scenarios.
+- Don't add features that require viewer identity (PBI sandbox blocks it).
+- Comments: lead with WHY, not WHAT. The codebase already has years of useful
+  Session-N anchors — don't strip them indiscriminately, only when a comment
+  is provably wrong.
+- For UI/frontend changes: build, deploy to PBIP sandbox, and live-test in
+  PBI Desktop before declaring done. Type-check + tests verify code correctness;
+  they don't verify feature correctness.
+
+### Where to look first (by task type)
+
+- Connect/auth bug → `proxy/server.js` + `genieChatVisual/src/genie.ts` + `proxy/config.json`
+- Insights output looks wrong → `visualHelpers.ts buildHybridInsightsStagePrompts`
+  → expand Hybrid Preview to see actual prompt
+- Cache stale → `genieChatVisual/src/insightsCache.ts` (CACHE_PREFIX is `dwd-ai-insights:v4:`;
+  bump if shape changes)
+- Setup tab UI bug → `setupStep5.tsx` STEP5_FIELDS metadata table + per-section render
+- New connector mode → `genieChatVisual/src/backend/connectorRegistry.ts` (IDEA-040)
+- Supervisor flake → check `proxy/server.js /supervisor/*` first; agent.py is
+  reference only
+
+When in doubt, ask before touching anything that crosses these tripwires.
+
+--- END PROMPT ---
+
+
+---
+
+## Part 5 — Copilot Feedback (working scratchpad)
+
+*Source: `docs/FEEDBACK_BY_COPILOT.md` — original title: "Copilot Feedback: AI Insights Refactor Resolution".*
+
+## Copilot Feedback: AI Insights Refactor Resolution
+
+### Issue Description
+During the `setup-advanced-fields` feature development, a massive refactor of `settings.ts` was interrupted and stashed to deal with immediate AI Insights rendering issues. This left `visual.tsx` (which had already been committed) referencing new settings models like `VisualSettings` and `OperationalSettingsModel`, while the stashed `settings.ts` only exported the legacy `GenieVisualSettings`.
+
+When trying to compile, the `powerbi-visuals-utils-formattingmodel` generated a TypeScript error:
+```
+error  [tsl] ERROR in D:\Working_Folder\Projects\DwD_AI_Assistant_for_PBI\genieChatVisual\src\settings.ts(1249,104)
+TS2345: Argument of type 'any[]' is not assignable to parameter of type 'DataView'.
+Property 'metadata' is missing in type 'any[]' but required in type 'DataView'.
+```
+
+### Root Cause
+The `FormattingSettingsService.populateFormattingSettingsModel` method from the `@5.x` version of the Power BI utils expects a single `DataView` instance, but the shim created to restore compatibility was inadvertently passing it an array `[dataView]` based on older SDK patterns. 
+
+### The Fix
+The loop has been successfully broken. The error was a single-character typo.
+I intercepted the loop and resolved it by directly passing the `dataView` object instead of wrapping it in an array in the fallback shim inside `settings.ts` (line 1249):
+
+**Before:**
+```typescript
+const model = formattingService.populateFormattingSettingsModel(VisualFormattingSettingsModel, dataView ? [dataView] : []);
+```
+
+**After:**
+```typescript
+const model = dataView ? formattingService.populateFormattingSettingsModel(VisualFormattingSettingsModel, dataView) : new VisualFormattingSettingsModel();
+```
+
+### Next Steps for the Next Agent / LLM
+1. **No further refactor action is needed** to achieve a passing build. The shim inside `settings.ts` now perfectly maps the flat properties of `GenieVisualSettings` to `VisualSettings` with `Object.assign()`, completely satisfying the `visual.tsx` requirements.
+2. If revisiting the settings refactor in the future, the stashed changes can be popped (`git stash pop`), but be aware that they will overwrite `settings.ts` and require resolving any merge conflicts.
+3. The build should now complete cleanly using `npm run package`.

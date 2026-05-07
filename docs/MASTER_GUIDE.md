@@ -165,7 +165,7 @@ The visual supports four production-wired connection modes plus one preview mode
 | **Proxy** | Databricks Genie | ✅ Production | Local Express proxy at `127.0.0.1:8787` brokers calls | **Default for production** — secrets stay server-side, CORS bypass, profile routing |
 | **Azure OpenAI** | Azure OpenAI | ✅ Production | Azure OpenAI endpoint with your grounding data | Non-Databricks LLM with your data |
 | **AWS Bedrock** | Bedrock Knowledge Base | ✅ Production | Bedrock RetrieveAndGenerate / InvokeModel | Same idea, AWS side |
-| **Gateway (MCP)** | Databricks AI Gateway | 🟡 Preview (descriptor present, end-to-end wiring in flight — see [GATEWAY_MCP.md](GATEWAY_MCP.md)) | AI Gateway endpoint with MCP tool calls | Org has standardized on AI Gateway — wait for full wiring before production use |
+| **Gateway (MCP)** | Databricks AI Gateway | 🟡 Preview (descriptor present, end-to-end wiring in flight — see [GATEWAY_MCP.md](AUTHOR_GUIDE.md)) | AI Gateway endpoint with MCP tool calls | Org has standardized on AI Gateway — wait for full wiring before production use |
 
 Switching between **production** modes is a Setup-tab change, not a code change. The visual takes care of the request shape, response normalization, and error mapping per backend.
 
@@ -347,7 +347,7 @@ Toggle "RLS Hint" ON. The visual replaces `{{role}}` with the viewer's bound Use
 
 **What it is NOT:** A replacement for Unity Catalog RLS — that's still your hard fence. Section H is the prompt-layer guardrail.
 
-Full doc: [SECTION_H_SQL_CONFIGURATION.md](SECTION_H_SQL_CONFIGURATION.md).
+Full doc: [SECTION_H_SQL_CONFIGURATION.md](AUTHOR_GUIDE.md).
 
 ---
 
@@ -438,28 +438,28 @@ Click the confidence pill to open a session-wide log of every score with reasons
 
 Roadmap items being planned:
 - **Wave 31** — Single source of truth for config (visual settings push to proxy via inline headers, no manual config.json sync)
-- **Wave 32** — First-time setup wizard + recipe library + one-click "Test my whole config" + Authoring Mode mode-aware progressive disclosure (so picking AI-assisted promotes "Suggest from data" to position 2 and hides the manual JSON editor by default). See [WAVE_32_SPEC.md](WAVE_32_SPEC.md).
-- **Wave 33** — Dark mode parity sweep + viewer-facing scope/governance pill (closes the "trust visible to viewers" gap surfaced in [PEPPULSE_NARRATIVE_AUDIT.md](PEPPULSE_NARRATIVE_AUDIT.md)) + trend-pill consistency fix (▲/▼/▬ + colors flow uniformly across HEADLINE / TRENDS / tables / KPI tiles, with neutral fallback when no prior-period delta)
+- **Wave 32** — First-time setup wizard + recipe library + one-click "Test my whole config" + Authoring Mode mode-aware progressive disclosure (so picking AI-assisted promotes "Suggest from data" to position 2 and hides the manual JSON editor by default). See [WAVE_32_SPEC.md](ROADMAP.md).
+- **Wave 33** — Dark mode parity sweep + viewer-facing scope/governance pill (closes the "trust visible to viewers" gap surfaced in [PEPPULSE_NARRATIVE_AUDIT.md](ROADMAP.md)) + trend-pill consistency fix (▲/▼/▬ + colors flow uniformly across HEADLINE / TRENDS / tables / KPI tiles, with neutral fallback when no prior-period delta)
 - **Wave 34** — Multi-source AI workspace support
-- **Wave 35 — Custom SQL Authoring Mode** — fourth Authoring Mode where each section is a direct SQL query (deterministic KPIs, no AI variance). Stacks with Section H CTE governance. Killer for regulatory / financial-close numbers that must be exact. ~7 dev-days. See [WAVE_35_SPEC.md](WAVE_35_SPEC.md).
+- **Wave 35 — Custom SQL Authoring Mode** — fourth Authoring Mode where each section is a direct SQL query (deterministic KPIs, no AI variance). Stacks with Section H CTE governance. Killer for regulatory / financial-close numbers that must be exact. ~7 dev-days. See [WAVE_35_SPEC.md](ROADMAP.md).
 - **Azure App Service** deployment template (proxy in the cloud, secrets in Key Vault, Managed Identity for auth)
 
 ---
 
 ##### Cross-references
 
-- [REPORT_AUTHOR_GUIDE.md](REPORT_AUTHOR_GUIDE.md) — author checklist + prompt engineering best practices
-- [SECTION_H_SQL_CONFIGURATION.md](SECTION_H_SQL_CONFIGURATION.md) — full Section H reference with 8-row coverage matrix
-- [ARCHITECTURE_DESIGN.md](ARCHITECTURE_DESIGN.md) — system topology + cost ladder + security tiers
-- [MULTI_GENIE_SPACES_SETUP.md](MULTI_GENIE_SPACES_SETUP.md) — multi-space deep dive
-- [GATEWAY_MCP.md](GATEWAY_MCP.md) — AI Gateway / MCP transport (preview status)
+- [REPORT_AUTHOR_GUIDE.md](AUTHOR_GUIDE.md) — author checklist + prompt engineering best practices
+- [SECTION_H_SQL_CONFIGURATION.md](AUTHOR_GUIDE.md) — full Section H reference with 8-row coverage matrix
+- [ARCHITECTURE_DESIGN.md](ARCHITECTURE.md) — system topology + cost ladder + security tiers
+- [MULTI_GENIE_SPACES_SETUP.md](AUTHOR_GUIDE.md) — multi-space deep dive
+- [GATEWAY_MCP.md](AUTHOR_GUIDE.md) — AI Gateway / MCP transport (preview status)
 - [HANDOVER.md](../HANDOVER.md) — chronological session-by-session shipment log
 
 **Forum-prep package (added May 2026):**
-- [PEPPULSE_NARRATIVE_AUDIT.md](PEPPULSE_NARRATIVE_AUDIT.md) — honest alignment check between executive narrative and what the code does
-- [WAVE_32_SPEC.md](WAVE_32_SPEC.md) — onboarding wizard + recipe library + Authoring Mode UX + parameterized presets (~10 dev-days)
-- [WAVE_35_SPEC.md](WAVE_35_SPEC.md) — Custom SQL Authoring Mode (~7-8 dev-days)
-- [UX_RESEQUENCING_AUDIT.md](UX_RESEQUENCING_AUDIT.md) — feature ordering recommendations for AI Insights / Chat / Setup
+- [PEPPULSE_NARRATIVE_AUDIT.md](ROADMAP.md) — honest alignment check between executive narrative and what the code does
+- [WAVE_32_SPEC.md](ROADMAP.md) — onboarding wizard + recipe library + Authoring Mode UX + parameterized presets (~10 dev-days)
+- [WAVE_35_SPEC.md](ROADMAP.md) — Custom SQL Authoring Mode (~7-8 dev-days)
+- [UX_RESEQUENCING_AUDIT.md](ROADMAP.md) — feature ordering recommendations for AI Insights / Chat / Setup
 - [ANALYTICS_DOMAIN_TAXONOMY.md](ANALYTICS_DOMAIN_TAXONOMY.md) — research-backed canonical Domain list (18 entries with citations: APQC PCF, Gartner, IBCS, Microsoft Fabric Industry Solutions, Bersin People Analytics, OECD ESG, ITIL 4)
 - [INSIGHTS_SECTION_TAXONOMY.md](INSIGHTS_SECTION_TAXONOMY.md) — research-backed canonical Section archetype library (22 entries with citations: Minto Pyramid, BLUF, SWOT/Humphrey, BCG/Henderson, OKR/Doerr, AARRR/McClure, RFM/Hughes, Pareto/Juran, IBCS/Hichert, Few)
 - [COMPETITIVE_COMPARISON.csv](COMPETITIVE_COMPARISON.csv) / [.xlsx](COMPETITIVE_COMPARISON.xlsx) — vs Power BI Q&A, Copilot, Tableau Pulse, ThoughtSpot, Looker, Databricks standalone
@@ -1028,7 +1028,7 @@ Today all three Authoring Modes (Preset / AI-assisted / Custom JSON) generate **
 
 Custom SQL skips the prompt-engineering layer: author writes the exact SQL per KPI/section, the visual executes it via the connected backend (or warehouse-direct), and renders the result as a card. **100% deterministic. Cacheable for hours instead of 30 minutes.**
 
-This is the highest-value capability we can ship after the Wave 32 onboarding wedge — it directly closes the "AI variance" gap surfaced in [PEPPULSE_NARRATIVE_AUDIT.md](PEPPULSE_NARRATIVE_AUDIT.md) (item #5: "70%→99% accuracy is unmeasured").
+This is the highest-value capability we can ship after the Wave 32 onboarding wedge — it directly closes the "AI variance" gap surfaced in [PEPPULSE_NARRATIVE_AUDIT.md](ROADMAP.md) (item #5: "70%→99% accuracy is unmeasured").
 
 ---
 
@@ -1417,7 +1417,7 @@ Toggling any of them invalidates cached Insights runs — your next AI Insights 
 
 > What we measure today, what we don't, and what's on the roadmap.
 >
-> This doc closes the credibility gap surfaced in [PEPPULSE_NARRATIVE_AUDIT.md](PEPPULSE_NARRATIVE_AUDIT.md) demo risk #5: *"the 70%→99% accuracy claim is unmeasured."* The honest answer is below — read this before promising any number on stage.
+> This doc closes the credibility gap surfaced in [PEPPULSE_NARRATIVE_AUDIT.md](ROADMAP.md) demo risk #5: *"the 70%→99% accuracy claim is unmeasured."* The honest answer is below — read this before promising any number on stage.
 
 ---
 

@@ -40,17 +40,20 @@ from typing import Iterable
 # ── Configuration ────────────────────────────────────────────────────────────
 
 CANONICAL_DOCS: list[tuple[str, str]] = [
-    ("CLAUDE.md",                        "Project guide — directories, run sequence, tripwires"),
-    ("AGENDA.md",                        "Rolling agenda / checklist — Now / Next / Backlog / Shipped"),
-    ("HANDOVER.md",                      "LIFO session log — newest sessions on top, what changed and why"),
-    ("README.md",                        "Top-level project README"),
-    ("docs/PROJECT_MEMORY_DISCOVERY.md", "Audit + fix-phase memory — resolved/pending list, active tripwires"),
-    ("docs/FEEDBACK_TRACKER.md",         "Bugs and ideas tracker — every BUG-NNN / IDEA-NNN with status"),
-    ("docs/REPORT_AUTHOR_GUIDE.md",      "How report authors configure the visual"),
-    ("docs/MULTI_GENIE_SPACES_SETUP.md", "Multi-space provisioning + role binding"),
-    ("docs/GATEWAY_MCP.md",              "Gateway/MCP setup + implementation gap"),
-    ("docs/ANALYTICS_KNOWLEDGE_BASE.md", "Analytics KB — DAX/SQL patterns the visual leans on"),
-    ("docs/DOCUMENT_MAP.md",             "Canonical doc network — every file, audience, cross-references"),
+    ("CLAUDE.md",                          "Project guide — directories, run sequence, tripwires"),
+    ("README.md",                          "Top-level project README — front door"),
+    ("docs/INDEX.md",                      "Master doc navigator — audience-routed, replaces DOCUMENT_MAP"),
+    ("docs/AUTHOR_GUIDE.md",               "Operational combined doc (10 parts): feature walkthrough, author guide, Section H, multi-space, Gateway, prompt library, brand voice, live-test checklist, Azure deployment, formatting reference"),
+    ("docs/ARCHITECTURE.md",               "Architecture combined doc — system topology + analytics knowledge base"),
+    ("docs/ROADMAP.md",                    "Roadmap combined doc — agenda + blueprint + wave specs + audits + cockpit refactor screening"),
+    ("docs/HANDOVER.md",                   "LIFO session log — newest sessions on top (relocated from root in May 2026 consolidation)"),
+    ("docs/RELEASE.md",                    "Release combined doc — checklist + cumulative release notes"),
+    ("docs/CONTINUITY.md",                 "Continuity combined doc — feedback tracker + stale-code + project memory + Copilot bootstrap + scratchpad"),
+    ("docs/MASTER_GUIDE.md",               "Forum-facing executive narrative — stitched snapshot artifact"),
+    ("docs/SECURITY_REVIEW.md",            "Standalone security audit — threat model, defense layers, compliance posture"),
+    ("docs/QUALITY_METHODOLOGY.md",        "Honest statement of what we measure today and what we don't"),
+    ("docs/ANALYTICS_DOMAIN_TAXONOMY.md",  "Research bibliography — 18-domain canonical taxonomy with citations"),
+    ("docs/INSIGHTS_SECTION_TAXONOMY.md",  "Research bibliography — 22-archetype canonical section library with citations"),
 ]
 
 # Log files surfaced in the onboarding sweep (tail mode). Useful for spotting
@@ -211,16 +214,16 @@ def show_crash_recovery(prior: dict) -> None:
         uncommitted = git("diff", "--name-status", head_at_start)
         print(uncommitted or "  (clean)")
 
-    section("HANDOVER.md — top 80 lines (most recent session block)")
-    handover = PROJECT_ROOT / "HANDOVER.md"
+    section("docs/HANDOVER.md — top 80 lines (most recent session block)")
+    handover = PROJECT_ROOT / "docs" / "HANDOVER.md"
     if handover.exists():
         lines = handover.read_text(encoding="utf-8", errors="replace").splitlines()
         print("\n".join(lines[:80]))
     else:
-        print("  [HANDOVER.md missing]")
+        print("  [docs/HANDOVER.md missing]")
 
-    section("FEEDBACK_TRACKER.md — IN PROGRESS items")
-    tracker = PROJECT_ROOT / "docs" / "FEEDBACK_TRACKER.md"
+    section("docs/CONTINUITY.md (feedback tracker) — IN PROGRESS items")
+    tracker = PROJECT_ROOT / "docs" / "CONTINUITY.md"
     if tracker.exists():
         text = tracker.read_text(encoding="utf-8", errors="replace")
         in_flight = [ln for ln in text.splitlines() if "IN PROGRESS" in ln]
@@ -320,7 +323,7 @@ def main() -> int:
     missing_required = False
     for rel, _ in CANONICAL_DOCS:
         ok = print_file(PROJECT_ROOT / rel, args.terse)
-        if not ok and rel in ("CLAUDE.md", "HANDOVER.md"):
+        if not ok and rel in ("CLAUDE.md", "docs/HANDOVER.md"):
             missing_required = True
 
     if not args.no_memory:
