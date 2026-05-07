@@ -8606,3 +8606,211 @@ body[theme="dark"] .gn-save-reminder-toast,
         color: CanvasText;
     }
 }
+
+// ── Wave 40 — form-first KB metric rule editor ──────────────────────────
+// Replaces the legacy dual-textarea (free-text rules + JSON map kept in
+// sync via "Generate from text") with a card-per-rule form. Both legacy
+// fields are now derived from the form on every change so downstream
+// consumers see consistent data with no manual sync step.
+
+.gn-metric-kb-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.gn-metric-kb-drift {
+    background: rgba(217, 119, 6, 0.12);          // amber-tinted advisory
+    border-left: 3px solid #d97706;
+    color: @gn-text;
+    padding: 10px 12px;
+    border-radius: 0 4px 4px 0;
+    font-size: 12px;
+    line-height: 1.5;
+    .gn-metric-kb-drift-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 6px;
+    }
+}
+
+.gn-metric-rule-form {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    background: var(--gn-bg-subtle, rgba(255, 255, 255, 0.03));
+    border: 1px solid @gn-border-subtle;
+    border-radius: 6px;
+    padding: 10px;
+}
+
+.gn-metric-rule-form-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    .gn-metric-rule-form-count {
+        margin-left: auto;
+        color: @gn-text-muted;
+        font-size: 12px;
+    }
+}
+
+.gn-metric-rule-form-paste {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    background: rgba(26, 111, 212, 0.05);
+    border-left: 3px solid var(--gn-accent, #1a6fd4);
+    padding: 8px 10px;
+    border-radius: 0 4px 4px 0;
+    textarea {
+        width: 100%;
+        font-family: inherit;
+        font-size: 12px;
+        line-height: 1.4;
+    }
+    .gn-metric-rule-form-paste-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+    }
+}
+
+.gn-metric-rule-form-empty {
+    color: @gn-text-muted;
+    font-size: 12px;
+    padding: 8px 4px;
+    p { margin: 0; }
+}
+
+.gn-metric-rule-form-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.gn-metric-rule-card {
+    background: var(--gn-bg, rgba(0, 0, 0, 0.18));
+    border: 1px solid @gn-border-subtle;
+    border-radius: 6px;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    transition: border-color 0.15s ease;
+    &--error {
+        border-color: #c13434;
+        box-shadow: 0 0 0 1px rgba(193, 52, 52, 0.25);
+    }
+}
+
+.gn-metric-rule-card-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: flex-end;
+    &--thresholds {
+        gap: 8px;
+    }
+    &--aliases {
+        flex: 1;
+    }
+}
+
+.gn-metric-rule-card-label {
+    display: block;
+    font-size: 11px;
+    color: @gn-text-muted;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    margin-bottom: 2px;
+}
+
+.gn-metric-rule-card-name,
+.gn-metric-rule-card-aliases {
+    flex: 1 1 200px;
+    min-width: 0;
+    input {
+        width: 100%;
+        font-size: 13px;
+    }
+}
+
+.gn-metric-rule-card-direction {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    label {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12px;
+        cursor: pointer;
+        input {
+            margin: 0;
+        }
+    }
+}
+
+.gn-metric-rule-card-actions {
+    display: flex;
+    gap: 4px;
+    align-items: flex-end;
+    button {
+        min-width: 28px;
+    }
+}
+
+.gn-metric-rule-card-threshold {
+    flex: 1 1 90px;
+    min-width: 90px;
+    .gn-metric-rule-card-threshold-input {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        input {
+            width: 100%;
+            font-size: 13px;
+        }
+        .gn-metric-rule-card-threshold-suffix {
+            color: @gn-text-muted;
+            font-size: 12px;
+        }
+    }
+}
+
+.gn-metric-rule-form-error {
+    color: #f8b4b4;
+    font-size: 12px;
+    margin-top: 2px;
+}
+
+.gn-metric-rule-form-derived {
+    margin-top: 4px;
+    summary {
+        cursor: pointer;
+        color: @gn-text-muted;
+        font-size: 12px;
+        padding: 2px 0;
+        &:hover { color: @gn-text; }
+    }
+    .gn-metric-rule-form-derived-pre {
+        background: rgba(0, 0, 0, 0.2);
+        border: 1px solid @gn-border-subtle;
+        border-radius: 4px;
+        padding: 8px;
+        font-size: 11px;
+        line-height: 1.45;
+        white-space: pre-wrap;
+        word-break: break-word;
+        max-height: 220px;
+        overflow-y: auto;
+        color: @gn-text;
+    }
+}

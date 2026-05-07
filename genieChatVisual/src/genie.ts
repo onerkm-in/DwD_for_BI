@@ -197,6 +197,47 @@ export interface InsightsConfigSuggestion {
     rationale: string;
     /** 2-4 domain-specific section recommendations to populate insightsCustomSections. */
     suggestedSections: { name: string; instruction: string }[];
+    /**
+     * Wave 41 PREP — optional metric direction rule suggestions. Plumbing-only
+     * in this wave: the visual fetches them via fetchSuggestedMetricRules()
+     * and stores the array on the suggestion alongside the existing fields.
+     * Wave 41 cycle 12 wires the UI in setupStep5.tsx to render an
+     * "Apply rules?" panel next to the existing "Apply sections?" panel.
+     *
+     * Source-attribution semantics:
+     *   - "space-instructions" : derived from Genie space description / instructions
+     *   - "measure-name"       : derived from the measure name vocabulary
+     *   - "data-distribution"  : threshold defaults from p25/p75 of bound data
+     *   - "industry-pattern"   : generic template (low confidence — "consider this")
+     *   - "section-h-cte"      : threshold derived from a Section H WHERE clause
+     */
+    suggestedMetricRules?: {
+        name: string;
+        higherIsBetter: boolean;
+        aliases: string[];
+        amberPct?: number;
+        redPct?: number;
+        confidence: number;
+        rationale: string;
+        source:
+            | 'space-instructions'
+            | 'measure-name'
+            | 'data-distribution'
+            | 'industry-pattern'
+            | 'section-h-cte';
+    }[];
+}
+
+/**
+ * Wave 41 PREP — Genie space metadata snapshot. Used by the AI-assisted
+ * suggest path to enrich the LLM prompt with the upstream space's own
+ * description + instructions. Both fields are optional because some spaces
+ * have neither populated; the suggest path falls back to measure-name
+ * heuristics when both are empty.
+ */
+export interface GenieSpaceMetadata {
+    description?: string;
+    instructions?: string;
 }
 
 interface SendOptions {
@@ -797,6 +838,168 @@ export class GenieClient implements SingleSpaceBackend, SupervisorBackend, Backe
         }
     }
 
+    /**
+     * Wave 41 PREP — fetch the Genie space description + instructions so the
+     * AI-assisted suggest path can ground its metric-rule suggestions in
+     * what the space already knows about the data. Best-effort: returns
+     * empty fields on any failure so the caller can fall back to measure-name
+     * heuristics without surfacing a noisy error to the author.
+     *
+     * Direct mode: hits Databricks REST with PAT directly.
+     * Proxy mode: hits the existing /assistant/space-fetch passthrough so the
+     * PAT never leaves the proxy.
+     * Supervisor mode: not supported (supervisor doesn't expose a single
+     * space to inspect); returns empty.
+     */
+    public async getSpaceMetadata(spaceId: string): Promise<GenieSpaceMetadata> {
+        const targetSpaceId = (spaceId || this.config.spaceId || "").trim();
+        if (!targetSpaceId) return {};
+        if (this.isSupervisorMode()) return {};
+
+        try {
+            let data: any;
+            if (this.isDirectMode()) {
+                if (!this.config.host || !this.config.token) return {};
+                data = await this.directRequest<any>(
+                    "GET",
+                    `/api/2.0/genie/spaces/${encodeURIComponent(targetSpaceId)}?include_serialized_space=true`
+                );
+            } else {
+                if (!this.config.apiBaseUrl) return {};
+                const profile = this.config.assistantProfile || "default";
+                data = await this.request<any>(
+                    "GET",
+                    `/space-fetch?profile=${encodeURIComponent(profile)}&spaceId=${encodeURIComponent(targetSpaceId)}`
+                );
+            }
+            const description = String(data?.description || data?.title || "").slice(0, 4000);
+            let instructions = "";
+            const ss = data?.serialized_space;
+            if (ss) {
+                try {
+                    const parsed = typeof ss === "string" ? JSON.parse(ss) : ss;
+                    instructions = String(
+                        parsed?.instructions
+                        || parsed?.general_instructions
+                        || parsed?.context
+                        || ""
+                    ).slice(0, 4000);
+                } catch {
+                    // serialized_space malformed — ignore silently. Wave 30 cycle 4
+                    // redaction: never propagate the raw upstream payload.
+                }
+            }
+            return { description, instructions };
+        } catch {
+            // All failure modes (network, auth, 404, malformed JSON) collapse
+            // to empty so the caller can degrade gracefully. The proxy / direct
+            // path will already have logged a friendly mapped string.
+            return {};
+        }
+    }
+
+    /**
+     * Wave 41 PREP — call the proxy's /insights/suggest-metric-rules route to
+     * get a list of suggested metric direction rules. Plumbing-only in this
+     * wave; the visual surfaces the result alongside the existing
+     * suggestInsightsConfig() call once the UI lands in cycle 12.
+     *
+     * Proxy mode is the canonical path. Direct mode currently has no
+     * equivalent endpoint (the visual would need to embed an LLM client),
+     * so direct mode falls back to a tiny client-side measure-name
+     * heuristic so the button always returns SOMETHING. Supervisor mode
+     * routes through the proxy too.
+     */
+    public async fetchSuggestedMetricRules(args: {
+        measureNames: string[];
+        dimensionNames?: string[];
+        sectionHCte?: string;
+        spaceId?: string;
+    }): Promise<NonNullable<InsightsConfigSuggestion["suggestedMetricRules"]>> {
+        const measureNames = (args.measureNames || []).filter(Boolean);
+        const dimensionNames = (args.dimensionNames || []).filter(Boolean);
+        if (measureNames.length === 0 && !args.sectionHCte) return [];
+
+        // Direct mode has no proxy route to call. Run the same kind of
+        // measure-name heuristic the proxy uses, inline, so the suggest
+        // button still returns SOMETHING useful in dev / lower envs.
+        if (this.isDirectMode()) {
+            return clientSideMetricRuleHeuristics(measureNames);
+        }
+
+        if (!this.config.apiBaseUrl) return [];
+
+        try {
+            const body = {
+                profileName: this.config.assistantProfile || "default",
+                spaceId: (args.spaceId || this.config.spaceId || "").trim() || undefined,
+                measureNames,
+                dimensionNames,
+                sectionHCte: args.sectionHCte || ""
+            };
+            // The /insights route is mounted under the proxy root, NOT under
+            // /assistant or /supervisor. Hard-route through a sibling helper
+            // that takes an absolute path off the same base URL the visual
+            // already trusts (and re-attaches headers / key / request-id).
+            const resp = await this.requestSiblingPath<{
+                ok: boolean;
+                suggestedMetricRules: NonNullable<InsightsConfigSuggestion["suggestedMetricRules"]>;
+            }>("POST", "/insights/suggest-metric-rules", body);
+            const rules = Array.isArray(resp?.suggestedMetricRules) ? resp.suggestedMetricRules : [];
+            return rules;
+        } catch {
+            // Wave 30 cycle 4: never surface raw network/auth errors to the UI.
+            // Caller sees an empty array → "no suggestions available right now".
+            return [];
+        }
+    }
+
+    /**
+     * Helper that talks to a sibling path off the proxy base (i.e. NOT
+     * prefixed with /assistant or /supervisor). Used by Wave 41 PREP's
+     * /insights/* route. Mirrors `request()` in everything except the URL
+     * composition so headers, request-id, and inline credentials all flow
+     * through unchanged.
+     */
+    private requestSiblingPath<T>(method: string, siblingPath: string, body?: any): Promise<T> {
+        return new Promise((resolve, reject) => {
+            const xhr = new XMLHttpRequest();
+            this.activeXhrs.push(xhr);
+
+            const base = (this.config.apiBaseUrl || "").replace(/\/$/, "");
+            const url = `${base}${siblingPath}`;
+            xhr.open(method, url, true);
+            xhr.setRequestHeader("Content-Type", "application/json");
+            if (this.config.proxyKey) xhr.setRequestHeader("X-Genie-Key", this.config.proxyKey);
+            if (this.config.assistantProfile) xhr.setRequestHeader("X-Assistant-Profile", this.config.assistantProfile);
+            this.attachInlineCredentialsHeaders(xhr);
+            // Wave 28 — same correlation-id pattern as request(). Math.random
+            // is intentional here (same precedent as line ~690): the value is
+            // a non-security trace id, never a token. Existing lint exception
+            // is tolerated for this pattern across the file.
+            // eslint-disable-next-line powerbi-visuals/insecure-random
+            xhr.setRequestHeader("X-Request-Id", `pbi-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
+
+            xhr.onreadystatechange = () => {
+                if (xhr.readyState !== 4) return;
+                this.activeXhrs = this.activeXhrs.filter(x => x !== xhr);
+                if (xhr.status >= 200 && xhr.status < 300) {
+                    try { resolve(JSON.parse(xhr.responseText)); }
+                    catch { reject(new Error("Failed to parse response")); }
+                } else if (xhr.status === 0) {
+                    reject(new Error("Proxy Offline."));
+                } else {
+                    reject(new Error(`Request failed with status ${xhr.status}`));
+                }
+            };
+            xhr.onerror = () => {
+                this.activeXhrs = this.activeXhrs.filter(x => x !== xhr);
+                reject(new Error("Network error"));
+            };
+            xhr.send(body ? JSON.stringify(body) : null);
+        });
+    }
+
     public async getHome(context: any): Promise<AssistantHomePayload> {
         if (this.isDirectMode()) {
             // Direct mode has no proxy /home endpoint. Visual falls back to
@@ -1256,6 +1459,77 @@ export interface SupervisorStreamCallbacks {
     onHelperDone?:     (helper: SupervisorHelperMeta, ok: boolean, elapsedMs: number) => void;
     onSynthesisStart?: (helperCount: number) => void;
     onSynthesisDone?:  (elapsedMs: number) => void;
+}
+
+/**
+ * Wave 41 PREP — direct-mode fallback heuristic. Mirrors the proxy-side
+ * proxy/lib/metricRuleHeuristics.js engine in a tiny inline form so the
+ * "Suggest" button works in dev / lower envs that don't route through the
+ * proxy. Output shape matches InsightsConfigSuggestion.suggestedMetricRules
+ * exactly. Source is always "measure-name" or "industry-pattern" — direct
+ * mode has no Genie-space-fetch path, so the LLM-grounded sources are
+ * reserved for the proxy path.
+ */
+export function clientSideMetricRuleHeuristics(
+    measureNames: string[]
+): NonNullable<InsightsConfigSuggestion["suggestedMetricRules"]> {
+    const lowerPats: { re: RegExp; label: string }[] = [
+        { re: /\b(return|returns)\b/i, label: "returns" },
+        { re: /\bcomplaint(s)?\b/i, label: "complaints" },
+        { re: /\bdefect(s)?\b/i, label: "defects" },
+        { re: /\bchurn\b/i, label: "churn" },
+        { re: /\berror(s)?\b/i, label: "errors" },
+        { re: /\bloss(es)?\b/i, label: "losses" },
+        { re: /\bcost(s)?\b/i, label: "cost" },
+    ];
+    const higherPats: { re: RegExp; label: string }[] = [
+        { re: /\brevenue\b/i, label: "revenue" },
+        { re: /\bprofit(s)?\b/i, label: "profit" },
+        { re: /\bgrowth\b/i, label: "growth" },
+        { re: /\bsales\b/i, label: "sales" },
+        { re: /\bconversion(s)?\b/i, label: "conversion" },
+        { re: /\bnps\b/i, label: "NPS" },
+    ];
+    const out: NonNullable<InsightsConfigSuggestion["suggestedMetricRules"]> = [];
+    const seen = new Set<string>();
+    for (const raw of measureNames || []) {
+        if (!raw || typeof raw !== "string") continue;
+        const name = raw.trim();
+        if (!name || seen.has(name.toLowerCase())) continue;
+        seen.add(name.toLowerCase());
+        let dir: "lower" | "higher" | null = null;
+        let label = "";
+        for (const p of lowerPats) { if (p.re.test(name)) { dir = "lower"; label = p.label; break; } }
+        if (!dir) for (const p of higherPats) { if (p.re.test(name)) { dir = "higher"; label = p.label; break; } }
+        if (!dir) continue;
+        out.push({
+            name,
+            higherIsBetter: dir === "higher",
+            aliases: [],
+            confidence: 0.7,
+            rationale: `Measure name matches "${label}"; ${dir}-is-better convention.`,
+            source: "measure-name",
+        });
+    }
+    if (out.length === 0) {
+        out.push({
+            name: "Revenue",
+            higherIsBetter: true,
+            aliases: ["sales", "gross_revenue"],
+            confidence: 0.4,
+            rationale: "Industry default: revenue-style metrics are higher-is-better.",
+            source: "industry-pattern",
+        });
+        out.push({
+            name: "Cost",
+            higherIsBetter: false,
+            aliases: ["expense", "cogs"],
+            confidence: 0.4,
+            rationale: "Industry default: cost-style metrics are lower-is-better.",
+            source: "industry-pattern",
+        });
+    }
+    return out;
 }
 
 /**

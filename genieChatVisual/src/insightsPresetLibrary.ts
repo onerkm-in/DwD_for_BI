@@ -6,11 +6,40 @@ export type MetricDirectionPreset = {
     rules: string;
 };
 
+// Wave 32.5 — parameterised presets.
+//
+// Some of the strategic-framework presets (SWOT, Pareto, BCG, anomaly,
+// finance-budget) historically baked currency thresholds and percentage
+// breakpoints into the prompt prose. Hardcoded values like `>$5,000` profit
+// drop or `>20% revenue drop` silently became wrong the moment an author
+// switched the report into INR / EUR / a different scale, since the prompt
+// still asked Genie to flag thousands of US-dollar movements.
+//
+// Wave 32.5 separates **params** (typed, defaulted, sanitised) from the
+// **prose** (which references params via `{{params.X}}` tokens). The Apply
+// flow shows a small inline form before applying so the author edits the
+// numbers in *one* place; the resulting interpolated prose is what gets
+// written to `insightsCustomSections` (so existing reports continue to work
+// — they already hold the materialised prose). No breaking change.
+export interface PresetParam {
+    type: "currency" | "percent" | "number" | "string" | "period";
+    default: string | number;
+    label: string;
+    description?: string;
+}
+
 export type CustomSectionPreset = {
     id: string;
     label: string;
     description: string;
     domain: string;
+    /**
+     * Optional typed parameters. When present, the preset prose contains
+     * `{{params.X}}` tokens that must be interpolated before the JSON is
+     * written to `insightsCustomSections`. Missing → legacy preset, prose
+     * is applied as-is.
+     */
+    params?: Record<string, PresetParam>;
     sections: Array<{ name: string; instruction: string }>;
 };
 
@@ -104,8 +133,12 @@ export const CUSTOM_SECTION_PRESETS: CustomSectionPreset[] = [
         label: "Finance budget",
         description: "Variance drivers, expense hotspots, cash position and finance actions.",
         domain: "Financial Performance",
+        params: {
+            materialityThreshold: { type: "currency", default: 5000, label: "Materiality threshold", description: "Numeric variance above which an unfavorable line is bolded." },
+            materialityCurrency: { type: "string", default: "$", label: "Currency symbol", description: "Symbol prefixed to the materiality value in the prompt (e.g. $, ₹, €)." }
+        },
         sections: [
-            { name: "VARIANCE DRIVERS", instruction: "Create a pipe table ranking budget variance drivers. Include Category, Actual, Budget, Variance, Variance %, and Driver. Bold unfavorable variances above the materiality threshold and explain whether the driver appears volume, price, or timing related." },
+            { name: "VARIANCE DRIVERS", instruction: "Create a pipe table ranking budget variance drivers. Include Category, Actual, Budget, Variance, Variance %, and Driver. Bold unfavorable variances above the materiality threshold of {{params.materialityCurrency}}{{params.materialityThreshold}} and explain whether the driver appears volume, price, or timing related." },
             { name: "EXPENSE HOTSPOTS", instruction: "Summarize expense category hotspots as ranked bullets. Mention current spend, prior or forecast comparison, owner, and likely cause. Separate controllable operating expenses from structural or timing-related increases." },
             { name: "CASH POSITION", instruction: "Write a short prose assessment of cash position using available inflow, outflow, runway, or working-capital signals. Bold the single most important cash risk or opportunity and avoid overstating precision when fields are missing." },
             { name: "FINANCE ACTIONS", instruction: "Provide four numbered actions for finance leadership. Each action should include owner, financial lever, expected impact, and timing. Prioritize actions that improve forecast confidence or reduce unfavorable variance." }
@@ -174,11 +207,19 @@ export const CUSTOM_SECTION_PRESETS: CustomSectionPreset[] = [
         label: "SWOT analysis",
         description: "Strengths, weaknesses, opportunities, threats — quantified.",
         domain: "Strategic Analysis",
+        params: {
+            marginGreenPct: { type: "percent", default: 15, label: "Healthy margin floor (%)", description: "Profit margin % that qualifies a sub-category as a Strength." },
+            marginRedPct: { type: "percent", default: 5, label: "Weak margin ceiling (%)", description: "Profit margin % below which a sub-category is a Weakness." },
+            growthThresholdPct: { type: "percent", default: 20, label: "High-growth threshold (%)", description: "YoY sales growth % that flags an Opportunity candidate." },
+            opportunityMarginCeilingPct: { type: "percent", default: 10, label: "Opportunity margin ceiling (%)", description: "Margin % below which a high-growth item is still an Opportunity (not yet a Strength)." },
+            materialityThreshold: { type: "currency", default: 5000, label: "Threat materiality threshold", description: "Absolute YoY profit drop beyond which a double-decline is flagged as a Threat." },
+            materialityCurrency: { type: "string", default: "$", label: "Currency symbol", description: "Symbol prefixed to the materiality value in the prompt (e.g. $, ₹, €)." }
+        },
         sections: [
-            { name: "STRENGTHS", instruction: "Top 3 sub-categories or regions with profit margin > 15% AND positive YoY sales growth in the current period. Show sales, profit, margin %. Rank by profit contribution. One-line per strength." },
-            { name: "WEAKNESSES", instruction: "Sub-categories with profit margin < 5% in the current period, ordered worst-first. Include negative-margin items. Show sales, profit, margin %. Add a one-line root-cause hypothesis per item (high discount, low volume, etc.)." },
-            { name: "OPPORTUNITIES", instruction: "Sub-categories with sales growth > 20% YoY but margin still under 10%. These are growing but not yet profitable — quantify the gap and estimate margin uplift potential if margin reached the parent category average." },
-            { name: "THREATS", instruction: "Sub-categories with BOTH declining sales AND declining margin in the current period versus prior (double-decline). Show YoY change in sales (%) and margin change (pp). Flag any with absolute YoY profit drop greater than $5,000." }
+            { name: "STRENGTHS", instruction: "Top 3 sub-categories or regions with profit margin > {{params.marginGreenPct}}% AND positive YoY sales growth in the current period. Show sales, profit, margin %. Rank by profit contribution. One-line per strength." },
+            { name: "WEAKNESSES", instruction: "Sub-categories with profit margin < {{params.marginRedPct}}% in the current period, ordered worst-first. Include negative-margin items. Show sales, profit, margin %. Add a one-line root-cause hypothesis per item (high discount, low volume, etc.)." },
+            { name: "OPPORTUNITIES", instruction: "Sub-categories with sales growth > {{params.growthThresholdPct}}% YoY but margin still under {{params.opportunityMarginCeilingPct}}%. These are growing but not yet profitable — quantify the gap and estimate margin uplift potential if margin reached the parent category average." },
+            { name: "THREATS", instruction: "Sub-categories with BOTH declining sales AND declining margin in the current period versus prior (double-decline). Show YoY change in sales (%) and margin change (pp). Flag any with absolute YoY profit drop greater than {{params.materialityCurrency}}{{params.materialityThreshold}}." }
         ]
     },
     {
@@ -186,11 +227,14 @@ export const CUSTOM_SECTION_PRESETS: CustomSectionPreset[] = [
         label: "BCG growth-share matrix",
         description: "Stars, Cash Cows, Question Marks, Dogs — using median splits.",
         domain: "Strategic Analysis",
+        params: {
+            divestMarginFloorPct: { type: "percent", default: 15, label: "Divest margin floor (%)", description: "Margin % above which a Dog is kept rather than divested (exception clause)." }
+        },
         sections: [
             { name: "STARS", instruction: "Sub-categories with above-median current-period YoY sales growth AND above-median share of total current-period revenue. Show sub-category, sales, share %, growth %, profit margin %." },
             { name: "CASH-COWS", instruction: "Sub-categories with below-median current-period YoY sales growth AND above-median share of total current-period revenue. Show sub-category, sales, share %, growth %, profit margin %. These should be milked for cash." },
             { name: "QUESTION-MARKS", instruction: "Sub-categories with above-median current-period YoY sales growth AND below-median share of total current-period revenue. Investment candidates — show sales, share %, growth %, and current profit margin to assess if worth funding." },
-            { name: "DOGS", instruction: "Sub-categories with below-median current-period YoY sales growth AND below-median share of total current-period revenue. Show sales, share %, growth %, profit margin %. Candidates for divestment unless margin is exceptional (>15%)." }
+            { name: "DOGS", instruction: "Sub-categories with below-median current-period YoY sales growth AND below-median share of total current-period revenue. Show sales, share %, growth %, profit margin %. Candidates for divestment unless margin is exceptional (>{{params.divestMarginFloorPct}}%)." }
         ]
     },
     {
@@ -210,10 +254,13 @@ export const CUSTOM_SECTION_PRESETS: CustomSectionPreset[] = [
         label: "Pareto 80/20 analysis",
         description: "Concentration analysis — find the few that drive the many.",
         domain: "Strategic Analysis",
+        params: {
+            atRiskThresholdPct: { type: "percent", default: 20, label: "Revenue-at-risk threshold (%)", description: "Cumulative revenue % the worst-case churn cohort must exceed to be flagged." }
+        },
         sections: [
             { name: "CUSTOMER PARETO", instruction: "Order customers by current-period revenue descending. Compute cumulative % of revenue and cumulative % of customer count. Identify the bend point — what % of customers drives 80% of revenue. Top 10 contributors with their share." },
             { name: "PRODUCT PARETO", instruction: "Order sub-categories by current-period revenue descending. Compute cumulative % of revenue and cumulative % of sub-category count. Identify the bend point — what % of sub-categories drives 80% of revenue." },
-            { name: "REVENUE AT RISK", instruction: "Identify the smallest set of customers whose churn would cause >20% revenue drop. Order customers by current-period revenue descending, take the top N until cumulative revenue exceeds 20%. Show this N, the customer list, their cumulative share, and a one-line retention priority for each." }
+            { name: "REVENUE AT RISK", instruction: "Identify the smallest set of customers whose churn would cause >{{params.atRiskThresholdPct}}% revenue drop. Order customers by current-period revenue descending, take the top N until cumulative revenue exceeds {{params.atRiskThresholdPct}}%. Show this N, the customer list, their cumulative share, and a one-line retention priority for each." }
         ]
     },
     {
@@ -233,11 +280,122 @@ export const CUSTOM_SECTION_PRESETS: CustomSectionPreset[] = [
         label: "Anomaly / outlier detection",
         description: "Statistical outliers in monthly metrics, customer profiles, and discounts.",
         domain: "Quality / Risk",
+        params: {
+            zScoreThreshold: { type: "number", default: 2, label: "Primary z-score threshold", description: "Absolute z-score above which monthly anomalies are flagged." },
+            zScoreSecondaryThreshold: { type: "number", default: 1.5, label: "Discount z-score threshold", description: "Absolute z-score above which discount anomalies are flagged." }
+        },
         sections: [
-            { name: "MONTHLY ANOMALIES", instruction: "For each calendar month (Jan-Dec), compute mean and std of monthly sales across the full historical period. Then z-score the most recent year's same-month value against that distribution. Flag months with absolute z > 2. Show month, baseline mean, current actual, deviation $, z-score." },
-            { name: "MARGIN ANOMALIES", instruction: "Same as above but on profit margin %. Identify any current-year month whose margin deviates by more than 2 standard deviations from the historical baseline for the same calendar month. Direction (over/under expected) and total profit impact." },
-            { name: "DISCOUNT ANOMALIES", instruction: "Identify (Customer, Sub-category) pairs where the current-period discount rate is more than 1.5 standard deviations above the same customer's typical discount rate across all sub-categories. Possible signs of negotiated terms or pricing errors. Show customer, sub-category, customer-typical discount, this-pair discount, z-score, total revenue impact." },
+            { name: "MONTHLY ANOMALIES", instruction: "For each calendar month (Jan-Dec), compute mean and std of monthly sales across the full historical period. Then z-score the most recent year's same-month value against that distribution. Flag months with absolute z > {{params.zScoreThreshold}}. Show month, baseline mean, current actual, deviation $, z-score." },
+            { name: "MARGIN ANOMALIES", instruction: "Same as above but on profit margin %. Identify any current-year month whose margin deviates by more than {{params.zScoreThreshold}} standard deviations from the historical baseline for the same calendar month. Direction (over/under expected) and total profit impact." },
+            { name: "DISCOUNT ANOMALIES", instruction: "Identify (Customer, Sub-category) pairs where the current-period discount rate is more than {{params.zScoreSecondaryThreshold}} standard deviations above the same customer's typical discount rate across all sub-categories. Possible signs of negotiated terms or pricing errors. Show customer, sub-category, customer-typical discount, this-pair discount, z-score, total revenue impact." },
             { name: "CONTROL RECOMMENDATIONS", instruction: "Three numbered control actions targeting the most significant anomalies above. Each action should name a report owner, the affected metric/customer/region, the corrective action, and the monitoring cadence (weekly / monthly / quarterly)." }
         ]
     }
 ];
+
+// ─── Wave 32.5 — interpolation engine ────────────────────────────────────────
+
+const PRESET_PARAM_MAX_LEN = 64;
+
+/**
+ * Sanitises a single param value before substitution. Mirrors the Wave 22
+ * `sanitizeTemplateValue` philosophy — strips quotes, comment markers,
+ * SQL keywords, control characters, and caps at 64 chars. Numeric-typed
+ * params keep digit/decimal/sign characters; string-typed params allow
+ * a wider word/punctuation set but still nothing dangerous.
+ *
+ * Returns `""` if the input was hostile enough to be wiped out entirely;
+ * the interpolation engine will then fall back to the param's default.
+ */
+export function sanitizeParamValue(raw: unknown, type: PresetParam["type"]): string {
+    if (raw === null || raw === undefined) return "";
+    let s = String(raw);
+    // Always strip control characters + quotes + comment markers regardless
+    // of param type — these never have a legitimate place in prompt prose.
+    s = s
+        .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "")
+        .replace(/[';"\\\r\n\t]/g, "")
+        .replace(/--/g, "")
+        .replace(/\/\*/g, "")
+        .replace(/\*\//g, "");
+    // SQL-keyword strip (defence in depth — same list as genie.ts).
+    s = s.replace(/\b(SELECT|INSERT|UPDATE|DELETE|DROP|CREATE|ALTER|TRUNCATE|MERGE|REPLACE|UNION|EXEC|EXECUTE|GRANT|REVOKE|FROM|WHERE|JOIN|INTO|TABLE|VIEW|DATABASE|SCHEMA)\b/gi, "");
+    if (type === "currency" || type === "number" || type === "percent") {
+        // Numbers / percentages / currency *amounts* — keep digits, dot,
+        // sign, comma (thousands sep), and the % sign for display. Drop
+        // everything else.
+        s = s.replace(/[^\d.\-+,%]/g, "");
+    } else {
+        // Free-text params (currency symbol, period descriptor) — allow
+        // word chars, dash, dot, space, and a small set of common
+        // currency / unit symbols.
+        s = s.replace(/[^\w\-. $€£¥₹₩%]/g, "");
+    }
+    return s.replace(/\s+/g, " ").trim().slice(0, PRESET_PARAM_MAX_LEN);
+}
+
+/**
+ * Walks a preset's prompt body, substituting `{{params.X}}` tokens with
+ * sanitised values from `paramValues`. Missing keys fall back to the
+ * preset's declared default. Unknown keys (no matching default and no
+ * value) log a warning and substitute the empty string so the prompt
+ * doesn't silently leak template syntax to Genie.
+ *
+ * Backwards compat: if the preset has no `params` field, the original
+ * sections are returned untouched (legacy presets without tokens stay
+ * string-equal to their source — proved by the test suite).
+ */
+export function interpolatePreset(
+    preset: CustomSectionPreset,
+    paramValues: Record<string, string | number> = {},
+): Array<{ name: string; instruction: string }> {
+    if (!preset.params) {
+        // Legacy preset — no tokens, return as-is.
+        return preset.sections.map(s => ({ name: s.name, instruction: s.instruction }));
+    }
+    const params = preset.params;
+    // Build the resolved-and-sanitised lookup once per call.
+    const resolved: Record<string, string> = {};
+    for (const key of Object.keys(params)) {
+        const def = params[key];
+        const provided = paramValues[key];
+        let value: unknown = provided;
+        if (value === undefined || value === null || value === "") {
+            value = def.default;
+        }
+        const safe = sanitizeParamValue(value, def.type);
+        // If sanitisation wiped the value out, fall back to the default.
+        if (safe.length === 0 && def.default !== undefined && def.default !== "") {
+            resolved[key] = sanitizeParamValue(def.default, def.type);
+        } else {
+            resolved[key] = safe;
+        }
+    }
+    return preset.sections.map(section => ({
+        name: section.name,
+        instruction: section.instruction.replace(/\{\{params\.([\w]+)\}\}/g, (_, key: string) => {
+            if (key in resolved) return resolved[key];
+            // Unknown param key — log + drop. Avoids leaking `{{params.foo}}`
+            // syntax into the materialised prose.
+            try {
+                // eslint-disable-next-line no-console
+                console.warn(`[insightsPresetLibrary] preset "${preset.id}" referenced unknown param key "{{params.${key}}}" — substituting empty string.`);
+            } catch { /* console may not exist in some sandboxes */ }
+            return "";
+        }),
+    }));
+}
+
+/**
+ * Builds the seed map of param-key → default-value for a preset, suitable
+ * for initialising the inline form state in the setup UI. Returns `{}`
+ * for legacy (no-params) presets.
+ */
+export function defaultParamValues(preset: CustomSectionPreset): Record<string, string> {
+    if (!preset.params) return {};
+    const out: Record<string, string> = {};
+    for (const key of Object.keys(preset.params)) {
+        out[key] = String(preset.params[key].default ?? "");
+    }
+    return out;
+}

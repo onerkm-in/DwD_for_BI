@@ -1316,7 +1316,7 @@ class SqlConfigGroup extends FormattingSettingsGroup {
     sqlRlsHintEnabled = new formattingSettings.ToggleSwitch({
         name: "sqlRlsHintEnabled",
         displayName: "Inject Viewer Role into Prompt",
-        description: "When ON, the active viewer role (from the Setup Section A role selector) is included in the governance hint so the AI knows which data scope it is working within. Pair with {{role}} in your CTE or WHERE filter.",
+        description: "When ON, the visual sends 'Current viewer role: <role>' to the AI as a context hint. Pair with {{role}} in your CTE or WHERE filter to scope per-viewer. The role is read from your bound User Role measure (recommended pattern: a DAX measure like View User = USERPRINCIPALNAME()). If no measure is bound, falls back to the manual role selector in Setup Section A.",
         value: false
     });
 

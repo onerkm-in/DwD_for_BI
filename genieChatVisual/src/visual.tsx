@@ -312,7 +312,39 @@ interface ActiveSpaceConfig {
     genieConfig: GenieConfig;
 }
 
-function buildActiveSpaces(settings: OperationalSettingsModel, roleMode: UserMode): ActiveSpaceConfig[] {
+/**
+ * Wave 42 — userMode resolution precedence chain:
+ *   1. `boundUserId` (from a DAX measure bound to the `userIdentity` data role,
+ *      typically `View User = USERPRINCIPALNAME()`) wins when non-empty after trim.
+ *   2. Falls back to `roleMode` (the manual Setup Section A role selector,
+ *      derived from `dataUserRole` or the default).
+ *   3. If both are empty/whitespace, downstream `genie.ts buildRuntimeScopePrefix`
+ *      no-ops the role hint (see `if (config.sqlRlsHintEnabled && config.userMode)`).
+ *
+ * Sanitization is intentionally NOT performed here — Wave 22's
+ * `sanitizeTemplateValue` in `genie.ts` strips control chars, quotes, and DML
+ * keywords downstream when the value is interpolated into the prompt. Special
+ * chars passed through this resolver are expected and handled by that layer.
+ *
+ * Before this fix, the bound USERPRINCIPALNAME() measure was read by
+ * `contextBuilder.ts` into `props.context.dataUserId` but never reached the
+ * Genie role-hint payload — `userMode` was hard-wired to the (often empty)
+ * manual selector, so the "Inject viewer role into prompt" toggle silently
+ * did nothing for authors using the recommended dynamic-identity pattern.
+ *
+ * Exported for unit testing (see `tests/userModeResolution.test.ts`).
+ */
+export function resolveUserMode(roleMode: UserMode, boundUserId?: string): UserMode {
+    const trimmedBound = (boundUserId || "").trim();
+    return trimmedBound || roleMode;
+}
+
+function buildActiveSpaces(
+    settings: OperationalSettingsModel,
+    roleMode: UserMode,
+    boundUserId?: string
+): ActiveSpaceConfig[] {
+    const effectiveUserMode: UserMode = resolveUserMode(roleMode, boundUserId);
     const base = {
         host:             settings.host,
         apiBaseUrl:       settings.connectionMode === "gateway" ? "" : settings.apiBaseUrl,
@@ -323,7 +355,7 @@ function buildActiveSpaces(settings: OperationalSettingsModel, roleMode: UserMod
         spaceId:          settings.spaceId,
         warehouseId:      settings.warehouseId,
         proxyKey:         settings.proxyKey,
-        userMode:         roleMode,
+        userMode:         effectiveUserMode,
         connectionMode:   settings.connectionMode,
         // Wave 19 — runtime scope injection
         runtimeForbiddenColumns:  settings.runtimeForbiddenColumns,
@@ -654,7 +686,13 @@ function App(props: AppProps) {
     // results side-by-side in a flex grid instead of behind the tab strip.
     // Only meaningful for AI Insights (Chat already shows per-tab convos).
     const [insightsCompareMode, setInsightsCompareMode] = useState<boolean>(false);
-    const activeSpaces = useMemo(() => buildActiveSpaces(opSettings, roleMode), [opSettings, roleMode]);
+    // Wave 42 — pass viewerUserKey (from props.context.dataUserId, populated by
+    // a bound USERPRINCIPALNAME() measure) so it wins over the manual roleMode
+    // selector when the SQL role-hint is enabled. See buildActiveSpaces jsdoc.
+    const activeSpaces = useMemo(
+        () => buildActiveSpaces(opSettings, roleMode, viewerUserKey),
+        [opSettings, roleMode, viewerUserKey]
+    );
     const clientMap = useMemo(() => {
         // IDEA-023 phase 3 — visual no longer instantiates GenieClient
         // directly. createBackend() returns the right adapter based on
@@ -4488,6 +4526,7 @@ function App(props: AppProps) {
                                     proxyHealth={proxyHealth}
                                     proxyHealthProbing={proxyHealthProbing}
                                     onProbeProxyHealth={probeProxyHealth}
+                                    boundUserId={viewerUserKey}
                                     onSuggestInsightsConfig={async () => {
                                         // 49.20 / IDEA-037 phase 4 — feed bound bindings to the
                                         // active backend; let the LLM classify the domain and
@@ -4535,6 +4574,10 @@ function SetupPanel(props: {
     onProbeProxyHealth: () => void;
     /** 49.20 — AI-assisted introspection callback, threaded through to Section A. */
     onSuggestInsightsConfig?: () => Promise<InsightsConfigSuggestion | null>;
+    /** Wave 42 — current viewer identity from the bound USERPRINCIPALNAME() measure
+     *  (props.context.dataUserId). Used by Setup Section H to render a live
+     *  "Currently bound" preview chip next to the role-hint toggle. */
+    boundUserId?: string;
 }) {
     const { isEditing, setIsEditing, draft, setDraft } = props;
 
@@ -4657,6 +4700,7 @@ function SetupPanel(props: {
                 proxyHealthProbing={props.proxyHealthProbing}
                 onProbeProxyHealth={props.onProbeProxyHealth}
                 onSuggestInsightsConfig={props.onSuggestInsightsConfig}
+                boundUserId={props.boundUserId}
             />
         );
     }
@@ -4909,6 +4953,10 @@ function SetupEditFlow(props: {
     proxyHealthProbing: boolean;
     onProbeProxyHealth: () => void;
     onSuggestInsightsConfig?: () => Promise<InsightsConfigSuggestion | null>;
+    /** Wave 42 — viewer identity from the bound USERPRINCIPALNAME() measure
+     *  (props.context.dataUserId at the App level). Forwarded to SetupStep5
+     *  so Section H can render a live "Currently bound" preview chip. */
+    boundUserId?: string;
 }) {
     const { draft, setDraft, profiles, isFetchingProfiles, fetchError, revealToken, setRevealToken } = props;
     // Wave 30 cycle 5 — capture the draft as it was when edit mode began so
@@ -5255,6 +5303,7 @@ function SetupEditFlow(props: {
                 setBool={setBool}
                 setNum={setNum}
                 onSuggestInsightsConfig={props.onSuggestInsightsConfig}
+                boundUserId={props.boundUserId}
             />
 
             {/* Wave 29 — unsaved-changes badge. Counts customised fields across

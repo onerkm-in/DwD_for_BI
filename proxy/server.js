@@ -1176,6 +1176,13 @@ app.use('/supervisor', sharedKeyMiddleware);
 app.use('/confidence', sharedKeyMiddleware);
 app.use('/openai', sharedKeyMiddleware);
 app.use('/bedrock', sharedKeyMiddleware);
+// Wave 41 PREP — /insights/* is the AI-assisted introspection family. Today
+// it hosts /insights/suggest-metric-rules; future cycles will fold in the
+// existing suggest-config call once the visual stops piggy-backing on the
+// Genie conversation channel for that path. Same auth posture as every
+// cost-bearing route.
+app.use('/insights', rateLimitMiddleware);
+app.use('/insights', sharedKeyMiddleware);
 
 // ── Audit logging ─────────────────────────────────────────────────────────────
 // Lightweight structured log: who (ip), what (route), which profile, and result.
@@ -2036,6 +2043,192 @@ app.post('/sql/preview', async (req, res) => {
             columns: [],
             rows: [],
             error: 'Unexpected proxy error during SQL preview. See proxy logs.',
+        });
+    }
+});
+
+// ── Insights — metric-rule suggest (Wave 41 PREP) ─────────────────────────────
+// IDEA-037 phase 4 extension. Companion to the existing in-visual
+// `suggestInsightsConfig` path. Accepts bound measure/dimension names plus
+// (optionally) the Genie space ID and Section H CTE preamble, and returns a
+// list of suggested metric direction rules. Heuristic-only when no LLM is
+// configured for the resolved profile; LLM-augmented (with heuristic
+// fallback / top-up) when openai or bedrock-direct is wired in.
+//
+// Wave 22 sanitization: every untrusted string is stripped of control chars
+// + length-capped before it touches the prompt builder. Wave 30 cycle 4:
+// every error path returns a friendly mapped string — raw upstream errors
+// never reach the visual.
+//
+// CRITICAL: This route is ADDITION-ONLY. The existing in-visual
+// suggestInsightsConfig() call (genie.ts ~line 755) continues to work
+// unchanged. Cycle 12 will wire the visual to call this route in addition
+// to the existing one and merge the responses.
+const SUGGEST_MAX_NAMES = 64;
+const SUGGEST_MAX_NAME_LEN = 200;
+const SUGGEST_MAX_CTE_LEN = 5000;
+
+function _sanitizeSuggestName(s) {
+    if (s == null) return '';
+    let v = String(s);
+    // Strip control chars + DEL.
+    v = v.replace(/[\x00-\x1F\x7F]/g, '');
+    // Defeat prompt injection: strip backticks and explicit DML keywords.
+    if (/\b(DROP|DELETE|UPDATE|INSERT|TRUNCATE|ALTER|GRANT|REVOKE)\b/i.test(v)) {
+        v = v.replace(/\b(DROP|DELETE|UPDATE|INSERT|TRUNCATE|ALTER|GRANT|REVOKE)\b/gi, '');
+    }
+    v = v.replace(/[`]/g, '');
+    if (v.length > SUGGEST_MAX_NAME_LEN) v = v.slice(0, SUGGEST_MAX_NAME_LEN);
+    return v.trim();
+}
+
+function _sanitizeSuggestCte(s) {
+    if (s == null) return '';
+    let v = String(s).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '');
+    if (v.length > SUGGEST_MAX_CTE_LEN) v = v.slice(0, SUGGEST_MAX_CTE_LEN);
+    return v;
+}
+
+function _sanitizeNameList(arr) {
+    if (!Array.isArray(arr)) return [];
+    const out = [];
+    for (const item of arr) {
+        if (out.length >= SUGGEST_MAX_NAMES) break;
+        const cleaned = _sanitizeSuggestName(item);
+        if (cleaned) out.push(cleaned);
+    }
+    return out;
+}
+
+/** Map a profile to a callLlm function (messages → text) when the profile
+ *  has openai or bedrock-direct credentials. Returns null when no LLM is
+ *  configured — the suggest path then runs heuristic-only. */
+function _resolveCallLlmForProfile(profile) {
+    if (!profile) return null;
+    const engine = resolveEngine(profile);
+    if (engine === 'openai') {
+        return async (messages) => {
+            const data = await azureOpenAiRequest(profile, messages);
+            return data?.choices?.[0]?.message?.content ?? '';
+        };
+    }
+    if (engine === 'bedrock-direct') {
+        return async (messages) => bedrockInvokeModelCall(profile, messages);
+    }
+    // bedrock-rag is RetrieveAndGenerate (KB-coupled) and is not appropriate
+    // for the strict-JSON suggest prompt. Skip it.
+    return null;
+}
+
+/** Fetch the Genie space description + instructions when a spaceId is
+ *  supplied. Failure here is non-fatal — we just omit the metadata from
+ *  the prompt and let the heuristic engine carry the load.
+ *  Returns { description: string, instructions: string }. */
+async function _fetchSpaceMetadata(profile, spaceId, requestId) {
+    if (!profile || !spaceId) return { description: '', instructions: '' };
+    try {
+        const data = await databricksRequest(
+            profile, 'GET',
+            `/api/2.0/genie/spaces/${encodeURIComponent(spaceId)}?include_serialized_space=true`,
+            null, requestId
+        );
+        // Description lives at the top level; instructions live inside
+        // serialized_space (JSON-string) under .instructions or .general_instructions
+        // depending on the space schema version. Best-effort extraction.
+        const description = String(data?.description || data?.title || '').slice(0, 4000);
+        let instructions = '';
+        const ss = data?.serialized_space;
+        if (ss) {
+            try {
+                const parsed = typeof ss === 'string' ? JSON.parse(ss) : ss;
+                instructions = String(
+                    parsed?.instructions
+                    || parsed?.general_instructions
+                    || parsed?.context
+                    || ''
+                ).slice(0, 4000);
+            } catch { /* serialized_space malformed — skip silently */ }
+        }
+        return { description, instructions };
+    } catch (err) {
+        // Wave 30 cycle 4 — never propagate the raw Databricks error body.
+        console.warn('[insights/suggest-metric-rules] space metadata fetch failed:', err?.message || String(err));
+        return { description: '', instructions: '' };
+    }
+}
+
+app.post('/insights/suggest-metric-rules', async (req, res) => {
+    const resolved = resolveProfile(req.body, {}, req.headers, req);
+    if (!resolved) {
+        auditLog(req, { action: 'insights.suggest-metric-rules', status: 400, detail: 'no-profile' });
+        return res.status(400).json({ error: 'No matching profile configured' });
+    }
+
+    const measureNames = _sanitizeNameList(req.body?.measureNames);
+    const dimensionNames = _sanitizeNameList(req.body?.dimensionNames);
+    const sectionHCte = _sanitizeSuggestCte(req.body?.sectionHCte);
+    const spaceId = _sanitizeSuggestName(req.body?.spaceId || resolved.profile.spaceId || '');
+
+    // Caller must supply at least one measure OR a sectionHCte hint;
+    // otherwise the heuristic engine has nothing to chew on.
+    if (measureNames.length === 0 && !sectionHCte) {
+        auditLog(req, {
+            profileName: resolved.name,
+            action: 'insights.suggest-metric-rules',
+            status: 400,
+            detail: 'no-measures'
+        });
+        return res.status(400).json({
+            error: 'measureNames is required (and must contain at least one non-empty string), or sectionHCte must be provided.'
+        });
+    }
+
+    try {
+        const callLlm = _resolveCallLlmForProfile(resolved.profile);
+        // Best-effort space metadata fetch. Non-fatal failure → empty strings.
+        const meta = spaceId
+            ? await _fetchSpaceMetadata(resolved.profile, spaceId, req.requestId)
+            : { description: '', instructions: '' };
+
+        const { suggestMetricRules } = require('./lib/llmOrchestrator');
+        const result = await suggestMetricRules({
+            measureNames,
+            dimensionNames,
+            spaceDescription: meta.description,
+            spaceInstructions: meta.instructions,
+            sectionHCte,
+            callLlm: callLlm || undefined,
+        });
+
+        auditLog(req, {
+            profileName: resolved.name,
+            spaceId: spaceId || null,
+            action: 'insights.suggest-metric-rules',
+            status: 200,
+            detail: `rules=${result.rules.length} source=${result.source} llmOk=${result.llmOk}`,
+        });
+        return res.json({
+            ok: true,
+            suggestedMetricRules: result.rules,
+            source: result.source,
+            llmAvailable: Boolean(callLlm),
+            llmOk: result.llmOk,
+            spaceMetadataUsed: Boolean(meta.description || meta.instructions),
+        });
+    } catch (err) {
+        // Top-level safety net — suggestMetricRules itself is no-throw, but
+        // a defensive catch keeps the route bulletproof if a downstream
+        // require() ever throws synchronously.
+        const msg = String(err?.message || err);
+        console.error('[insights/suggest-metric-rules]', msg);
+        auditLog(req, {
+            profileName: resolved.name,
+            action: 'insights.suggest-metric-rules',
+            status: 500,
+            detail: msg.slice(0, 200),
+        });
+        return res.status(500).json({
+            error: 'Suggest pipeline failed unexpectedly. The proxy logged the cause; nothing was changed in your report.',
         });
     }
 });

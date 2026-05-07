@@ -31,8 +31,20 @@ import { fetchSpace, computeDiff } from "./genieSpaceSync";
 import { parseSerializedSpace, stringifySerializedSpace, SerializedSpace } from "./genieSpaceTypes";
 import { parseCustomSections, HybridCustomSection, buildHybridInsightsStagePrompts } from "./visualHelpers";
 import { InsightsConfigSuggestion, GenieConfig } from "./genie";
-import { CUSTOM_SECTION_PRESETS, CustomSectionPreset, METRIC_DIRECTION_PRESETS, MetricDirectionPreset } from "./insightsPresetLibrary";
-import { composeMetricDirectionsJsonFromLegacy, parseMetricDirectionsJson } from "./rendering/metricDirections";
+import { CUSTOM_SECTION_PRESETS, CustomSectionPreset, METRIC_DIRECTION_PRESETS, MetricDirectionPreset, interpolatePreset, defaultParamValues } from "./insightsPresetLibrary";
+import { parseMetricDirectionsJson } from "./rendering/metricDirections";
+// Wave 40 — form-first KB metric rule editor. Replaces the dual-textarea
+// (free-text + JSON) UX with a single source-of-truth form that derives
+// both legacy fields on every change. See metricRulesEngine.ts for the
+// round-trip helpers + Wave 22 sanitisation contract.
+import { MetricRuleForm } from "./metricRuleForm";
+import {
+    MetricRule,
+    rulesToProse,
+    rulesToJson,
+    proseToRules,
+    migrateLegacy
+} from "./metricRulesEngine";
 import {
     nounFor,
     isConnectorReady,
@@ -953,6 +965,13 @@ export interface SetupStep5Props {
      *  a connected client + bound context are available. When undefined, the
      *  AI-assist mode shows a "no client available" placeholder. */
     onSuggestInsightsConfig?: () => Promise<InsightsConfigSuggestion | null>;
+    /** Wave 42 — current viewer identity from the bound USERPRINCIPALNAME()
+     *  measure (props.context.dataUserId at the App level). When non-empty,
+     *  Section H renders a "Currently bound" preview chip next to the
+     *  sqlRlsHintEnabled toggle so authors can confirm the dynamic identity
+     *  is reaching the visual. Undefined / empty string = no measure bound,
+     *  in which case Section H surfaces a "no measure bound" advisory chip. */
+    boundUserId?: string;
 }
 
 export type Step5Mode = "guided" | "advanced";
@@ -1045,20 +1064,44 @@ export function CustomSectionPresetPicker(props: {
 }) {
     const [selectedId, setSelectedId] = React.useState("");
     const [feedback, setFeedback] = React.useState<string | null>(null);
+    // Wave 32.5 — param form state. When a parameterised preset is picked,
+    // the author edits these values *before* clicking Apply. The form is
+    // re-seeded to defaults each time the dropdown selection changes so
+    // switching preset doesn't carry stale numbers from a previous one.
+    const [paramValues, setParamValues] = React.useState<Record<string, string>>({});
     const selected = CUSTOM_SECTION_PRESETS.find(p => p.id === selectedId);
+    React.useEffect(() => {
+        if (selected && selected.params) {
+            setParamValues(defaultParamValues(selected));
+        } else {
+            setParamValues({});
+        }
+    }, [selectedId]);  // eslint-disable-line react-hooks/exhaustive-deps
+    const buildSectionsJson = (preset: CustomSectionPreset, values: Record<string, string>): string => {
+        // Empty preset (no params) keeps existing behaviour — JSON-stringify
+        // the raw sections. Parameterised presets go through interpolation.
+        const sections = preset.params
+            ? interpolatePreset(preset, values)
+            : preset.sections;
+        return JSON.stringify(sections, null, 2);
+    };
     const apply = (preset: CustomSectionPreset | undefined) => {
         if (!preset) return;
         if (!props.currentDomain.trim()) props.onApplyDomain(preset.domain);
-        props.onApplySections(JSON.stringify(preset.sections, null, 2));
+        props.onApplySections(buildSectionsJson(preset, paramValues));
+    };
+    const resetParams = () => {
+        if (selected && selected.params) setParamValues(defaultParamValues(selected));
     };
     const copyPreset = () => {
         if (!selected) return;
-        const pretty = JSON.stringify(selected.sections, null, 2);
+        const pretty = buildSectionsJson(selected, paramValues);
         copyJsonToClipboard(pretty, msg => {
             setFeedback(msg);
             window.setTimeout(() => setFeedback(null), 2500);
         });
     };
+    const hasParams = !!(selected && selected.params);
     return (
         <div className="gn-setup-preset-library">
             <select
@@ -1092,6 +1135,51 @@ export function CustomSectionPresetPicker(props: {
             </button>
             {selected && !feedback && <span className="gn-setup-preset-library-desc">{selected.description}</span>}
             {feedback && <span className="gn-setup-preset-library-desc" style={{ color: "var(--gn-text)", fontWeight: 500 }}>{feedback}</span>}
+            {hasParams && selected && selected.params && (
+                <div className="gn-setup-preset-params" role="group" aria-label="Preset parameters">
+                    <div className="gn-setup-preset-params-header">
+                        <span className="gn-setup-preset-params-title">Preset parameters</span>
+                        <button
+                            type="button"
+                            className="gn-link-btn gn-setup-preset-params-reset"
+                            onClick={resetParams}
+                            title="Restore each field to the preset's recommended default"
+                        >
+                            Reset to defaults
+                        </button>
+                    </div>
+                    <p className="gn-setup-preset-params-help">
+                        These values are baked into the prompt prose when you click <em>Apply sections</em>. Edit currency thresholds, percentages, or symbols to match your workspace before applying.
+                    </p>
+                    {Object.keys(selected.params).map(key => {
+                        const def = selected.params![key];
+                        const inputType = (def.type === "currency" || def.type === "percent" || def.type === "number") ? "number" : "text";
+                        const placeholder = String(def.default ?? "");
+                        const value = paramValues[key] ?? "";
+                        return (
+                            <label key={key} className="gn-setup-preset-param-row">
+                                <span className="gn-setup-preset-param-label">
+                                    {def.label}
+                                    {def.type === "percent" && <span aria-hidden="true"> (%)</span>}
+                                </span>
+                                <input
+                                    type={inputType}
+                                    inputMode={inputType === "number" ? "decimal" : undefined}
+                                    value={value}
+                                    placeholder={placeholder}
+                                    onChange={e => setParamValues(prev => ({ ...prev, [key]: e.target.value }))}
+                                    aria-label={def.label}
+                                    title={def.description ?? def.label}
+                                    maxLength={64}
+                                />
+                                {def.description && (
+                                    <span className="gn-setup-preset-param-desc">{def.description}</span>
+                                )}
+                            </label>
+                        );
+                    })}
+                </div>
+            )}
         </div>
     );
 }
@@ -1131,6 +1219,105 @@ export function MetricDirectionPresetPicker(props: {
                 Apply rules
             </button>
             {selected && <span className="gn-setup-preset-library-desc">{selected.description}</span>}
+        </div>
+    );
+}
+
+/**
+ * Wave 40 — form-first Knowledge Base metric editor wrapper.
+ *
+ * Owns the MetricRule[] state, hydrates from the two legacy draft fields
+ * (metricDirectionRules text + insightsMetricDirections JSON) on first mount,
+ * and re-derives both legacy fields on every form change so downstream prompt
+ * + renderer consumers see consistent data without any manual sync step.
+ *
+ * Drift detection: if both legacy fields had values that produced different
+ * rule sets (e.g. author edited prose without regenerating JSON pre-Wave 40),
+ * a yellow advisory banner appears asking the author to confirm which version
+ * to keep. Clicking either button rewrites both legacy fields from the chosen
+ * source so the form is the single source going forward.
+ */
+export function MetricKnowledgeBaseEditor(props: {
+    legacyText: string;
+    legacyJson: string;
+    onApplyText: (text: string) => void;
+    onApplyJson: (json: string) => void;
+}) {
+    // Hydrate ONCE from the legacy fields. After that, the form's own state
+    // is authoritative — we don't reseed on every props.legacyText change
+    // (which would happen because we ourselves write to that field on every
+    // form change, creating a feedback loop / cursor-jumping behaviour).
+    // Intentionally empty deps — re-hydrating on prop changes would create
+    // a feedback loop with our own onApply* callbacks. The lint rule for
+    // exhaustive-deps isn't loaded in this project, so the existing
+    // pattern at line 1079 uses the same shape (no disable comment needed).
+    const initial = React.useMemo(
+        () => migrateLegacy(props.legacyText, props.legacyJson),
+        []
+    );
+    const [rules, setRules] = React.useState<MetricRule[]>(initial.rules);
+    const [drift, setDrift] = React.useState(initial.drift);
+    const [driftAlternative] = React.useState<{
+        proseRules?: MetricRule[];
+        jsonRules?: MetricRule[];
+    }>({ proseRules: initial.proseRules, jsonRules: initial.jsonRules });
+
+    const handleChange = React.useCallback((next: MetricRule[]) => {
+        setRules(next);
+        // Derive both legacy fields and write them back. The empty-string
+        // case clears the legacy field cleanly so a fully-emptied form
+        // doesn't leave a stale "[]" or trailing prose.
+        props.onApplyText(rulesToProse(next));
+        props.onApplyJson(rulesToJson(next));
+    }, [props]);
+
+    const dismissDrift = (chosen: MetricRule[]) => {
+        setDrift(false);
+        handleChange(chosen);
+    };
+
+    return (
+        <div className="gn-metric-kb-editor">
+            {drift && (
+                <div className="gn-metric-kb-drift" role="alert">
+                    <strong>Heads up:</strong> the existing free-text rules and the structured JSON map don't match — they likely drifted apart during earlier edits. Pick which version to keep below; the form will be the single source of truth from now on.
+                    <div className="gn-metric-kb-drift-actions">
+                        {driftAlternative.proseRules && (
+                            <button
+                                type="button"
+                                className="gn-btn gn-btn--compact"
+                                onClick={() => dismissDrift(driftAlternative.proseRules!)}
+                            >
+                                Keep text version ({driftAlternative.proseRules.length} rules)
+                            </button>
+                        )}
+                        {driftAlternative.jsonRules && (
+                            <button
+                                type="button"
+                                className="gn-btn gn-btn--compact"
+                                onClick={() => dismissDrift(driftAlternative.jsonRules!)}
+                            >
+                                Keep JSON version ({driftAlternative.jsonRules.length} rules)
+                            </button>
+                        )}
+                    </div>
+                </div>
+            )}
+            <MetricDirectionPresetPicker
+                currentDomain=""
+                onApplyDomain={() => { /* domain handled at the FieldRow level */ }}
+                onApplyRules={prose => {
+                    // Preset library still emits prose; convert to rules and
+                    // funnel through the form's state so JSON + prose stay in
+                    // lock-step.
+                    const parsed = proseToRules(prose);
+                    if (parsed.length) handleChange(parsed);
+                }}
+            />
+            <MetricRuleForm
+                rules={rules}
+                onChange={handleChange}
+            />
         </div>
     );
 }
@@ -2100,7 +2287,7 @@ function writeStep5Mode(mode: Step5Mode): void {
 }
 
 export function SetupStep5(props: SetupStep5Props) {
-    const { draft, setField, setBool, setNum, onSuggestInsightsConfig } = props;
+    const { draft, setField, setBool, setNum, onSuggestInsightsConfig, boundUserId } = props;
     const setDraftField = props as unknown as { setDraftField?: (name: keyof SetupDraft, value: unknown) => void };
 
     // ── Session 53 — Guided wizard hidden per user direction. Setup is
@@ -2853,7 +3040,11 @@ export function SetupStep5(props: SetupStep5Props) {
                 const fInsightsAuthoringMode = findMeta("insightsAuthoringMode");
                 const fInsightsDomainGuidance = findMeta("insightsDomainGuidance");
                 const fMetricDirectionRules = findMeta("metricDirectionRules");
-                const fMetricDirections = findMeta("insightsMetricDirections");
+                // Wave 40 — fMetricDirections is no longer rendered as its own
+                // FieldRow (the JSON map is auto-derived from the form), but the
+                // metadata lookup is kept so STEP5_FIELDS coverage tests stay
+                // green. Prefixed with underscore to silence unused-var lints.
+                const _fMetricDirections = findMeta("insightsMetricDirections"); void _fMetricDirections;
                 const fShowProvenanceFooter = findMeta("insightsShowProvenanceFooter");
                 const fCacheTtl = findMeta("insightsCacheTtlMinutes");
                 const fRefresh = findMeta("refreshInsights");
@@ -3126,96 +3317,37 @@ export function SetupStep5(props: SetupStep5Props) {
                                 />
                             </FieldRow>
 
+                            {/* Wave 40 — form-first KB metric editor. Replaces the
+                                  legacy dual-textarea (free-text rules + JSON map kept
+                                  in sync via "Generate from text") with a single source
+                                  of truth: the MetricRuleForm. The wrapper hydrates
+                                  from the two legacy draft fields on first mount, then
+                                  re-derives both on every form change so the prompt
+                                  builder (reads metricDirectionRules text) and the
+                                  renderer (reads insightsMetricDirections JSON) stay
+                                  in lock-step with zero manual sync. */}
                             <FieldRow
                                 name={fMetricDirectionRules.name as string}
-                                label={fMetricDirectionRules.label}
+                                label="Metric direction rules (form)"
                                 optional
-                                hint={<>Rules for inverted-good metrics and status thresholds. Use a preset, then tune thresholds for the report.</>}
-                                example={fMetricDirectionRules.example}
+                                hint={<>Form-driven editor for inverted-good metrics + status thresholds. Both the prompt-text and JSON-map are derived automatically — no more manual "Generate from text".</>}
                                 preview={fMetricDirectionRules.preview?.(draft)}
                                 helpBody={
                                     <>
+                                        <p><strong>Wave 40 redesign:</strong> the two legacy textareas (free-text rules + JSON map) are replaced by a card-per-rule form. Both downstream surfaces (the AI Insights prompt + the renderer's color semantics) are derived from the form on every change.</p>
                                         <p><strong>What it does:</strong> tells AI Insights which metrics are higher-is-better or lower-is-better, plus the status thresholds to use in KPI tables.</p>
                                         <p><strong>Use when:</strong> metrics such as Return Rate, Days To Ship, readmissions, or defect rate should improve when values go down.</p>
-                                        <p><strong>Preset library:</strong> generated rules from TXT-B provide starting points for retail, supply chain, and hospital operations.</p>
+                                        <p><strong>Preset library:</strong> still available — applies generated rules into the form so you can tune from there.</p>
+                                        <p><strong>Quick paste from prose:</strong> migrate an existing block of free-text rules in one step. Useful when copying from another report.</p>
+                                        <p><strong>Read-only views:</strong> the disclosures at the bottom show the auto-generated prose + JSON if you need to copy them elsewhere.</p>
                                     </>
                                 }
                             >
-                                {/* Session 53.AB — clarity callout. The two fields below
-                                    (Rules text + JSON Map) work together. The text is what
-                                    a human writes; the JSON is what the renderer reads.
-                                    "Generate from text" button on the JSON field below
-                                    derives one from the other. AI-suggest from bound
-                                    measures is queued for the next session — see
-                                    HANDOVER for the IDEA-039-EXT plan. */}
-                                <div className="gn-setup-callout" style={{
-                                    background: "var(--gn-accent-soft, rgba(26, 111, 212, 0.08))",
-                                    borderLeft: "3px solid var(--gn-accent, #1a6fd4)",
-                                    padding: "8px 12px",
-                                    borderRadius: "0 4px 4px 0",
-                                    fontSize: 12,
-                                    margin: "0 0 10px",
-                                    lineHeight: 1.5,
-                                }}>
-                                    <strong style={{ color: "var(--gn-accent, #1a6fd4)" }}>How these two fields work together:</strong>
-                                    <ol style={{ margin: "4px 0 0", paddingLeft: 18 }}>
-                                        <li><strong>Rules (text)</strong> below is what YOU write in plain language. Pick a preset or type your own. The AI reads this verbatim when generating insights so it knows which metrics are inverted-good.</li>
-                                        <li><strong>Map (JSON)</strong> further down is what the RENDERER reads to color cells with 🟢/🟡/🔴 emojis. Click <em>Generate from text</em> on that field to derive the JSON from your rules — usually a one-time step.</li>
-                                    </ol>
-                                </div>
-                                <MetricDirectionPresetPicker
-                                    currentDomain={draft.insightsDomain || ""}
-                                    onApplyDomain={d => setField("insightsDomain", d)}
-                                    onApplyRules={rules => {
-                                        setField("metricDirectionRules", rules);
-                                        const structured = composeMetricDirectionsJsonFromLegacy(rules);
-                                        if (structured) setField("insightsMetricDirections", structured);
-                                    }}
-                                />
-                                <textarea
-                                    rows={5}
-                                    value={draft.metricDirectionRules}
-                                    onChange={e => setField("metricDirectionRules", e.target.value)}
-                                    placeholder="Return Rate: lower is better — 🟢 <=4% 🟡 >4-8% 🔴 >8%. Margin %: higher is better — 🟢 >=32% 🟡 22-31.9% 🔴 <22%."
-                                />
-                            </FieldRow>
-
-                            <FieldRow
-                                name={fMetricDirections.name as string}
-                                label={fMetricDirections.label}
-                                optional
-                                hint={<>Structured rules used directly by the renderer for green/red semantics. Use Generate from text after editing the legacy rules above.</>}
-                                example={fMetricDirections.example}
-                                preview={fMetricDirections.preview?.(draft)}
-                                helpBody={
-                                    <>
-                                        <p><strong>Why it exists:</strong> the visual can enforce color semantics from JSON even when the model forgets status emoji.</p>
-                                        <p><strong>Supported shape:</strong> array of <code>{`{name, higherIsBetter, aliases?, amberPct?, redPct?}`}</code>.</p>
-                                        <p><strong>Thresholds:</strong> for higher-is-better metrics, values below red are bad and below amber are warning. For lower-is-better metrics, values above red are bad and above amber are warning.</p>
-                                    </>
-                                }
-                            >
-                                <div className="gn-setup-field-actions">
-                                    <button
-                                        type="button"
-                                        className="gn-btn gn-btn--compact gn-btn--outline"
-                                        onClick={() => setField("insightsMetricDirections", composeMetricDirectionsJsonFromLegacy(draft.metricDirectionRules))}
-                                    >
-                                        Generate from text
-                                    </button>
-                                    <button
-                                        type="button"
-                                        className="gn-btn gn-btn--compact gn-btn--ghost"
-                                        onClick={() => setField("insightsMetricDirections", "")}
-                                    >
-                                        Clear map
-                                    </button>
-                                </div>
-                                <textarea
-                                    rows={5}
-                                    value={draft.insightsMetricDirections}
-                                    onChange={e => setField("insightsMetricDirections", e.target.value)}
-                                    placeholder='[{"name":"Return Rate","higherIsBetter":false,"aliases":["Returns %"],"amberPct":4,"redPct":8}]'
+                                <MetricKnowledgeBaseEditor
+                                    legacyText={draft.metricDirectionRules}
+                                    legacyJson={draft.insightsMetricDirections}
+                                    onApplyText={text => setField("metricDirectionRules", text)}
+                                    onApplyJson={json => setField("insightsMetricDirections", json)}
                                 />
                             </FieldRow>
 
@@ -3680,6 +3812,43 @@ WITH scoped AS (
                                     onChange={e => setBool("sqlRlsHintEnabled", e.target.checked)}
                                 />
                             </FieldRow>
+
+                            {/* Wave 42 — "Currently bound role" preview chip.
+                                Shows the live value of the bound USERPRINCIPALNAME()
+                                measure so authors can verify the dynamic identity
+                                actually reaches the visual (and therefore the
+                                Genie role-hint payload). When no measure is bound,
+                                the chip becomes an advisory pointing at the
+                                recommended DAX pattern. The chip only renders when
+                                the toggle is ON — turning it OFF visually mutes
+                                the diagnostic since the role hint is inert anyway. */}
+                            {draft.sqlRlsHintEnabled && (() => {
+                                const bound = (boundUserId || "").trim();
+                                if (bound) {
+                                    return (
+                                        <div
+                                            className="gn-setup-chip gn-setup-chip--ok"
+                                            role="status"
+                                            aria-label={`Bound viewer identity from User Role measure: ${bound}`}
+                                            style={{ marginTop: 6, fontSize: 12, padding: "4px 8px", borderRadius: 4, background: "rgba(34,134,58,0.10)", color: "var(--gn-fg, #1f1f1f)", display: "inline-block" }}
+                                        >
+                                            <span aria-hidden="true" style={{ marginRight: 6 }}>✓</span>
+                                            Currently bound: <strong>{bound}</strong> <span style={{ opacity: 0.75 }}>(via measure)</span>
+                                        </div>
+                                    );
+                                }
+                                return (
+                                    <div
+                                        className="gn-setup-chip gn-setup-chip--warn"
+                                        role="status"
+                                        aria-label="No User Role measure bound; the manual Setup Section A role selector will be used as a fallback."
+                                        style={{ marginTop: 6, fontSize: 12, padding: "4px 8px", borderRadius: 4, background: "rgba(204,140,0,0.12)", color: "var(--gn-fg, #1f1f1f)", display: "inline-block" }}
+                                    >
+                                        <span aria-hidden="true" style={{ marginRight: 6 }}>⚠</span>
+                                        No User Role measure bound — falling back to the manual selector in Section A. Recommended: bind a DAX measure like <code>View User = USERPRINCIPALNAME()</code> to the <em>userIdentity</em> data role.
+                                    </div>
+                                );
+                            })()}
                         </div>
                     </details>
                 );

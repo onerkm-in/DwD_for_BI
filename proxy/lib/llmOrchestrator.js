@@ -272,6 +272,231 @@ async function withRetryOnBadSql(handler, args) {
     return { result: second, attempts: 2, retried: true };
 }
 
+// ── Wave 41 PREP — metric-rule suggest helper ────────────────────────────────
+// IDEA-037 phase 4 extension. Builds the LLM prompt that asks for both the
+// existing domain/sections suggestion AND a list of metric direction rules,
+// parses the result, and falls back to the deterministic heuristic engine
+// in proxy/lib/metricRuleHeuristics.js when the LLM is unreachable / returns
+// malformed JSON / returns an empty rules array.
+//
+// CONSTRAINTS:
+//  - Inputs must already be sanitized by the caller (Wave 22). This helper
+//    assembles the prompt verbatim from the supplied strings.
+//  - Errors are mapped to user-friendly strings (Wave 30 cycle 4) — raw
+//    LLM error bodies never propagate.
+//  - The heuristic fallback is ALWAYS run when the LLM path produces zero
+//    rules so the visual sees a non-empty array on every successful call.
+
+/** Keyword-match aliases for direction-rule mentions inside a Genie space's
+ *  description / instructions. We scan for short imperative phrases like
+ *  "lower is better", "higher is better", "minimise X", "track Y as up" so
+ *  the prompt can echo them back to the LLM as authoritative context. */
+const SPACE_DIRECTION_HINTS = [
+    { re: /\b(lower|less|fewer)\s+is\s+better\b/i, direction: 'lower' },
+    { re: /\b(higher|more|greater)\s+is\s+better\b/i, direction: 'higher' },
+    { re: /\bminimi[sz]e\b/i, direction: 'lower' },
+    { re: /\bmaximi[sz]e\b/i, direction: 'higher' },
+];
+
+/** Pull short hints from a Genie-space description / instructions blob.
+ *  Returns at most a handful so the prompt budget stays bounded. */
+function extractDirectionHintsFromText(text) {
+    if (!text || typeof text !== 'string') return [];
+    const out = [];
+    for (const h of SPACE_DIRECTION_HINTS) {
+        if (h.re.test(text)) out.push(h.direction);
+        if (out.length >= 4) break;
+    }
+    return out;
+}
+
+/** Strict-shape coercion of a single LLM-suggested metric rule. Returns null
+ *  when the candidate is malformed; the caller filters those out. */
+function coerceMetricRule(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const r = /** @type {Record<string, any>} */ (raw);
+    const name = String(r.name || '').trim();
+    if (!name) return null;
+    // Treat truthy/loose values as "higher is better" inputs without throwing.
+    const higherIsBetter = r.higherIsBetter === true || r.higher_is_better === true
+        || String(r.higherIsBetter || r.direction || '').toLowerCase() === 'higher';
+    const aliasesRaw = Array.isArray(r.aliases) ? r.aliases : [];
+    const aliases = aliasesRaw
+        .map(a => String(a || '').trim())
+        .filter(Boolean)
+        .slice(0, 8);
+    const conf = Number(r.confidence);
+    const confidence = Number.isFinite(conf) ? Math.max(0, Math.min(1, conf)) : 0.5;
+    const rationale = String(r.rationale || '').trim().slice(0, 400);
+    const allowedSources = new Set([
+        'space-instructions', 'measure-name', 'data-distribution',
+        'industry-pattern', 'section-h-cte',
+    ]);
+    const sourceRaw = String(r.source || '').trim();
+    const source = allowedSources.has(sourceRaw) ? sourceRaw : 'measure-name';
+    /** @type {{ name: string, higherIsBetter: boolean, aliases: string[], confidence: number, rationale: string, source: string, amberPct?: number, redPct?: number }} */
+    const out = { name, higherIsBetter, aliases, confidence, rationale, source };
+    const amber = Number(r.amberPct ?? r.amber_pct);
+    const red = Number(r.redPct ?? r.red_pct);
+    if (Number.isFinite(amber)) out.amberPct = Math.max(0, Math.min(1, amber));
+    if (Number.isFinite(red)) out.redPct = Math.max(0, Math.min(1, red));
+    return out;
+}
+
+/** Defensive parser for the LLM's metric-rule suggestion blob. Tolerates
+ *  preamble / code fences / a wrapping object. Returns [] on any failure. */
+function parseSuggestedMetricRules(text) {
+    if (!text || typeof text !== 'string') return [];
+    let raw = text.trim().replace(/```json\s*/i, '').replace(/```/g, '').trim();
+    // Locate the rules array. Two acceptable shapes:
+    //   1. A bare JSON array            [ {...}, {...} ]
+    //   2. An object with .suggestedMetricRules or .metricRules
+    let candidate = null;
+    try {
+        const firstBracket = raw.indexOf('[');
+        const firstBrace = raw.indexOf('{');
+        if (firstBracket >= 0 && (firstBrace < 0 || firstBracket < firstBrace)) {
+            const lastBracket = raw.lastIndexOf(']');
+            if (lastBracket > firstBracket) {
+                candidate = JSON.parse(raw.slice(firstBracket, lastBracket + 1));
+            }
+        } else if (firstBrace >= 0) {
+            const lastBrace = raw.lastIndexOf('}');
+            if (lastBrace > firstBrace) {
+                const obj = JSON.parse(raw.slice(firstBrace, lastBrace + 1));
+                candidate = obj?.suggestedMetricRules || obj?.metricRules || null;
+            }
+        }
+    } catch { return []; }
+    if (!Array.isArray(candidate)) return [];
+    return candidate.map(coerceMetricRule).filter(Boolean);
+}
+
+/** Assemble the system+user prompt that asks for metric-rule suggestions.
+ *  Caller has already sanitized every string. Output goes straight into
+ *  the orchestrator's chat-only LLM call. */
+function buildMetricRulePrompt({ measureNames, dimensionNames, spaceDescription, spaceInstructions, sectionHCte }) {
+    const measures = (Array.isArray(measureNames) ? measureNames : []).filter(Boolean);
+    const dimensions = (Array.isArray(dimensionNames) ? dimensionNames : []).filter(Boolean);
+    const spaceText = [spaceDescription, spaceInstructions].filter(Boolean).join('\n').slice(0, 4000);
+    const cte = (sectionHCte || '').slice(0, 2000);
+    const directionHints = extractDirectionHintsFromText(spaceText);
+
+    const lines = [
+        'You are analysing a Power BI dashboard\'s measures + Genie space metadata to suggest metric direction rules.',
+        '',
+        `Bound measures: ${measures.length ? measures.join(', ') : '(none)'}`,
+        `Bound dimensions: ${dimensions.length ? dimensions.join(', ') : '(none)'}`,
+        '',
+        'Look at the bound measure names and their typical conventions (return rate → lower-is-better; revenue → higher-is-better; profit → higher-is-better).',
+        'Check the Genie space description for direction-rule mentions (phrases like "lower is better", "minimise", "track X as up").',
+        'If Section H CTE preamble has filters like `WHERE x >= N`, treat that as a green threshold hint for measure x.',
+        '',
+        spaceText ? `Genie space metadata (description + instructions):\n${spaceText}` : '',
+        directionHints.length ? `Detected direction hints in metadata: ${directionHints.join(', ')}` : '',
+        cte ? `Section H CTE preamble (use thresholds it implies):\n\`\`\`sql\n${cte}\n\`\`\`` : '',
+        '',
+        'Output 3 to 7 suggested metric rules. Respond with strict JSON ONLY:',
+        '{',
+        '  "suggestedMetricRules": [',
+        '    {',
+        '      "name": "<measure name>",',
+        '      "higherIsBetter": <true|false>,',
+        '      "aliases": ["<alternate spelling>", "..."],',
+        '      "amberPct": <0..1 or omit>,',
+        '      "redPct":   <0..1 or omit>,',
+        '      "confidence": <0..1>,',
+        '      "rationale": "<one sentence>",',
+        '      "source": "space-instructions" | "measure-name" | "data-distribution" | "industry-pattern" | "section-h-cte"',
+        '    }',
+        '  ]',
+        '}',
+        '',
+        'Rules:',
+        '- Use "space-instructions" only when the rationale is grounded in the supplied Genie space text.',
+        '- Use "section-h-cte" only when the threshold came from a CTE WHERE clause.',
+        '- Use "measure-name" for naming-convention defaults.',
+        '- Use "industry-pattern" for generic templates when bindings are too opaque to classify.',
+        '- aliases is for alternate spellings of the same measure (e.g. revenue / sales / gross_revenue).',
+        '- No preamble, no code fences, no commentary.',
+    ];
+    return lines.filter(Boolean).join('\n');
+}
+
+const METRIC_RULE_SYSTEM_PROMPT =
+    'You are an analytics assistant that suggests metric direction rules ' +
+    '(higher-is-better vs lower-is-better, optional amber/red thresholds) ' +
+    'for KPIs bound to a Power BI dashboard. Output strict JSON only.';
+
+/**
+ * Suggest metric direction rules. LLM-first with deterministic heuristic
+ * fallback. Always returns an array; never throws — errors are mapped to
+ * a friendly string and logged by the caller.
+ *
+ * @param {{
+ *   measureNames: string[],
+ *   dimensionNames?: string[],
+ *   spaceDescription?: string,
+ *   spaceInstructions?: string,
+ *   sectionHCte?: string,
+ *   ranges?: Record<string, { p25?: number, p75?: number }>,
+ *   callLlm?: (messages: Array<{role:string, content:string}>) => Promise<string>
+ * }} args
+ * @returns {Promise<{ rules: object[], source: 'llm' | 'heuristic' | 'mixed', llmOk: boolean }>}
+ */
+async function suggestMetricRules(args) {
+    const measureNames = Array.isArray(args?.measureNames) ? args.measureNames : [];
+    const heuristics = require('./metricRuleHeuristics');
+
+    /** @type {object[]} */
+    let llmRules = [];
+    let llmOk = false;
+    if (typeof args?.callLlm === 'function' && measureNames.length > 0) {
+        try {
+            const userPrompt = buildMetricRulePrompt({
+                measureNames,
+                dimensionNames: args.dimensionNames,
+                spaceDescription: args.spaceDescription,
+                spaceInstructions: args.spaceInstructions,
+                sectionHCte: args.sectionHCte,
+            });
+            const text = await args.callLlm([
+                { role: 'system', content: METRIC_RULE_SYSTEM_PROMPT },
+                { role: 'user', content: userPrompt },
+            ]);
+            llmRules = parseSuggestedMetricRules(text || '');
+            llmOk = true;
+        } catch {
+            // Wave 30 cycle 4: swallow raw error; caller logs friendly summary.
+            llmRules = [];
+            llmOk = false;
+        }
+    }
+
+    if (llmRules.length === 0) {
+        const heuristicRules = heuristics.suggestRules(measureNames, { ranges: args?.ranges });
+        const padded = heuristicRules.length === 0
+            ? heuristics.industryPatternFallback(3)
+            : heuristicRules;
+        return { rules: padded, source: 'heuristic', llmOk };
+    }
+
+    // LLM produced something — keep it. If it produced fewer than 3 rules
+    // we top up from the heuristic engine (mixed) so the panel always has
+    // enough to render.
+    if (llmRules.length < 3) {
+        const heuristicRules = heuristics.suggestRules(measureNames, { ranges: args?.ranges });
+        const seenLower = new Set(llmRules.map(r => r.name.toLowerCase()));
+        for (const h of heuristicRules) {
+            if (seenLower.has(h.name.toLowerCase())) continue;
+            llmRules.push(h);
+            if (llmRules.length >= 5) break;
+        }
+        return { rules: llmRules, source: 'mixed', llmOk };
+    }
+    return { rules: llmRules, source: 'llm', llmOk };
+}
+
 module.exports = {
     orchestrateGroundedAnswer,
     extractSqlFromResponse,
@@ -283,4 +508,11 @@ module.exports = {
     withRetryOnBadSql,
     isSyntacticSqlError,
     __retry_internals: { SYNTACTIC_ERROR_PATTERNS, NON_RETRYABLE_PATTERNS },
+    // Wave 41 PREP additions
+    suggestMetricRules,
+    buildMetricRulePrompt,
+    parseSuggestedMetricRules,
+    coerceMetricRule,
+    extractDirectionHintsFromText,
+    METRIC_RULE_SYSTEM_PROMPT,
 };
