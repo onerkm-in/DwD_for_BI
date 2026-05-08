@@ -676,6 +676,27 @@ export class Visual implements IVisual {
     }
 
     public getFormattingModel() {
+        // Cycle 28 — when "Use Report Theme" is ON, the brand-override
+        // fields (theme name, accent / text / bg / font family) are
+        // ignored at runtime — host palette wins. Hiding them in the
+        // format pane removes the confusion the user flagged ("which one
+        // is authoritative when both are visible?"). The toggle stays
+        // visible so the author can flip it OFF and the overrides reappear.
+        try {
+            const appearance = this.formattingSettingsModel.genieSettings?.appearance as any;
+            const inheritOn = appearance?.useReportTheme?.value === true;
+            const slicesToHide = [
+                appearance?.themeName,
+                appearance?.brandAccentColor,
+                appearance?.brandTextColor,
+                appearance?.brandBgColor,
+                appearance?.brandFontFamily,
+                appearance?.darkMode,
+            ].filter(Boolean) as Array<{ visible?: boolean }>;
+            for (const slice of slicesToHide) {
+                slice.visible = !inheritOn;
+            }
+        } catch { /* never break the format pane */ }
         return this.formattingSettingsService.buildFormattingModel(this.formattingSettingsModel);
     }
 

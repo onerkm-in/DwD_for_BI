@@ -248,16 +248,45 @@ export function buildThemeFromHost(palette: {
     foregroundNeutralSecondary?: { value: string };
     selection?: Array<{ value: string }>;
     tableAccent?: { value: string };
+    /** Cycle 28 — modern slot accessor. PBI Desktop populates this with the
+     *  active report theme's named slots ("primary-1", "accent-1", etc.) even
+     *  when the older direct-property fields (tableAccent / selection /
+     *  foreground2) are sparse. Optional so existing tests with bare-property
+     *  mocks keep working. */
+    getColor?: (themeColorName: string) => { value: string } | undefined;
 }): ThemeTokens {
     const fallback = BUILT_IN_THEMES["default"];
+    // Cycle 28 — robust slot reader. Tries the direct property first, then
+    // the modern `getColor()` API, then falls back to the brand default.
+    // Without this, PBI Desktop reports using a custom theme (e.g.,
+    // "Frontier") returned only `palette.background` + `palette.foreground`
+    // and every other slot fell through to the default — making
+    // "Use Report Theme" a no-op for accent / surface inheritance.
+    const tryGetColor = (slot: string): string | undefined => {
+        try {
+            return typeof palette.getColor === "function"
+                ? palette.getColor(slot)?.value
+                : undefined;
+        } catch { return undefined; }
+    };
     const bg       = palette.background?.value       || fallback.bg;
     const text     = palette.foreground?.value       || fallback.text;
-    const textMuted= palette.foreground2?.value      || fallback.textMuted;
-    const surface  = palette.backgroundLight?.value  || bg;
-    const surfaceRaised = palette.backgroundLight2?.value || surface;
-    const border   = palette.foregroundNeutralSecondary?.value || fallback.border;
+    const textMuted= palette.foreground2?.value
+                  || tryGetColor("foreground2")
+                  || fallback.textMuted;
+    const surface  = palette.backgroundLight?.value
+                  || tryGetColor("background-light")
+                  || bg;
+    const surfaceRaised = palette.backgroundLight2?.value
+                  || tryGetColor("background-light2")
+                  || surface;
+    const border   = palette.foregroundNeutralSecondary?.value
+                  || tryGetColor("foreground-neutral-secondary")
+                  || fallback.border;
     const accent   = palette.tableAccent?.value
                   || palette.selection?.[0]?.value
+                  || tryGetColor("accent-1")
+                  || tryGetColor("primary-1")
                   || fallback.accent;
 
     // Derive subtle/border accent variants from the accent colour
