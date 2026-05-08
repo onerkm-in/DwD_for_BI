@@ -7280,6 +7280,62 @@
     color: @gn-accent;
 }
 
+/* Cycle 20 — per-section header row hosting the title + Show SQL pill +
+   kebab ⋮ export menu. Uses flex so the actions cluster sits flush right
+   while the title takes whatever space it needs. The wrapper inherits
+   `gn-export-skip` so global PNG screenshots don't capture the action
+   chrome (kebab + Show SQL pill); per-section PNG export captures the
+   whole gn-insights-section card including this row, which is the
+   intended behaviour ("here's a snapshot of what I'm looking at"). */
+.gn-insights-section-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 0 0 6px;
+    .gn-insights-section-title {
+        margin: 0;
+        flex: 1 1 auto;
+    }
+}
+.gn-insights-section-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+}
+/* Per-section kebab popover. Right-aligned beneath the ⋮ button. Reuses
+   the gn-export-menu-item / gn-export-menu-footnote styles defined
+   earlier so the visual language is consistent with the global Export
+   dropdown. */
+.gn-insights-section-menu-pop {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 4px);
+    min-width: 220px;
+    padding: 4px;
+    background: var(--gn-bubble-bg, #ffffff);
+    border: 1px solid var(--gn-border, rgba(0, 0, 0, 0.10));
+    border-radius: 8px;
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.12);
+    z-index: 10;
+}
+/* Per-section inline SQL panel. Sits below the body when the viewer
+   clicks "Show SQL". Faint top border separates it from the narrative.
+   Inherits the gn-code chrome (mono, soft background) defined globally
+   so it reads as a code block, not part of the narrative prose. */
+.gn-insights-section-sql {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--gn-border, rgba(0, 0, 0, 0.08));
+    .gn-code {
+        margin: 0;
+        font-size: 11.5px;
+        max-height: 320px;
+        overflow: auto;
+    }
+}
+
 .gn-insights-section-body {
     font-size: 13px;
     line-height: 1.55;

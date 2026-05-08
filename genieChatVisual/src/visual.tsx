@@ -153,7 +153,7 @@ import { planThemeWrites, applyThemeWrites } from "./themeInheritance";
 import { cleanInsightsContent, stripTrailingProse, normalizeStageHeading, enforceStageScope, stripEmptyEmphasis } from "./rendering/contentSanitizer";
 // IDEA-044 Phase 1 MVP — CSV export of the first pipe-table found in the
 // active Insights output. Pure client-side, no proxy round-trip required.
-import { exportSectionAsCsv } from "./exportHelpers";
+import { exportSectionAsCsv, extractFirstPipeTable } from "./exportHelpers";
 // IDEA-044 Phase 2 — unified "Export ▾" dropdown for AI Insights with
 // PNG (html2canvas) + Excel (SheetJS) + CSV. html2canvas and xlsx are
 // lazy-loaded inside the click handler — see insightsExporters.ts for
@@ -167,6 +167,9 @@ import {
     computeDisabledState,
     LazyLoadError,
     loadHtml2Canvas,
+    exportSingleSectionAsExcel,
+    exportSingleSectionAsPng,
+    copySectionAsMarkdown,
 } from "./insightsExporters";
 // Wave 27 cycle 3 — subscription to sql-formatter lazy-load completion so
 // "View SQL" panels re-render with prettified SQL when the chunk lands.
@@ -207,6 +210,27 @@ interface InsightsRenderOptions {
      *  runs the AI prompt for hidden sections so toggling them back on is
      *  instant; only display is suppressed. */
     visibleSectionTitles?: Set<string> | null;
+    /** Cycle 20 — per-section export + Show SQL.
+     *  • `lazyExportBlocked`: hide PNG/Excel options in the per-section
+     *    kebab menu when the host (PBI Desktop) blocks lazy chunks.
+     *  • `canShowSql`: gate the Show-SQL button (controlled by Setup →
+     *    Operations → Show Generated SQL / Dev Mode / analyst role).
+     *  • `stageSqlByTitle`: lookup map (UPPER-CASED title → SQL) so each
+     *    section can render its own SQL inline.
+     *  • `openSqlSections`: set of UPPER-CASED titles whose SQL is
+     *    currently expanded.
+     *  • `onToggleSectionSql`: callback to flip a section's SQL panel.
+     *  • `onSectionExport`: callback fired by the kebab menu rows.
+     *  • `spaceId` / `spaceLabel`: provenance fields the per-section
+     *    helpers stamp into the exported file. */
+    lazyExportBlocked?: boolean;
+    canShowSql?: boolean;
+    stageSqlByTitle?: Map<string, string>;
+    openSqlSections?: Set<string>;
+    onToggleSectionSql?: (title: string) => void;
+    onSectionExport?: (title: string, body: string, kind: "md" | "csv" | "excel" | "png", node: HTMLElement | null) => void;
+    spaceId?: string;
+    spaceLabel?: string;
 }
 
 interface ParsedSessionLogEntry {
@@ -899,6 +923,88 @@ function App(props: AppProps) {
             // error if the user actually triggers an export.
         });
     }, [activeTab, lazyExportBlocked, markLazyExportBlocked]);
+    // Cycle 20 — per-section "Show SQL" toggle state. A Set of UPPER-CASED
+    // section titles whose SQL panel is currently expanded. Independent
+    // per section so the viewer can keep KPI SNAPSHOT's SQL open while
+    // collapsing TRENDS, etc. Cleared whenever the active space changes
+    // (different stage traces, different SQL).
+    const [openSqlSectionTitles, setOpenSqlSectionTitles] = useState<Set<string>>(new Set());
+    useEffect(() => { setOpenSqlSectionTitles(new Set()); }, [activeSpaceKey]);
+    const toggleSectionSql = useCallback((title: string) => {
+        const upper = (title || "").trim().toUpperCase();
+        if (!upper) return;
+        setOpenSqlSectionTitles(prev => {
+            const next = new Set(prev);
+            if (next.has(upper)) next.delete(upper);
+            else next.add(upper);
+            return next;
+        });
+    }, []);
+    // Cycle 20 — per-section export dispatcher. The kebab popover in the
+    // SectionHeader calls this with `(title, body, kind, node)` where node
+    // is the <section> DOM element (for PNG capture). The handler routes
+    // to the appropriate scoped exporter and surfaces success / failure
+    // through the same `exportError` toast surface as the global menu.
+    // LazyLoadError still flips the sandbox-blocked flag so subsequent
+    // section menus (and the global one) hide PNG / Excel rows.
+    const handleSectionExport = useCallback(async (args: {
+        title: string;
+        body: string;
+        kind: "md" | "csv" | "excel" | "png";
+        node: HTMLElement | null;
+        spaceId?: string;
+        spaceLabel?: string;
+        sourceLabel?: string;
+        generatedAt?: number;
+    }) => {
+        const { title, body, kind, node, spaceId, spaceLabel, sourceLabel, generatedAt } = args;
+        const ctx = { sectionTitle: title || "section", spaceId, spaceLabel, sourceLabel, generatedAt };
+        setExportError("");
+        try {
+            if (kind === "md") {
+                const ok = await copySectionAsMarkdown(body, { sectionTitle: title || "section", sourceLabel, generatedAt });
+                if (!ok) setExportError("Couldn't copy to clipboard. Select the text manually.");
+                else logSession("INFO", `Section "${title}" copied to clipboard as markdown.`);
+            } else if (kind === "csv") {
+                const ok = exportSectionAsCsv(body, { sectionTitle: title || "section", sourceLabel });
+                if (!ok) setExportError("This section has no data table to export.");
+                else logSession("INFO", `Section "${title}" exported as CSV.`);
+            } else if (kind === "excel") {
+                const ok = await exportSingleSectionAsExcel(body, ctx);
+                if (!ok) setExportError("This section has no data table to export.");
+                else logSession("INFO", `Section "${title}" exported as Excel.`);
+            } else if (kind === "png") {
+                const ok = await exportSingleSectionAsPng(node, { sectionTitle: title || "section", spaceId, generatedAt });
+                if (!ok) setExportError("Couldn't capture this section.");
+                else logSession("INFO", `Section "${title}" exported as PNG.`);
+            }
+        } catch (e) {
+            if (e instanceof LazyLoadError) {
+                markLazyExportBlocked();
+                setExportError(
+                    `PBI Desktop's sandbox blocks ${kind === "excel" ? "Excel" : "PNG"} export. ` +
+                    "Use Copy as markdown / CSV here, or open the report in Power BI Service."
+                );
+                logSession("WARN", `Section export lazy-load failed for ${e.module}.`);
+            } else {
+                setExportError("Section export failed — see browser console.");
+                logSession("ERROR", `Section "${title}" export failed: ${e instanceof Error ? e.message : String(e)}`);
+                console.warn("[section export]", e);
+            }
+        }
+    }, [markLazyExportBlocked]);
+    // Build the stage-title → SQL lookup map from a result's stageTraces.
+    // Used by the SectionHeader to gate the Show SQL button + render the
+    // inline SQL panel. Stable per-render: callers pass a fresh result so
+    // memoization-by-reference would invalidate every render anyway.
+    const buildStageSqlMap = (stageTraces?: { title?: string; sql?: string }[]) => {
+        const map = new Map<string, string>();
+        if (!stageTraces) return map;
+        for (const st of stageTraces) {
+            if (st.title && st.sql) map.set(st.title.toUpperCase(), st.sql);
+        }
+        return map;
+    };
     const exportMenuRef = React.useRef<HTMLDivElement | null>(null);
     // Close the export menu on outside click + Escape.
     useEffect(() => {
@@ -3839,7 +3945,22 @@ function App(props: AppProps) {
                                                                 // Wave 33 — per-section pill opt-out from custom-section authors.
                                                                 disabledTrendPillSections: getDisabledTrendPillSectionTitles(props.settings.insightsCustomSections),
                                                                 // Wave 37 — viewer-side visibility filter (per-report localStorage).
-                                                                visibleSectionTitles: currentVisibleTitles
+                                                                visibleSectionTitles: currentVisibleTitles,
+                                                                // Cycle 20 — per-section export + Show SQL.
+                                                                lazyExportBlocked,
+                                                                canShowSql,
+                                                                stageSqlByTitle: buildStageSqlMap(r?.stageTraces),
+                                                                openSqlSections: openSqlSectionTitles,
+                                                                onToggleSectionSql: toggleSectionSql,
+                                                                spaceId: space.genieConfig.spaceId,
+                                                                spaceLabel: space.label,
+                                                                onSectionExport: (title, body, kind, node) => handleSectionExport({
+                                                                    title, body, kind, node,
+                                                                    spaceId: space.genieConfig.spaceId,
+                                                                    spaceLabel: space.label,
+                                                                    sourceLabel: space.genieConfig.assistantProfile || props.settings.assistantProfile || "default",
+                                                                    generatedAt: insightsGeneratedAtMap[space.key],
+                                                                }),
                                                             })
                                                         ) : (
                                                             <div className="gn-insights-compare-empty">
@@ -3892,7 +4013,22 @@ function App(props: AppProps) {
                                                     // Wave 33 — per-section pill opt-out from custom-section authors.
                                                     disabledTrendPillSections: getDisabledTrendPillSectionTitles(props.settings.insightsCustomSections),
                                                     // Wave 37 — viewer-side visibility filter (per-report localStorage).
-                                                    visibleSectionTitles: currentVisibleTitles
+                                                    visibleSectionTitles: currentVisibleTitles,
+                                                    // Cycle 20 — per-section export + Show SQL.
+                                                    lazyExportBlocked,
+                                                    canShowSql,
+                                                    stageSqlByTitle: buildStageSqlMap(insightsResult.stageTraces),
+                                                    openSqlSections: openSqlSectionTitles,
+                                                    onToggleSectionSql: toggleSectionSql,
+                                                    spaceId: activeSpace?.genieConfig.spaceId,
+                                                    spaceLabel: activeSpace?.label,
+                                                    onSectionExport: (title, body, kind, node) => handleSectionExport({
+                                                        title, body, kind, node,
+                                                        spaceId: activeSpace?.genieConfig.spaceId,
+                                                        spaceLabel: activeSpace?.label,
+                                                        sourceLabel: activeSpace?.genieConfig.assistantProfile || props.settings.assistantProfile || "default",
+                                                        generatedAt: insightsGeneratedAtMap[activeSpaceKey],
+                                                    }),
                                                 })}
                                                 {/* Wave 35 Phase 3 — Custom SQL section cards.
                                                     Rendered alongside the AI Insights output.
@@ -6997,6 +7133,156 @@ function renderInsightsProvenance(options?: InsightsRenderOptions): React.ReactN
  * from a single Genie call. Pipe tables (`| a | b |`) are rendered as
  * proper HTML tables rather than raw pipe characters.
  */
+/**
+ * Cycle 20 — per-section header with kebab export menu + Show SQL toggle.
+ * Each section card in the AI Insights output uses this header so the
+ * viewer can pull just one section into their own analysis without
+ * affecting the rest of the output. The kebab popover gates PNG / Excel
+ * by `lazyExportBlocked` (cycle 19 sandbox detection) so PBI Desktop
+ * users only see options that work for them. The Show-SQL button is
+ * gated by `canShowSql` (Setup → Operations → Show Generated SQL / Dev
+ * Mode / analyst role) and only appears when `stageSqlByTitle` has a
+ * SQL string for the section's title — universal stages (HEADLINE /
+ * KPI SNAPSHOT / TRENDS / RISKS / OPPORTUNITIES / RECOMMENDED ACTIONS)
+ * map 1:1 to Genie's per-stage SQL; preamble "INSIGHTS" sections fall
+ * back to no SQL.
+ */
+function InsightsSectionHeader(props: {
+    title: string;
+    body: string;
+    sql?: string;
+    canShowSql: boolean;
+    showingSql: boolean;
+    onToggleSql: () => void;
+    lazyExportBlocked: boolean;
+    onExport: (kind: "md" | "csv" | "excel" | "png", node: HTMLElement | null) => void;
+}): React.ReactElement {
+    const [menuOpen, setMenuOpen] = React.useState(false);
+    const menuRef = React.useRef<HTMLDivElement | null>(null);
+    // Resolve the parent <section.gn-insights-section> at click time so
+    // the PNG export can screenshot the whole card (header + body + SQL
+    // panel if shown) without us having to thread a ref down from the
+    // outer renderInsightsSections function.
+    const findSectionNode = (): HTMLElement | null => {
+        const root = menuRef.current;
+        if (!root) return null;
+        return root.closest("section.gn-insights-section") as HTMLElement | null;
+    };
+    React.useEffect(() => {
+        if (!menuOpen) return;
+        const onDocClick = (e: MouseEvent) => {
+            const root = menuRef.current;
+            if (root && !root.contains(e.target as Node)) setMenuOpen(false);
+        };
+        const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setMenuOpen(false); };
+        document.addEventListener("click", onDocClick);
+        document.addEventListener("keydown", onKey);
+        return () => {
+            document.removeEventListener("click", onDocClick);
+            document.removeEventListener("keydown", onKey);
+        };
+    }, [menuOpen]);
+    // The kebab popover offers Copy markdown unconditionally + CSV / Excel
+    // when the section's body contains at least one pipe-table + PNG when
+    // the host can load lazy chunks. extractFirstPipeTable is the same
+    // detector the global Export menu uses, so behaviour stays consistent.
+    const hasTable = !!extractFirstPipeTable(props.body);
+    const sqlAvailable = props.canShowSql && !!props.sql;
+    return (
+        <div className="gn-insights-section-head gn-export-skip">
+            {props.title && <h3 className="gn-insights-section-title">{props.title}</h3>}
+            <div className="gn-insights-section-actions">
+                {sqlAvailable && (
+                    <button
+                        type="button"
+                        className={`gn-pill gn-pill--compact${props.showingSql ? " gn-pill--active" : ""}`}
+                        onClick={props.onToggleSql}
+                        title={props.showingSql ? "Hide SQL for this section" : "Show SQL for this section"}
+                        aria-expanded={props.showingSql}
+                        aria-label={props.showingSql ? `Hide SQL for ${props.title}` : `Show SQL for ${props.title}`}
+                    >
+                        <span aria-hidden="true">&lt;/&gt; </span>SQL
+                    </button>
+                )}
+                <div
+                    className="gn-insights-section-menu"
+                    ref={menuRef}
+                    style={{ position: "relative", display: "inline-flex" }}
+                >
+                    <button
+                        type="button"
+                        className={`gn-pill gn-pill--compact gn-pill--icon-only${menuOpen ? " gn-pill--active" : ""}`}
+                        onClick={() => setMenuOpen(v => !v)}
+                        title="Export this section"
+                        aria-haspopup="menu"
+                        aria-expanded={menuOpen}
+                        aria-label={`Export ${props.title || "section"}`}
+                    >
+                        <span aria-hidden="true">⋮</span>
+                    </button>
+                    {menuOpen && (
+                        <div className="gn-insights-section-menu-pop" role="menu" aria-label={`Export options for ${props.title || "section"}`}>
+                            <button
+                                type="button"
+                                role="menuitem"
+                                className="gn-export-menu-item"
+                                onClick={() => { props.onExport("md", findSectionNode()); setMenuOpen(false); }}
+                            >
+                                <span className="gn-export-menu-item-icon" aria-hidden="true">📋</span>
+                                <span className="gn-export-menu-item-label">Copy as markdown</span>
+                                <span className="gn-export-menu-item-hint">Clipboard · with provenance</span>
+                            </button>
+                            <button
+                                type="button"
+                                role="menuitem"
+                                className="gn-export-menu-item"
+                                disabled={!hasTable}
+                                title={hasTable ? "" : "This section has no data table"}
+                                onClick={() => { props.onExport("csv", findSectionNode()); setMenuOpen(false); }}
+                            >
+                                <span className="gn-export-menu-item-icon" aria-hidden="true">📄</span>
+                                <span className="gn-export-menu-item-label">Save as CSV</span>
+                                <span className="gn-export-menu-item-hint">{hasTable ? "First table" : "No tables found"}</span>
+                            </button>
+                            {!props.lazyExportBlocked && (
+                                <>
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        className="gn-export-menu-item"
+                                        disabled={!hasTable}
+                                        title={hasTable ? "" : "This section has no data table"}
+                                        onClick={() => { props.onExport("excel", findSectionNode()); setMenuOpen(false); }}
+                                    >
+                                        <span className="gn-export-menu-item-icon" aria-hidden="true">📊</span>
+                                        <span className="gn-export-menu-item-label">Save as Excel</span>
+                                        <span className="gn-export-menu-item-hint">{hasTable ? "Tables + provenance sheet" : "No tables found"}</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        className="gn-export-menu-item"
+                                        onClick={() => { props.onExport("png", findSectionNode()); setMenuOpen(false); }}
+                                    >
+                                        <span className="gn-export-menu-item-icon" aria-hidden="true">🖼</span>
+                                        <span className="gn-export-menu-item-label">Save as PNG</span>
+                                        <span className="gn-export-menu-item-hint">Image of this card · 2× retina</span>
+                                    </button>
+                                </>
+                            )}
+                            {props.lazyExportBlocked && (
+                                <div className="gn-export-menu-footnote" role="note">
+                                    PNG &amp; Excel run in Power BI Service / Web only.
+                                </div>
+                            )}
+                        </div>
+                    )}
+                </div>
+            </div>
+        </div>
+    );
+}
+
 function renderInsightsSections(content: string, options?: InsightsRenderOptions): React.ReactNode {
     const text = content.trim();
     if (!text) return <div className="gn-msg-body">{renderNarrative("No response returned.")}</div>;
@@ -7054,18 +7340,47 @@ function renderInsightsSections(content: string, options?: InsightsRenderOptions
 
     return (
         <div className="gn-insights-sections">
-            {filteredSections.map((s, i) => (
-                <section
-                    key={`sec-${i}`}
-                    className="gn-insights-section"
-                    data-section={(s.title || "").toUpperCase()}
-                    style={{ animationDelay: `${i * 140}ms` }}
-                >
-                    {s.title && <h3 className="gn-insights-section-title">{s.title}</h3>}
-                    <div className="gn-insights-section-body">{renderSectionBody(s.body, s.title, options)}</div>
-                    {renderInsightsProvenance(options)}
-                </section>
-            ))}
+            {filteredSections.map((s, i) => {
+                const upperTitle = (s.title || "").toUpperCase();
+                const sectionSql = options?.stageSqlByTitle?.get(upperTitle);
+                const showingSql = options?.openSqlSections?.has(upperTitle) === true;
+                return (
+                    <section
+                        key={`sec-${i}`}
+                        className="gn-insights-section"
+                        data-section={upperTitle}
+                        style={{ animationDelay: `${i * 140}ms` }}
+                    >
+                        <InsightsSectionHeader
+                            title={s.title}
+                            body={s.body}
+                            sql={sectionSql}
+                            canShowSql={options?.canShowSql ?? false}
+                            showingSql={showingSql}
+                            onToggleSql={() => options?.onToggleSectionSql?.(s.title)}
+                            lazyExportBlocked={options?.lazyExportBlocked ?? false}
+                            onExport={(kind, node) => options?.onSectionExport?.(s.title, s.body, kind, node)}
+                        />
+                        <div className="gn-insights-section-body">{renderSectionBody(s.body, s.title, options)}</div>
+                        {/* Cycle 20 — inline SQL panel for this section. Rendered
+                            below the body when the viewer expands "Show SQL".
+                            Uses the same syntax-highlighted <pre> chrome as the
+                            Chat tab's SQL view. The panel is part of the export
+                            opt-out class so a per-section PNG screenshot doesn't
+                            include the SQL block (the kebab menu offers PNG of
+                            the rendered content; SQL is a peek-not-export). */}
+                        {showingSql && sectionSql && (
+                            <div className="gn-insights-section-sql gn-export-skip">
+                                <pre
+                                    className="gn-code"
+                                    dangerouslySetInnerHTML={{ __html: highlightSql(sectionSql) }}
+                                />
+                            </div>
+                        )}
+                        {renderInsightsProvenance(options)}
+                    </section>
+                );
+            })}
         </div>
     );
 }
