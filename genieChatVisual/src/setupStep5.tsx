@@ -148,14 +148,14 @@ const SECTION_A: FieldMeta[] = [
         name: "domainGuidance", section: "A",
         label: "Business guidance (shared)",
         hint: "SHARED business rules / KPI definitions / formatting standards. Sent on the first turn of every Chat session AND used by AI Insights when no Insights-specific override is set below. To author Insights-only rules, fill 'AI Insights domain guidance (override)'. Cap ~8,000 chars.",
-        example: "## Business Rules · ## Formatting Standards",
+        example: "## Business Rules, ## Formatting Standards",
         defaultValue: "",
         preview: d => {
             const txt = d.domainGuidance || "";
             if (!txt) return null;
             const chars = txt.length;
             const lines = txt.split("\n").length;
-            return `${chars.toLocaleString()} chars · ${lines} line${lines === 1 ? "" : "s"}`;
+            return `${chars.toLocaleString()} chars | ${lines} line${lines === 1 ? "" : "s"}`;
         },
     },
     {
@@ -168,7 +168,7 @@ const SECTION_A: FieldMeta[] = [
         name: "insightsAuthoringMode", section: "A",
         label: "Authoring mode",
         hint: "Which path drives the AI Insights output. Preset (default): pick Domain + Custom Sections. AI-assisted: AI introspects bound data and pre-fills Domain + Sections, you tune. Manual: write the prompt yourself, sent verbatim.",
-        example: "preset · ai-assisted · manual",
+        example: "preset, ai-assisted, manual",
         defaultValue: "preset",
         preview: d => {
             const m = d.insightsAuthoringMode || "preset";
@@ -179,14 +179,14 @@ const SECTION_A: FieldMeta[] = [
         name: "insightsDomain", section: "A",
         label: "Analytics domain",
         hint: "Short label naming the analytics domain so the AI uses the right vocabulary in HEADLINE / TRENDS / RISKS / RECOMMENDED ACTIONS. Examples: 'Sales Performance', 'Supply Chain Operations', 'Hospital Operations'. Leave blank for generic 'analytics' framing.",
-        example: "Sales Performance · Supply Chain Operations · Hospital Operations",
+        example: "Sales Performance, Supply Chain Operations, Hospital Operations",
         defaultValue: "",
         preview: d => (d.insightsDomain || "").trim() ? `Domain: ${d.insightsDomain}` : "Generic analytics framing",
     },
     {
         name: "insightsCustomSections", section: "A",
         label: "Custom AI Insights sections (JSON)",
-        hint: "JSON array of {name, instruction} entries. Each becomes a domain-specific section in the AI Insights output, between TRENDS and RISKS. Empty [] → universal sections only.",
+        hint: "JSON array of {name, instruction} entries. Each becomes a domain-specific section in the AI Insights output, between TRENDS and RISKS. Empty [] means universal sections only.",
         example: "[{\"name\":\"GAP ANALYSIS\",\"instruction\":\"Identify largest gap between target and actual OTIF; bold the affected SKU family.\"}]",
         defaultValue: "[]",
         preview: d => {
@@ -195,22 +195,22 @@ const SECTION_A: FieldMeta[] = [
                 return Array.isArray(parsed) && parsed.length > 0
                     ? `${parsed.length} custom section${parsed.length === 1 ? "" : "s"}`
                     : "Universal sections only";
-            } catch { return "⚠ Invalid JSON"; }
+            } catch { return "Invalid JSON"; }
         },
     },
     {
         name: "insightsPrompt", section: "A",
         label: "Custom AI Insights prompt (advanced override)",
-        hint: "Power-user escape hatch. When set, this prompt is sent verbatim to the AI as a single call — no progressive paint, no auto-adapt to bound dataset. For most use cases, leave blank and use Domain + Custom Sections (above) for a portable, dataset-aware multi-stage progressive run.",
-        example: "(leave blank — prefer Domain + Custom Sections above)",
+        hint: "Power-user escape hatch. When set, this prompt is sent verbatim to the AI as a single call: no progressive paint, no auto-adapt to bound dataset. For most use cases, leave blank and use Domain + Custom Sections (above) for a portable, dataset-aware multi-stage progressive run.",
+        example: "(leave blank; prefer Domain + Custom Sections above)",
         defaultValue: "",
-        preview: d => (d.insightsPrompt || "").trim() ? "Advanced override active — single call" : "Using hybrid pipeline",
+        preview: d => (d.insightsPrompt || "").trim() ? "Advanced override active: single call" : "Using hybrid pipeline",
     },
     {
         // IDEA-039 anomaly #3 — Insights-only domainGuidance override.
         name: "insightsDomainGuidance", section: "A",
         label: "AI Insights domain guidance (override)",
-        hint: "Insights-only override of the shared 'Business guidance'. When set, this is used in place of `domainGuidance` for AI Insights stage prompts. Useful when Chat-flow and Insights-flow need different framings — e.g. a supervisor space whose Chat fans out across helpers but whose Insights should stay single-space. Leave blank to inherit.",
+        hint: "Insights-only override of the shared 'Business guidance'. When set, this is used in place of `domainGuidance` for AI Insights stage prompts. Useful when Chat-flow and Insights-flow need different framings, such as a supervisor space whose Chat fans out across helpers but whose Insights should stay single-space. Leave blank to inherit.",
         example: "You are summarising data from a single space. Do NOT cite helper agents.",
         defaultValue: "",
         preview: d => (d.insightsDomainGuidance || "").trim() ? "Insights-specific guidance active" : "Inherits from Business guidance",
@@ -219,8 +219,8 @@ const SECTION_A: FieldMeta[] = [
         // IDEA-039 anomalies #6 + #9 — author-defined metric direction rules.
         name: "metricDirectionRules", section: "A",
         label: "Metric direction rules",
-        hint: "Free-text rules describing inverted-good metrics and color thresholds for AI Insights. Used by the model to emit 🟢 / 🟡 / 🔴 status emoji in pipe-table cells per your domain. Default behaviour (when empty): higher is better.",
-        example: "Return Rate: lower is better — 🟢 ≤2% 🟡 2-5% 🔴 >5%. Margin %: 🟢 ≥15% 🟡 8-15% 🔴 <8%.",
+        hint: "Free-text rules describing inverted-good metrics and color thresholds for AI Insights. Used by the model to emit green, amber, or red status in pipe-table cells per your domain. Default behaviour (when empty): higher is better.",
+        example: "Return Rate: lower is better; green at or below 2%, amber 2-5%, red above 5%. Margin %: green at or above 15%, amber 8-15%, red below 8%.",
         defaultValue: "",
         preview: d => (d.metricDirectionRules || "").trim() ? "Custom direction rules active" : "Default: higher is better",
     },
@@ -307,7 +307,7 @@ const SECTION_A: FieldMeta[] = [
         name: "insightsCacheTtlMinutes", section: "A",
         label: "AI Insights cache TTL",
         hint: "How long a generated Insights run is cached so PBI page-switches don't re-trigger the 5-stage pipeline.",
-        example: "30 minutes (default) · 0 = always re-run",
+        example: "30 minutes (default), 0 = always re-run",
         defaultValue: 30,
         preview: d => d.insightsCacheTtlMinutes === 0
             ? "Caching disabled"
@@ -316,7 +316,7 @@ const SECTION_A: FieldMeta[] = [
     {
         name: "refreshInsights", section: "A",
         label: "Manual refresh trigger",
-        hint: "Flip ON ↔ OFF after changing any setting to re-run AI Insights immediately.",
+        hint: "Flip ON then OFF after changing any setting to re-run AI Insights immediately.",
         defaultValue: false,
     },
 ];
@@ -344,13 +344,13 @@ const SECTION_C: FieldMeta[] = [
     {
         name: "ucRowFiltersEnforced", section: "C",
         label: "Unity Catalog row filters active",
-        hint: "Declare ROW FILTER functions are applied. Updates the header badge — does not enforce on its own.",
+        hint: "Declare ROW FILTER functions are applied. Updates the header badge; does not enforce on its own.",
         defaultValue: false,
     },
     {
         name: "ucColumnMasksEnforced", section: "C",
         label: "Unity Catalog column masks active",
-        hint: "Declare column masks redact restricted columns. Same caveat — declaration, not enforcement.",
+        hint: "Declare column masks redact restricted columns. Same caveat: declaration, not enforcement.",
         defaultValue: false,
     },
     {
@@ -383,35 +383,35 @@ function buildMultiSpaceSlots(): FieldMeta[] {
     for (let n = 2; n <= 10; n++) {
         out.push({
             name: `space${n}Label` as keyof SetupDraft, section: "D",
-            label: `Space ${n} · Label`,
+            label: `Space ${n}: Label`,
             hint: "Short tab name. Leave blank to disable this slot at runtime.",
             example: n === 2 ? "e.g. Customer" : n === 3 ? "e.g. HSE" : n === 4 ? "e.g. Operations" : `e.g. Space ${n}`,
             defaultValue: "",
         });
         out.push({
             name: `space${n}AssistantProfile` as keyof SetupDraft, section: "D",
-            label: `Space ${n} · Proxy profile`,
+            label: `Space ${n}: Proxy profile`,
             hint: "Profile name from the proxy's config.json. Leave blank to use the default profile.",
             example: "default",
             defaultValue: "",
         });
         out.push({
             name: `space${n}SpaceId` as keyof SetupDraft, section: "D",
-            label: `Space ${n} · AI Workspace ID`,
+            label: `Space ${n}: AI Workspace ID`,
             hint: "Required for Direct/Gateway transports. In Proxy mode the profile resolves this server-side.",
-            example: "01f1••••••••••••••••••••••••••••",
+            example: "01f1xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
             defaultValue: "",
         });
         out.push({
             name: `space${n}Host` as keyof SetupDraft, section: "D",
-            label: `Space ${n} · Workspace URL`,
+            label: `Space ${n}: Workspace URL`,
             hint: "Override only for cross-workspace setups. Leave blank to share the primary host.",
             example: "(inherits primary)",
             defaultValue: "",
         });
         out.push({
             name: `space${n}Token` as keyof SetupDraft, section: "D",
-            label: `Space ${n} · Access token`,
+            label: `Space ${n}: Access token`,
             hint: "Direct mode only. Leave blank to share the primary PAT.",
             example: "(inherits primary)",
             defaultValue: "",
@@ -430,12 +430,12 @@ const SECTION_D: FieldMeta[] = [
     {
         name: "multiSpaceCount", section: "D",
         label: "Additional space count",
-        hint: "How many additional helper spaces to reveal below — primary is always present. Slots above this count are ignored at runtime. (Chat-tab only; AI Insights uses the primary space.)",
-        example: "1–9 additional",
+        hint: "How many additional helper spaces to reveal below; primary is always present. Slots above this count are ignored at runtime. (Chat-tab only; AI Insights uses the primary space.)",
+        example: "1-9 additional",
         defaultValue: 3,
         preview: d => d.multiSpaceEnabled
             ? `${d.multiSpaceCount} additional (${d.multiSpaceCount + 1} total)`
-            : "Disabled — single space",
+            : "Disabled: single space",
     },
     ...buildMultiSpaceSlots(),
 ];
@@ -444,7 +444,7 @@ const SECTION_E: FieldMeta[] = [
     {
         name: "supervisorEndpoint", section: "E",
         label: "Supervisor agent endpoint",
-        hint: "CHAT-tab feature only. Databricks Mosaic AI serving endpoint URL that orchestrates multi-space queries when Chat is set to Supervisor connection mode. AI Insights does not use the supervisor — it runs the multi-stage pipeline against the primary space directly.",
+        hint: "CHAT-tab feature only. Databricks Mosaic AI serving endpoint URL that orchestrates multi-space queries when Chat is set to Supervisor connection mode. AI Insights does not use the supervisor; it runs the multi-stage pipeline against the primary space directly.",
         example: "https://dbc-xxx.cloud.databricks.com/serving-endpoints/dwd-supervisor/invocations",
         scope: ["supervisor"],
         defaultValue: "",
@@ -466,7 +466,7 @@ const SECTION_E: FieldMeta[] = [
     {
         name: "supervisorAutoFusion", section: "E",
         label: "Auto-fuse synchronised answers",
-        hint: "CHAT-tab only. Trigger '⚡ Fuse answers' automatically when 2+ spaces have responded. Off = user clicks manually. Requires Multi-space + Supervisor mode.",
+        hint: "CHAT-tab only. Trigger answer fusion automatically when 2+ spaces have responded. Off = user clicks manually. Requires Multi-space + Supervisor mode.",
         defaultValue: false,
     },
     {
@@ -481,7 +481,7 @@ const SECTION_E: FieldMeta[] = [
 const SECTION_F: FieldMeta[] = [
     { name: "devMode",            section: "F", label: "Developer mode",                       hint: "Shows the on-canvas diagnostics panel. Turn OFF before publishing.",               defaultValue: false },
     { name: "showSql",            section: "F", label: "Show generated SQL",                   hint: "Display the SQL the AI generated. No effect for Azure OpenAI / Bedrock modes.",     noOp: ["azure-openai", "bedrock"], defaultValue: false },
-    { name: "showTrace",          section: "F", label: "Show routing trace",                   hint: "Surface proxy routing details. Only meaningful in Proxy mode — ignored in Direct.", noOp: ["direct"], defaultValue: false },
+    { name: "showTrace",          section: "F", label: "Show routing trace",                   hint: "Surface proxy routing details. Only meaningful in Proxy mode; ignored in Direct.", noOp: ["direct"], defaultValue: false },
     { name: "showGuidedFilters",  section: "F", label: "Show guided filter bar",               hint: "Filter selector below the chat area. Intended for authoring + testing.",            defaultValue: false },
     { name: "allowReportActions", section: "F", label: "Allow visual to apply report filters", hint: "When ON, guided filters can push to the surrounding PBI page.",                     defaultValue: true  },
 ];
@@ -700,7 +700,7 @@ export function SectionPresetsMenu(props: {
                 aria-haspopup="menu"
                 title="Apply a preset to this section"
             >
-                Apply preset ▾
+                Apply preset
             </button>
             {open && (
                 <div
@@ -744,7 +744,7 @@ export function SectionValidationResults(props: { result: SectionValidation }) {
             {sorted.slice(0, 5).map((v, i) => (
                 <div key={i} className={`gn-setup-validation-line gn-setup-validation-line--${v.severity}`}>
                     <span className="gn-setup-validation-icon" aria-hidden="true">
-                        {v.severity === "err" ? "✗" : v.severity === "warn" ? "⚠" : v.severity === "info" ? "ℹ" : "✓"}
+                        {v.severity === "err" ? "Error" : v.severity === "warn" ? "Warning" : v.severity === "info" ? "Info" : "OK"}
                     </span>
                     <span className="gn-setup-validation-name"><code>{String(v.name)}</code></span>
                     <span className="gn-setup-validation-msg">{v.message}</span>
@@ -1012,9 +1012,9 @@ export function DomainPicker(props: { value: string; onChange: (v: string) => vo
                     props.onChange(v);
                 }}
             >
-                <option value="">— Pick a domain (or leave blank) —</option>
+                <option value="">Pick a domain (optional)</option>
                 {DOMAIN_PRESETS.map(d => <option key={d} value={d}>{d}</option>)}
-                <option value="__custom__">Custom…</option>
+                <option value="__custom__">Custom domain...</option>
             </select>
             {mode === "custom" && (
                 <input
@@ -1103,6 +1103,10 @@ export function CustomSectionPresetPicker(props: {
     const resetParams = () => {
         if (selected && selected.params) setParamValues(defaultParamValues(selected));
     };
+    const presetParamLabel = (label: string, type: string): string => {
+        if (type !== "percent") return label;
+        return label.replace(/\s*\(%\)\s*$/u, "").trim();
+    };
     const copyPreset = () => {
         if (!selected) return;
         const pretty = buildSectionsJson(selected, paramValues);
@@ -1120,7 +1124,7 @@ export function CustomSectionPresetPicker(props: {
                 aria-label="Custom sections preset library"
                 title="Apply a generated custom-section preset"
             >
-                <option value="">Preset library — choose custom sections</option>
+                <option value="">Choose a custom-section preset</option>
                 {CUSTOM_SECTION_PRESETS.map(p => (
                     <option key={p.id} value={p.id}>{p.label}</option>
                 ))}
@@ -1141,35 +1145,40 @@ export function CustomSectionPresetPicker(props: {
                 onClick={copyPreset}
                 title={selected ? "Copy this preset's JSON to clipboard so you can tweak before applying" : "Pick a preset first"}
             >
-                📋 Copy JSON
+                Copy JSON
             </button>
             {selected && !feedback && <span className="gn-setup-preset-library-desc">{selected.description}</span>}
             {feedback && <span className="gn-setup-preset-library-desc" style={{ color: "var(--gn-text)", fontWeight: 500 }}>{feedback}</span>}
             {hasParams && selected && selected.params && (
-                <div className="gn-setup-preset-params" role="group" aria-label="Preset parameters">
-                    <div className="gn-setup-preset-params-header">
-                        <span className="gn-setup-preset-params-title">Preset parameters</span>
+                <details className="gn-setup-preset-params" role="group" aria-label="Advanced preset parameters">
+                    <summary className="gn-setup-preset-params-header">
+                        <span className="gn-setup-preset-params-title">Advanced preset parameters</span>
+                        <span className="gn-setup-preset-params-count">{Object.keys(selected.params).length} values</span>
                         <button
                             type="button"
                             className="gn-link-btn gn-setup-preset-params-reset"
-                            onClick={resetParams}
+                            onClick={e => {
+                                e.preventDefault();
+                                resetParams();
+                            }}
                             title="Restore each field to the preset's recommended default"
                         >
                             Reset to defaults
                         </button>
-                    </div>
+                    </summary>
                     <p className="gn-setup-preset-params-help">
-                        These values are baked into the prompt prose when you click <em>Apply sections</em>. Edit currency thresholds, percentages, or symbols to match your workspace before applying.
+                        Optional tuning for this preset. Most authors can keep the defaults; adjust only when your KPI thresholds or currency differ.
                     </p>
                     {Object.keys(selected.params).map(key => {
                         const def = selected.params![key];
                         const inputType = (def.type === "currency" || def.type === "percent" || def.type === "number") ? "number" : "text";
                         const placeholder = String(def.default ?? "");
                         const value = paramValues[key] ?? "";
+                        const label = presetParamLabel(def.label, def.type);
                         return (
                             <label key={key} className="gn-setup-preset-param-row">
                                 <span className="gn-setup-preset-param-label">
-                                    {def.label}
+                                    {label}
                                     {def.type === "percent" && <span aria-hidden="true"> (%)</span>}
                                 </span>
                                 <input
@@ -1178,8 +1187,8 @@ export function CustomSectionPresetPicker(props: {
                                     value={value}
                                     placeholder={placeholder}
                                     onChange={e => setParamValues(prev => ({ ...prev, [key]: e.target.value }))}
-                                    aria-label={def.label}
-                                    title={def.description ?? def.label}
+                                    aria-label={label}
+                                    title={def.description ?? label}
                                     maxLength={64}
                                 />
                                 {def.description && (
@@ -1188,7 +1197,7 @@ export function CustomSectionPresetPicker(props: {
                             </label>
                         );
                     })}
-                </div>
+                </details>
             )}
         </div>
     );
@@ -1214,7 +1223,7 @@ export function MetricDirectionPresetPicker(props: {
                 aria-label="Metric direction preset library"
                 title="Apply generated metric direction rules"
             >
-                <option value="">Preset library — choose metric rules</option>
+                <option value="">Choose a metric-rules preset</option>
                 {METRIC_DIRECTION_PRESETS.map(p => (
                     <option key={p.id} value={p.id}>{p.label}</option>
                 ))}
@@ -1299,7 +1308,7 @@ export function MetricKnowledgeBaseEditor(props: {
         <div className="gn-metric-kb-editor">
             {drift && (
                 <div className="gn-metric-kb-drift" role="alert">
-                    <strong>Heads up:</strong> the existing free-text rules and the structured JSON map don't match — they likely drifted apart during earlier edits. Pick which version to keep below; the form will be the single source of truth from now on.
+                    <strong>Heads up:</strong> the existing free-text rules and the structured JSON map do not match. They likely drifted apart during earlier edits. Pick which version to keep below; the form will be the single source of truth from now on.
                     <div className="gn-metric-kb-drift-actions">
                         {driftAlternative.proseRules && (
                             <button
@@ -1367,8 +1376,8 @@ type UniversalStageDef = {
 
 const UNIVERSAL_STAGES: UniversalStageDef[] = [
     { title: "HEADLINE + KPI SNAPSHOT", visibilityField: "insightsShowHeadline", overrideField: "insightsHeadlineOverride", builtinSummary: "1-sentence headline with the most important number + change vs prior period, followed by a KPI pipe table covering each bound metric." },
-    { title: "TRENDS",                  visibilityField: "insightsShowTrends",   overrideField: "insightsTrendsOverride",   builtinSummary: "3–5 directional bullets for each bound metric, using the same period granularity as HEADLINE." },
-    { title: "RISKS",                   visibilityField: "insightsShowRisks",    overrideField: "insightsRisksOverride",    builtinSummary: "Top 3 risks / warning signs in the bound period — declining metrics, concentration risk, anomalies. Bold headers." },
+    { title: "TRENDS",                  visibilityField: "insightsShowTrends",   overrideField: "insightsTrendsOverride",   builtinSummary: "3-5 directional bullets for each bound metric, using the same period granularity as HEADLINE." },
+    { title: "RISKS",                   visibilityField: "insightsShowRisks",    overrideField: "insightsRisksOverride",    builtinSummary: "Top 3 risks or warning signs in the bound period: declining metrics, concentration risk, anomalies. Bold headers." },
     { title: "RECOMMENDED ACTIONS",     visibilityField: "insightsShowActions",  overrideField: "insightsActionsOverride",  builtinSummary: "Exactly 3 numbered actions a domain owner can take this week. Imperative verb + specific target + expected impact." },
 ];
 
@@ -1422,7 +1431,7 @@ export function UniversalStagesEditor(props: {
                             </span>
                             {!visible && (
                                 <span className="gn-pill gn-pill--compact" style={{ fontSize: 11, padding: "2px 8px", borderRadius: 999, background: "var(--gn-error-soft, rgba(178, 32, 32, 0.1))", color: "var(--gn-error, #b22020)" }}>
-                                    Hidden — skipped at runtime
+                                    Hidden: skipped at runtime
                                 </span>
                             )}
                             <span style={{ marginLeft: "auto", display: "inline-flex", gap: 6 }}>
@@ -1443,7 +1452,7 @@ export function UniversalStagesEditor(props: {
                         {!isEditing && (
                             <p className="gn-setup-field-hint" style={{ margin: "6px 0 0", fontSize: 12, opacity: 0.85 }}>
                                 {override
-                                    ? <span><em>Override (active):</em> {override.length > 200 ? override.slice(0, 200) + "…" : override}</span>
+                                    ? <span><em>Override (active):</em> {override.length > 200 ? override.slice(0, 200) + "..." : override}</span>
                                     : <span><em>Built-in:</em> {def.builtinSummary}</span>}
                             </p>
                         )}
@@ -1469,13 +1478,13 @@ export function UniversalStagesEditor(props: {
                 );
             })}
             <p className="gn-setup-field-hint" style={{ margin: 0, fontSize: 11, opacity: 0.75 }}>
-                These are the <em>docked</em> universal stages — they wrap your custom sections (HEADLINE/TRENDS at the start, RISKS/RECOMMENDED ACTIONS at the end). Hide any you don't want in the output, or paste a custom instruction to override the default behavior.
+                These are the <em>docked</em> universal stages. They wrap your custom sections (HEADLINE/TRENDS at the start, RISKS/RECOMMENDED ACTIONS at the end). Hide any you don't want in the output, or paste a custom instruction to override the default behavior.
             </p>
         </div>
     );
 }
 
-export function CustomSectionsEditor(props: { value: string; onChange: (json: string) => void; apiBaseUrl?: string; assistantProfile?: string; proxyKey?: string; sqlCtePreamble?: string }) {
+export function CustomSectionsEditor(props: { value: string; onChange: (json: string) => void; apiBaseUrl?: string; assistantProfile?: string; proxyKey?: string; sqlCtePreamble?: string; onOpenSqlConfig?: () => void }) {
     const sections = parseCustomSections(props.value);
     const update = (next: HybridCustomSection[]) => props.onChange(JSON.stringify(next));
     const [editingIdx, setEditingIdx] = React.useState<number | null>(null);
@@ -1508,6 +1517,11 @@ export function CustomSectionsEditor(props: { value: string; onChange: (json: st
         setDraftNumberStyle("");
         setDraftShowDelta(false);
     };
+    const startAddSql = () => {
+        startAdd();
+        setDraftKind("sql");
+        setDraftRender("kpi");
+    };
     const startPaste = () => {
         setPasting(true);
         setAdding(false);
@@ -1533,9 +1547,34 @@ export function CustomSectionsEditor(props: { value: string; onChange: (json: st
             if (!entry || typeof entry !== "object") { setPasteError(`Entry ${i + 1} is not an object.`); return; }
             const name = typeof entry.name === "string" ? entry.name.trim() : "";
             const instruction = typeof entry.instruction === "string" ? entry.instruction.trim() : "";
+            const kind = entry.kind === "sql" ? "sql" : "ai";
             if (!name) { setPasteError(`Entry ${i + 1} is missing a non-empty "name" field.`); return; }
-            if (!instruction) { setPasteError(`Entry ${i + 1} ("${name}") is missing a non-empty "instruction" field.`); return; }
-            cleaned.push({ name, instruction });
+            if (kind === "sql") {
+                const sql = typeof entry.sql === "string" ? entry.sql.trim() : "";
+                if (!sql) { setPasteError(`Entry ${i + 1} ("${name}") is SQL but is missing a non-empty "sql" field.`); return; }
+                if (/\b(?:DROP|DELETE|UPDATE|INSERT|TRUNCATE|ALTER|GRANT|REVOKE|MERGE|CREATE|REPLACE)\b/i.test(sql)) {
+                    setPasteError(`Entry ${i + 1} ("${name}") contains a forbidden SQL keyword. SQL sections must be SELECT only.`);
+                    return;
+                }
+                const resultRender = entry.resultRender === "table" || entry.resultRender === "chart" ? entry.resultRender : "kpi";
+                const rawFormat = entry.format && typeof entry.format === "object" ? entry.format as Record<string, unknown> : {};
+                const fmt: HybridCustomSection["format"] = {};
+                if (rawFormat.numberStyle === "currency" || rawFormat.numberStyle === "percent" || rawFormat.numberStyle === "compact") {
+                    fmt.numberStyle = rawFormat.numberStyle;
+                }
+                if (rawFormat.showPriorPeriodDelta === true) fmt.showPriorPeriodDelta = true;
+                cleaned.push({
+                    name,
+                    instruction: "",
+                    kind: "sql",
+                    sql,
+                    resultRender,
+                    format: Object.keys(fmt).length > 0 ? fmt : undefined,
+                });
+            } else {
+                if (!instruction) { setPasteError(`Entry ${i + 1} ("${name}") is missing a non-empty "instruction" field.`); return; }
+                cleaned.push({ name, instruction });
+            }
         }
         update(cleaned);
         cancelPaste();
@@ -1560,7 +1599,7 @@ export function CustomSectionsEditor(props: { value: string; onChange: (json: st
                 document.body.removeChild(ta);
                 setExportFeedback(`Copied ${sections.length} section(s) to clipboard.`);
             } catch (e) {
-                setExportFeedback(`Copy failed (${(e as Error).message}). Open browser DevTools → console to grab the JSON.`);
+                setExportFeedback(`Copy failed (${(e as Error).message}). Open browser DevTools console to grab the JSON.`);
                 // Best-effort: stash on window so user can pick it up.
                 try { (window as unknown as { __dwdInsightsSectionsJson?: string }).__dwdInsightsSectionsJson = pretty; } catch { /* sandboxed */ }
             }
@@ -1664,10 +1703,29 @@ export function CustomSectionsEditor(props: { value: string; onChange: (json: st
 
     return (
         <div className="gn-setup-section-list">
+            {!adding && !pasting && editingIdx === null && (
+                <div className="gn-setup-sql-section-callout">
+                    <div>
+                        <strong>Need exact numbers from SQL?</strong>
+                        <span> Add a deterministic SQL section here. It renders as an Insights card and still uses Section H CTE, forbidden-table rules, proxy auth, and SELECT-only validation.</span>
+                    </div>
+                    <div className="gn-setup-sql-section-callout-actions">
+                        <button type="button" className="gn-pill gn-pill--compact" onClick={startAddSql}>
+                            + Add SQL section
+                        </button>
+                        {props.onOpenSqlConfig && (
+                            <button type="button" className="gn-pill gn-pill--compact" onClick={props.onOpenSqlConfig}>
+                                Open SQL config
+                            </button>
+                        )}
+                    </div>
+                </div>
+            )}
             {sections.length === 0 && !adding && (
                 <div className="gn-setup-section-list-empty">
                     No custom sections yet. The AI will produce only the universal
                     sections (HEADLINE + KPI SNAPSHOT, TRENDS, RISKS, RECOMMENDED ACTIONS).
+                    Add AI sections for narrative cards, or SQL sections for deterministic cards loaded through the proxy.
                 </div>
             )}
             {sections.map((s, i) => (
@@ -1693,19 +1751,19 @@ export function CustomSectionsEditor(props: { value: string; onChange: (json: st
                                     <span className="gn-setup-section-card-tag" title="Custom SQL Authoring Mode — deterministic, executed against the warehouse" style={{ marginLeft: 8, padding: "1px 6px", borderRadius: 3, background: "var(--gn-accent-soft, rgba(26,111,212,0.12))", color: "var(--gn-accent, #1a6fd4)", fontSize: 11, fontWeight: 600 }}>SQL</span>
                                 )}
                                 <div className="gn-setup-section-card-actions">
-                                    <button type="button" onClick={() => moveUp(i)} disabled={i === 0} title="Move up">↑</button>
-                                    <button type="button" onClick={() => moveDown(i)} disabled={i === sections.length - 1} title="Move down">↓</button>
+                                    <button type="button" onClick={() => moveUp(i)} disabled={i === 0} title="Move up">Up</button>
+                                    <button type="button" onClick={() => moveDown(i)} disabled={i === sections.length - 1} title="Move down">Down</button>
                                     <button type="button" onClick={() => startEdit(i)} title="Edit">Edit</button>
                                     <button type="button" onClick={() => deleteSection(i)} title="Delete" className="gn-setup-section-card-delete">Delete</button>
                                 </div>
                             </div>
                             {s.kind === "sql" ? (
                                 <div className="gn-setup-section-card-instr" style={{ fontFamily: "ui-monospace,Consolas,monospace", fontSize: 12, whiteSpace: "pre-wrap" }}>
-                                    {(s.sql || "").length > 200 ? `${(s.sql || "").slice(0, 200)}…` : (s.sql || "")}
+                                    {(s.sql || "").length > 200 ? `${(s.sql || "").slice(0, 200)}...` : (s.sql || "")}
                                     <div style={{ marginTop: 4, color: "var(--gn-text-muted, #666)", fontFamily: "inherit", fontSize: 11 }}>
                                         Render: {s.resultRender || "kpi"}
-                                        {s.format?.numberStyle ? ` · ${s.format.numberStyle}` : ""}
-                                        {s.format?.showPriorPeriodDelta ? " · Δ prior" : ""}
+                                        {s.format?.numberStyle ? ` | ${s.format.numberStyle}` : ""}
+                                        {s.format?.showPriorPeriodDelta ? " | prior-period delta" : ""}
                                     </div>
                                 </div>
                             ) : (
@@ -1757,20 +1815,23 @@ export function CustomSectionsEditor(props: { value: string; onChange: (json: st
             {!adding && !pasting && editingIdx === null && (
                 <div className="gn-setup-section-card-actions" style={{ marginTop: 6, gap: 6, flexWrap: "wrap" }}>
                     <button type="button" className="gn-setup-section-add" onClick={startAdd}>
-                        + Add custom section
+                        + Add AI section
                     </button>
-                    <button type="button" onClick={startPaste} title="Paste a JSON array — replaces all current sections in one operation">
-                        📋 Paste JSON
+                    <button type="button" className="gn-setup-section-add" onClick={startAddSql}>
+                        + Add SQL section
+                    </button>
+                    <button type="button" onClick={startPaste} title="Paste a JSON array; replaces all current sections in one operation">
+                        Paste JSON
                     </button>
                     <button
                         type="button"
                         onClick={exportJson}
                         disabled={sections.length === 0}
                         title={sections.length === 0
-                            ? "No sections to export — add or paste sections first"
+                            ? "No sections to export; add or paste sections first"
                             : "Copy the current sections list as pretty-printed JSON to clipboard"}
                     >
-                        📤 Export JSON
+                        Export JSON
                     </button>
                     {exportFeedback && (
                         <span style={{ fontSize: 12, color: "var(--gn-text-muted, #999)", marginLeft: 6 }}>
@@ -1896,7 +1957,7 @@ function DraftForm(props: DraftFormProps) {
         }
     };
 
-    const saveDisabled = !props.name.trim() || (isSql ? !((props.sql || "").trim()) : !props.instr.trim());
+    const saveDisabled = !props.name.trim() || (isSql ? !((props.sql || "").trim()) || validationErrors.length > 0 : !props.instr.trim());
 
     return (
         <div className="gn-setup-section-draft">
@@ -1919,7 +1980,7 @@ function DraftForm(props: DraftFormProps) {
                     type="text"
                     value={props.name}
                     onChange={e => props.setName(e.target.value)}
-                    placeholder={isSql ? "e.g. REVENUE YTD · ON-TIME % · OPEN INCIDENTS" : "e.g. GAP ANALYSIS · OTIF DRIVERS · ROOT CAUSES"}
+                    placeholder={isSql ? "e.g. REVENUE YTD, ON-TIME %, OPEN INCIDENTS" : "e.g. GAP ANALYSIS, OTIF DRIVERS, ROOT CAUSES"}
                 />
             </label>
             {!isSql && (
@@ -1936,7 +1997,7 @@ function DraftForm(props: DraftFormProps) {
             {isSql && (
                 <>
                     <label>
-                        <span>SQL body (read-only SELECT — Section H CTE auto-prepended)</span>
+                        <span>SQL body (read-only SELECT; Section H CTE is auto-prepended)</span>
                         <textarea
                             rows={6}
                             value={props.sql || ""}
@@ -1981,7 +2042,7 @@ function DraftForm(props: DraftFormProps) {
                                 checked={!!props.showDelta}
                                 onChange={e => props.setShowDelta?.(e.target.checked)}
                             />
-                            <span>Show prior-period Δ</span>
+                            <span>Show prior-period delta</span>
                         </label>
                     </div>
                     <div className="gn-setup-section-sql-test-row" style={{ marginTop: 8 }}>
@@ -1992,11 +2053,11 @@ function DraftForm(props: DraftFormProps) {
                             className="gn-pill"
                             title={validationErrors.length > 0 ? "Fix validation errors first" : "Run the SQL through the proxy and preview up to 100 rows"}
                         >
-                            {testState === "running" ? "Testing…" : "Test Query"}
+                            {testState === "running" ? "Testing..." : "Test Query"}
                         </button>
                         {testState === "ok" && (
                             <span style={{ marginLeft: 8, fontSize: 12, color: "var(--gn-green, #107c10)" }}>
-                                {testRows.length} row{testRows.length === 1 ? "" : "s"} returned · {testColumns.length} col{testColumns.length === 1 ? "" : "s"}
+                                {testRows.length} row{testRows.length === 1 ? "" : "s"} returned | {testColumns.length} col{testColumns.length === 1 ? "" : "s"}
                                 {testTruncated ? " (truncated at 100)" : ""}
                             </span>
                         )}
@@ -2206,7 +2267,7 @@ export function AiAssistedSuggestionPanel(props: {
     return (
         <div className="gn-setup-ai-assist">
             <div className="gn-setup-ai-assist-head">
-                <strong>✨ AI-assisted suggestion</strong>
+                <strong>AI-assisted suggestion</strong>
                 <button
                     type="button"
                     className="gn-pill gn-pill--compact"
@@ -2214,7 +2275,7 @@ export function AiAssistedSuggestionPanel(props: {
                     onClick={runSuggest}
                     title={props.onSuggest ? "Re-suggest from data" : "No active connection"}
                 >
-                    {state === "loading" ? "Analysing data…" : suggestion ? "↻ Re-suggest" : "✨ Suggest from data"}
+                    {state === "loading" ? "Analysing data..." : suggestion ? "Suggest again" : "Suggest from data"}
                 </button>
             </div>
             {state === "idle" && !suggestion && (
@@ -2225,13 +2286,13 @@ export function AiAssistedSuggestionPanel(props: {
             )}
             {state === "loading" && (
                 <p className="gn-setup-field-hint">
-                    Sending your bound dimensions/measures to the AI for classification…
+                    Sending your bound dimensions/measures to the AI for classification...
                     typically 5-15 seconds.
                 </p>
             )}
             {state === "error" && (
                 <p className="gn-setup-field-hint" style={{ color: "var(--gn-error, #c92a2a)" }}>
-                    ⚠ {errorMsg}
+                    Warning: {errorMsg}
                 </p>
             )}
             {state === "ready" && suggestion && (
@@ -2275,18 +2336,17 @@ export function AiAssistedSuggestionPanel(props: {
                         >
                             <div className="gn-setup-ai-assist-sections-head">
                                 <span>
-                                    ✨ AI suggested {suggestion.suggestedMetricRules.length}{" "}
+                                    AI suggested {suggestion.suggestedMetricRules.length}{" "}
                                     metric rule{suggestion.suggestedMetricRules.length === 1 ? "" : "s"}
                                 </span>
                             </div>
                             <ul className="gn-setup-ai-assist-metric-rules-list" role="list">
                                 {suggestion.suggestedMetricRules.map((r, i) => {
                                     const checked = !!selectedRules[i];
-                                    const dirArrow = r.higherIsBetter ? "↑" : "↓";
                                     const dirLabel = r.higherIsBetter ? "higher is better" : "lower is better";
                                     const thrParts: string[] = [];
-                                    if (typeof r.amberPct === "number") thrParts.push(`🟡 ${r.amberPct}`);
-                                    if (typeof r.redPct === "number") thrParts.push(`🔴 ${r.redPct}`);
+                                    if (typeof r.amberPct === "number") thrParts.push(`amber ${r.amberPct}`);
+                                    if (typeof r.redPct === "number") thrParts.push(`red ${r.redPct}`);
                                     const sourceTag = (() => {
                                         switch (r.source) {
                                             case "space-instructions": return "Genie space";
@@ -2313,11 +2373,11 @@ export function AiAssistedSuggestionPanel(props: {
                                                 <span className="gn-setup-ai-assist-metric-rule-name">
                                                     <strong>{r.name}</strong>
                                                     <span className="gn-setup-ai-assist-metric-rule-dir">
-                                                        {dirArrow} {dirLabel}
+                                                        {dirLabel}
                                                     </span>
                                                     {thrParts.length > 0 && (
                                                         <span className="gn-setup-ai-assist-metric-rule-thr">
-                                                            • {thrParts.join(" ")}
+                                                            {thrParts.join(", ")}
                                                         </span>
                                                     )}
                                                     <span className="gn-setup-ai-assist-confidence">
@@ -2385,7 +2445,7 @@ export function AiAssistedSuggestionPanel(props: {
                             }}
                             title="Copy the suggested sections JSON to clipboard so you can tweak before pasting"
                         >
-                            📋 Copy JSON
+                            Copy JSON
                         </button>
                         <button type="button" className="gn-pill" onClick={dismiss}>Dismiss</button>
                         {copyFeedback && (
@@ -2440,15 +2500,15 @@ export function HybridPreview(props: {
     const collapseAll = () => setStageOpenMap({});
     return (
         <details className="gn-setup-hybrid-preview">
-            <summary>🔍 Preview synthesized prompt ({stages.titles.length} stages)</summary>
+            <summary>Preview synthesized prompt ({stages.titles.length} stages)</summary>
             <div className="gn-setup-hybrid-preview-body">
                 <p className="gn-setup-field-hint">
                     What the AI will receive at runtime, with <code>[bound dimensions]</code>
                     and <code>[bound measures]</code> replaced by your actual Power BI bindings.
                 </p>
                 <div className="gn-setup-hybrid-preview-toolbar">
-                    <button type="button" onClick={expandAll} title="Open every stage prompt below">⬇ Expand all stages</button>
-                    <button type="button" onClick={collapseAll} title="Close every stage prompt below">⬆ Collapse all stages</button>
+                    <button type="button" onClick={expandAll} title="Open every stage prompt below">Expand all stages</button>
+                    <button type="button" onClick={collapseAll} title="Close every stage prompt below">Collapse all stages</button>
                 </div>
                 {stages.titles.map((t, i) => (
                     <details
@@ -2463,7 +2523,7 @@ export function HybridPreview(props: {
                             setStageOpenMap(prev => ({ ...prev, [i]: isOpen }));
                         }}
                     >
-                        <summary><strong>Stage {i + 1}</strong> — {t}</summary>
+                        <summary><strong>Stage {i + 1}</strong>: {t}</summary>
                         <pre>{stages.stages[i]}</pre>
                     </details>
                 ))}
@@ -2604,7 +2664,7 @@ export function SetupStep5(props: SetupStep5Props) {
 
     const onLoadFromGenie = async () => {
         setSyncBusy(true);
-        setSyncResult({ kind: "info", msg: "Fetching upstream AI workspace…" });
+        setSyncResult({ kind: "info", msg: "Fetching upstream AI workspace..." });
         const res = await fetchSpace({
             connectionMode: draft.connectionMode,
             host: draft.host,
@@ -2667,7 +2727,7 @@ export function SetupStep5(props: SetupStep5Props) {
         // posture is compatible with shared write access.
         setPushConfirm(false);
         setSyncBusy(true);
-        setSyncResult({ kind: "info", msg: "Pushing to upstream AI workspace…" });
+        setSyncResult({ kind: "info", msg: "Pushing to upstream AI workspace..." });
         try {
             const draftSpace = buildDraftSpace();
             const serialized = stringifySerializedSpace(draftSpace);
@@ -2879,8 +2939,8 @@ export function SetupStep5(props: SetupStep5Props) {
             show: availableTabs.includes("chat"),
         },
         {
-            label: "SQL guardrails",
-            desc: "CTE and forbidden tables",
+            label: "SQL data config",
+            desc: "CTE, SQL cards, restrictions",
             section: "H",
         },
         {
@@ -3024,7 +3084,7 @@ export function SetupStep5(props: SetupStep5Props) {
                 <input
                     type="text"
                     role="searchbox"
-                    placeholder={`Search ${totalFields} fields by label, hint, or name…`}
+                    placeholder={`Search ${totalFields} fields by label, hint, or name...`}
                     value={searchQuery}
                     onChange={e => setSearchQuery(e.target.value)}
                     aria-label="Search Step 5 fields"
@@ -3047,13 +3107,13 @@ export function SetupStep5(props: SetupStep5Props) {
                     <div>
                         <strong>{customisedTotal}</strong> of {totalFields} fields customised
                         {sectionsNeedingAttention.length > 0 && (
-                            <> · <strong style={{ color: "var(--gn-warning, #c97a16)" }}>{sectionsNeedingAttention.length} section{sectionsNeedingAttention.length === 1 ? "" : "s"} need attention</strong></>
+                            <> | <strong style={{ color: "var(--gn-warning, #c97a16)" }}>{sectionsNeedingAttention.length} section{sectionsNeedingAttention.length === 1 ? "" : "s"} need attention</strong></>
                         )}
                     </div>
                     <div className="gn-setup-step-summary-toolbar">
                         <button type="button" className="gn-btn gn-btn--compact" onClick={onCopyJson} title="Copy customised fields as JSON to clipboard">Export JSON</button>
                         <button type="button" className="gn-btn gn-btn--compact" onClick={() => { setPasteOpen(true); setPasteBuffer(""); setPasteResult(null); }} title="Paste JSON to bulk-apply field values">Import JSON</button>
-                        <button type="button" className="gn-btn gn-btn--compact" onClick={() => setShowDiff(true)} title="Show every customised field side-by-side with its default" disabled={customisedTotal === 0}>Show diff…</button>
+                        <button type="button" className="gn-btn gn-btn--compact" onClick={() => setShowDiff(true)} title="Show every customised field side-by-side with its default" disabled={customisedTotal === 0}>Show diff</button>
                         <button type="button" className="gn-btn gn-btn--compact" onClick={() => setConfirmReset(true)} title="Reset every Step 5 field to its default" disabled={customisedTotal === 0}>Reset all</button>
                     </div>
                 </div>
@@ -3134,7 +3194,7 @@ export function SetupStep5(props: SetupStep5Props) {
                             <strong>Reset {customisedTotal} field{customisedTotal === 1 ? "" : "s"} to defaults?</strong>
                             <button type="button" className="gn-btn gn-btn--compact" onClick={() => setConfirmReset(false)}>Close</button>
                         </div>
-                        <p className="gn-setup-field-hint">This resets every Step 5 field across Sections 0 + A through F to its declared default value. Steps 1–3 connection fields are not touched. Cannot be undone — use Export JSON first if you want a backup.</p>
+                        <p className="gn-setup-field-hint">This resets every Step 5 field across Sections 0 + A through F to its declared default value. Steps 1-3 connection fields are not touched. Cannot be undone; use Export JSON first if you want a backup.</p>
                         <div className="gn-setup-step-modal-actions">
                             <button type="button" className="gn-btn" onClick={() => setConfirmReset(false)}>Cancel</button>
                             <button type="button" className="gn-btn gn-btn--primary" onClick={onResetAll}>Reset all to defaults</button>
@@ -3156,7 +3216,7 @@ export function SetupStep5(props: SetupStep5Props) {
                             </strong>
                             <button type="button" className="gn-btn gn-btn--compact" onClick={() => setConfirmSectionReset(null)}>Close</button>
                         </div>
-                        <p className="gn-setup-field-hint">This resets only the fields in this section to their declared defaults. Other sections, connection fields (Steps 1–3), and the saved settings on disk are not touched. Cannot be undone — use Export JSON first if you want a backup.</p>
+                        <p className="gn-setup-field-hint">This resets only the fields in this section to their declared defaults. Other sections, connection fields (Steps 1-3), and the saved settings on disk are not touched. Cannot be undone; use Export JSON first if you want a backup.</p>
                         <div className="gn-setup-step-modal-actions">
                             <button type="button" className="gn-btn" onClick={() => setConfirmSectionReset(null)}>Cancel</button>
                             <button type="button" className="gn-btn gn-btn--primary" onClick={() => performSectionReset(confirmSectionReset)}>Reset section</button>
@@ -3172,7 +3232,7 @@ export function SetupStep5(props: SetupStep5Props) {
                 Section 0 field matches the query. */}
             {(q ? matchingSections.has("0") : true) && (
             <fieldset className="gn-setup-features-gate" role="radiogroup" aria-label="Enabled features">
-                <legend title="Controls which assistant surfaces are available: insights, chat, or both. Adjust when a report should limit the experience to a single surface.">0 · Enabled features <span className="gn-setup-advanced-summary-hint">Choose active assistant surfaces</span></legend>
+                <legend title="Controls which assistant surfaces are available: insights, chat, or both. Adjust when a report should limit the experience to a single surface.">0. Enabled features <span className="gn-setup-advanced-summary-hint">Choose active assistant surfaces</span></legend>
                 <p className="gn-setup-features-gate-intro">Decide whether viewers see AI Insights, Chat, or both. Picks below shape every other section: chat-only skips AI Insights pipelines entirely, insights-only hides the chat compose bar.</p>
                 <div className="gn-setup-features-gate-options">
                     <label className={`gn-setup-features-gate-option${draft.enabledFeatures === "both" ? " gn-setup-features-gate-option--active" : ""}`}>
@@ -3183,7 +3243,7 @@ export function SetupStep5(props: SetupStep5Props) {
                             checked={draft.enabledFeatures === "both"}
                             onChange={() => setField("enabledFeatures", "both")}
                         />
-                        <span className="gn-setup-features-gate-title">Both — AI Insights + Chat</span>
+                        <span className="gn-setup-features-gate-title">Both: AI Insights + Chat</span>
                         <span className="gn-setup-features-gate-desc">Default. Tab strip visible; viewers can switch between auto analytics and conversational Q&amp;A.</span>
                     </label>
                     <label className={`gn-setup-features-gate-option${draft.enabledFeatures === "insightsOnly" ? " gn-setup-features-gate-option--active" : ""}`}>
@@ -3206,7 +3266,7 @@ export function SetupStep5(props: SetupStep5Props) {
                             onChange={() => setField("enabledFeatures", "chatOnly")}
                         />
                         <span className="gn-setup-features-gate-title">Chat only</span>
-                        <span className="gn-setup-features-gate-desc">Conversational Q&amp;A only. Auto-insights effect is skipped — no AI calls are made on visual load.</span>
+                        <span className="gn-setup-features-gate-desc">Conversational Q&amp;A only. Auto-insights effect is skipped; no AI calls are made on visual load.</span>
                     </label>
                 </div>
                 <span className="gn-setup-features-gate-preview" aria-live="polite">
@@ -3231,7 +3291,7 @@ export function SetupStep5(props: SetupStep5Props) {
                             className={`gn-setup-feature-tab gn-setup-feature-tab--${t}${activeTab === t ? " gn-setup-feature-tab--active" : ""}`}
                             onClick={() => setActiveTab(t)}
                         >
-                            {t === "ai-insights" ? "🟪 AI Insights setup" : "🟦 Chat setup"}
+                            {t === "ai-insights" ? "AI Insights setup" : "Chat setup"}
                         </button>
                     ))}
                     <span className="gn-setup-feature-tabs-hint">
@@ -3241,7 +3301,7 @@ export function SetupStep5(props: SetupStep5Props) {
             ) : (
                 <div className="gn-setup-feature-tabs gn-setup-feature-tabs--single">
                     <span className={`gn-setup-feature-tab gn-setup-feature-tab--${activeTab} gn-setup-feature-tab--active`}>
-                        {activeTab === "ai-insights" ? "🟪 AI Insights setup" : "🟦 Chat setup"}
+                        {activeTab === "ai-insights" ? "AI Insights setup" : "Chat setup"}
                     </span>
                     <span className="gn-setup-feature-tabs-hint">
                         Single feature enabled. Shared sections (Knowledge Base, Security, Developer) shown below.
@@ -3354,7 +3414,7 @@ export function SetupStep5(props: SetupStep5Props) {
                 return (
                     <details className="gn-setup-advanced-section gn-affinity-insights" data-affinity="ai-insights" open={isOpen("A")} onToggle={onSectionToggle("A")}>
                         <summary title="Groups the main AI settings: domain guidance, fields, context sharing, authoring mode, custom sections, refresh behavior, and cache timing. Use when shaping generated insight content.">
-                            A · AI Insights — authoring 🟪
+                            A. AI Insights authoring
                             <SectionStatus state={sectionA_state} />
                             <span className="gn-setup-advanced-summary-hint">Set guidance and insight behavior</span>
                         </summary>
@@ -3363,8 +3423,8 @@ export function SetupStep5(props: SetupStep5Props) {
                             <SectionIntro audience="Data steward / lead analyst — anyone who knows the report's KPIs, definitions, and join paths.">
                                 Teach the AI about your data. Field-name hints catch binding drift; domain instructions
                                 shape every AI answer; the AI Insights prompt steers the auto-analytics view.
-                                These are the highest-leverage settings in Step 5 — small edits here often outweigh
-                                everything in Sections B–F.
+                                These are the highest-leverage settings in Step 5. Small edits here often outweigh
+                                everything in Sections B-F.
                             </SectionIntro>
 
                             {renderSectionTools("A")}
@@ -3402,8 +3462,8 @@ export function SetupStep5(props: SetupStep5Props) {
                                 preview={fDomainGuidance.preview?.(draft)}
                                 helpBody={
                                     <>
-                                        <p><strong>What it does:</strong> the most important AI-grounding control. The text here is sent verbatim as a system-level instruction on the first turn of every AI session — anchoring vocabulary, KPI formulas, and "do/don't" rules.</p>
-                                        <p><strong>Cap ~8 000 chars</strong> (≈3 pages). Past that, latency rises and earlier rules get ignored. For larger guidance, use the upstream AI workspace's own General Instructions in Databricks — they persist, are filtered per question, and don't cost tokens per turn.</p>
+                                        <p><strong>What it does:</strong> the most important AI-grounding control. The text here is sent verbatim as a system-level instruction on the first turn of every AI session, anchoring vocabulary, KPI formulas, and "do/don't" rules.</p>
+                                        <p><strong>Cap about 8,000 chars</strong> (about 3 pages). Past that, latency rises and earlier rules get ignored. For larger guidance, use the upstream AI workspace's own General Instructions in Databricks; they persist, are filtered per question, and don't cost tokens per turn.</p>
                                         <p><strong>Formatting tip:</strong> Markdown sections like <code>## Business Rules</code> and <code>## Formatting Standards</code> survive the round-trip and influence chart number rendering.</p>
                                         <p><strong>Honoured by:</strong> Databricks AI modes (Direct, Proxy, Supervisor, Gateway). Cloud-AI backends (Azure OpenAI, Bedrock) receive the same text.</p>
                                     </>
@@ -3421,11 +3481,11 @@ export function SetupStep5(props: SetupStep5Props) {
                                 name={fSendContext.name as string}
                                 label="Send Power BI report context to AI"
                                 kind="toggle"
-                                hint={<>ON: dimensions, measures, and active filter values are included in every AI prompt — enables scope-aware answers. OFF: only the typed question + your Domain Instructions are sent.</>}
+                                hint={<>ON: dimensions, measures, and active filter values are included in every AI prompt, enabling scope-aware answers. OFF: only the typed question + your Domain Instructions are sent.</>}
                                 helpBody={
                                     <>
                                         <p><strong>Privacy lever:</strong> turning this OFF is the fastest way to keep the data inside the report. The visual will still send the typed question and your Domain Instructions, but no field values.</p>
-                                        <p><strong>Tradeoff:</strong> OFF disables scope-aware answers — the AI won't know the user filtered to "West region 2025" unless you say so in the question.</p>
+                                        <p><strong>Tradeoff:</strong> OFF disables scope-aware answers. The AI won't know the user filtered to "West region 2025" unless you say so in the question.</p>
                                         <p><strong>PII redaction:</strong> when ON, the visual auto-redacts emails / phone numbers in field values before sending. See <code>contextBuilder.ts</code>.</p>
                                     </>
                                 }
@@ -3451,9 +3511,9 @@ export function SetupStep5(props: SetupStep5Props) {
                                     <>
                                         <p><strong>Three modes, all save independently:</strong></p>
                                         <ul>
-                                            <li><strong>Preset (default)</strong> — pick a Domain from the dropdown + author Custom Sections. Hybrid pipeline runs multi-stage with the domain vocabulary. Best for known domains where you have an opinion on the output structure.</li>
-                                            <li><strong>AI-assisted</strong> — the AI introspects your bound dimensions and measures, then auto-fills Domain + Custom Sections with a tailored suggestion. You tune before clicking Apply. Best for new datasets where you want a starting point.</li>
-                                            <li><strong>Manual</strong> — you write the prompt yourself in the "Custom AI Insights prompt" field below. Sent verbatim to the AI as a single call. Best for power users who want very specific output the hybrid pipeline can't produce.</li>
+                                            <li><strong>Preset (default):</strong> pick a Domain from the dropdown + author Custom Sections. Hybrid pipeline runs multi-stage with the domain vocabulary. Best for known domains where you have an opinion on the output structure.</li>
+                                            <li><strong>AI-assisted:</strong> the AI introspects your bound dimensions and measures, then auto-fills Domain + Custom Sections with a tailored suggestion. You tune before clicking Apply. Best for new datasets where you want a starting point.</li>
+                                            <li><strong>Manual:</strong> you write the prompt yourself in the "Custom AI Insights prompt" field below. Sent verbatim to the AI as a single call. Best for power users who want very specific output the hybrid pipeline can't produce.</li>
                                         </ul>
                                         <p><strong>Switching modes never loses values</strong> — Domain, Custom Sections, and Prompt are all persisted separately. You can flip Manual ↔ Preset to compare runs without re-typing anything.</p>
                                     </>
@@ -3463,18 +3523,75 @@ export function SetupStep5(props: SetupStep5Props) {
                                     value={authoringMode}
                                     onChange={e => setField("insightsAuthoringMode", e.target.value as "manual" | "preset" | "ai-assisted")}
                                 >
-                                    <option value="preset">Preset — pick domain + sections (default)</option>
-                                    <option value="ai-assisted">AI-assisted — auto-detect from data</option>
-                                    <option value="manual">Manual — write the prompt yourself</option>
+                                    <option value="preset">Preset: domain and sections (default)</option>
+                                    <option value="ai-assisted">AI-assisted: auto-detect from data</option>
+                                    <option value="manual">Manual: write your own prompt</option>
                                 </select>
                             </FieldRow>
 
+                            {authoringMode !== "preset" && (
+                                <div className="gn-setup-sql-section-callout">
+                                    <div>
+                                        <strong>Need specific rendered sections or SQL-backed cards?</strong>
+                                        <span> Switch to Preset mode to add AI sections or deterministic SQL sections. SQL cards still use Section H CTE, forbidden-table rules, proxy auth, and SELECT-only validation.</span>
+                                    </div>
+                                    <div className="gn-setup-sql-section-callout-actions">
+                                        <button
+                                            type="button"
+                                            className="gn-pill gn-pill--compact"
+                                            onClick={() => setField("insightsAuthoringMode", "preset")}
+                                        >
+                                            Show section editor
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="gn-pill gn-pill--compact"
+                                            onClick={() => jumpToSection("H")}
+                                        >
+                                            Open SQL config
+                                        </button>
+                                    </div>
+                                </div>
+                            )}
+
                             {/* Mode-driven field visibility:
-                                  preset / ai-assisted → Domain + Custom Sections + Hybrid Preview
-                                  manual              → insightsPrompt textarea
+                                  preset      → Domain + sections editor + Hybrid Preview
+                                  ai-assisted → Suggestion panel + read-only Hybrid Preview
+                                  manual      → insightsPrompt textarea
                                 The hidden fields keep their values in storage —
                                 switching modes never wipes prior work. */}
-                            {(authoringMode === "preset" || authoringMode === "ai-assisted") && (<>
+                            {authoringMode === "ai-assisted" && (<>
+                                <AiAssistedSuggestionPanel
+                                    onSuggest={onSuggestInsightsConfig}
+                                    currentDomain={draft.insightsDomain || ""}
+                                    currentSectionsJson={draft.insightsCustomSections || "[]"}
+                                    onApplyDomain={d => setField("insightsDomain", d)}
+                                    onApplySections={j => setField("insightsCustomSections", j)}
+                                    /* Wave 41 cycle 12 — wire metric-rule suggestion merge path. */
+                                    currentMetricRulesText={draft.metricDirectionRules}
+                                    currentMetricRulesJson={draft.insightsMetricDirections}
+                                    onApplyMetricRulesText={text => setField("metricDirectionRules", text)}
+                                    onApplyMetricRulesJson={json => setField("insightsMetricDirections", json)}
+                                />
+                                <HybridPreview
+                                    domain={draft.insightsDomain || ""}
+                                    customSectionsJson={draft.insightsCustomSections || "[]"}
+                                    universalStages={{
+                                        headline: draft.insightsShowHeadline,
+                                        trends: draft.insightsShowTrends,
+                                        risks: draft.insightsShowRisks,
+                                        actions: draft.insightsShowActions
+                                    }}
+                                    universalOverrides={{
+                                        headline: draft.insightsHeadlineOverride,
+                                        trends: draft.insightsTrendsOverride,
+                                        risks: draft.insightsRisksOverride,
+                                        actions: draft.insightsActionsOverride
+                                    }}
+                                />
+                            </>)}
+
+                            {authoringMode === "preset" && (<>
                             <FieldRow
                                 name={fInsightsDomain.name as string}
                                 label={fInsightsDomain.label}
@@ -3534,23 +3651,9 @@ export function SetupStep5(props: SetupStep5Props) {
                                     assistantProfile={draft.assistantProfile}
                                     proxyKey={draft.proxyKey}
                                     sqlCtePreamble={draft.sqlCtePreamble}
+                                    onOpenSqlConfig={() => jumpToSection("H")}
                                 />
                             </FieldRow>
-
-                            {authoringMode === "ai-assisted" && (
-                                <AiAssistedSuggestionPanel
-                                    onSuggest={onSuggestInsightsConfig}
-                                    currentDomain={draft.insightsDomain || ""}
-                                    currentSectionsJson={draft.insightsCustomSections || "[]"}
-                                    onApplyDomain={d => setField("insightsDomain", d)}
-                                    onApplySections={j => setField("insightsCustomSections", j)}
-                                    /* Wave 41 cycle 12 — wire metric-rule suggestion merge path. */
-                                    currentMetricRulesText={draft.metricDirectionRules}
-                                    currentMetricRulesJson={draft.insightsMetricDirections}
-                                    onApplyMetricRulesText={text => setField("metricDirectionRules", text)}
-                                    onApplyMetricRulesJson={json => setField("insightsMetricDirections", json)}
-                                />
-                            )}
 
                             <HybridPreview
                                 domain={draft.insightsDomain || ""}
@@ -3667,7 +3770,7 @@ export function SetupStep5(props: SetupStep5Props) {
                                 preview={fShowProvenanceFooter.preview?.(draft)}
                                 helpBody={
                                     <>
-                                        <p><strong>What it adds:</strong> a thin grey footer line below each Insights section card that reads <code>AI-generated · Source: &lt;profile&gt; · &lt;relative-time&gt;</code>. Helps reviewers + auditors trace which AI workspace produced the output and when.</p>
+                                        <p><strong>What it adds:</strong> a thin grey footer line below each Insights section card that reads <code>AI-generated | Source: &lt;profile&gt; | &lt;relative-time&gt;</code>. Helps reviewers + auditors trace which AI workspace produced the output and when.</p>
                                         <p><strong>When to turn OFF:</strong> if the report is for a polished executive view where the footer chrome is visual noise. The provenance is still available in Developer Tools → Diagnostics regardless of this toggle.</p>
                                     </>
                                 }
@@ -3704,10 +3807,10 @@ export function SetupStep5(props: SetupStep5Props) {
                                     value={String(draft.insightsCacheTtlMinutes)}
                                     onChange={e => setNum("insightsCacheTtlMinutes", parseInt(e.target.value, 10))}
                                 >
-                                    <option value="0">Disabled — always re-run</option>
+                                    <option value="0">Disabled: always re-run</option>
                                     <option value="5">5 minutes</option>
                                     <option value="15">15 minutes</option>
-                                    <option value="30">30 minutes  (default)</option>
+                                    <option value="30">30 minutes (default)</option>
                                     <option value="60">1 hour</option>
                                     <option value="120">2 hours</option>
                                 </select>
@@ -3757,7 +3860,7 @@ export function SetupStep5(props: SetupStep5Props) {
                 return (
                     <details className="gn-setup-advanced-section gn-affinity-shared" data-affinity="shared" open={isOpen("B")} onToggle={onSectionToggle("B")}>
                         <summary title="Injects shared analytics rules such as chart conventions, statistical guardrails, and reporting formats into prompts. Use when every run should follow the same analysis standards.">
-                            B · Knowledge base — shared ⬜
+                            B. Knowledge base (shared)
                             <SectionStatus state={sectionB_state} />
                             <span className="gn-setup-advanced-summary-hint">Add reusable analytics guidance</span>
                         </summary>
@@ -3875,14 +3978,14 @@ export function SetupStep5(props: SetupStep5Props) {
                 const posture = (() => {
                     const obo = draft.authMode === "oauthObo";
                     const ucAny = draft.ucRowFiltersEnforced || draft.ucColumnMasksEnforced;
-                    if (obo && ucAny) return "🔐 UC-enforced (per-user)";
-                    if (!obo && ucAny) return "🔒 UC-enforced (service)";
-                    return "🛡 Scope-only";
+                    if (obo && ucAny) return "UC-enforced (per-user)";
+                    if (!obo && ucAny) return "UC-enforced (service)";
+                    return "Scope-only";
                 })();
                 return (
                     <details className="gn-setup-advanced-section gn-affinity-shared" data-affinity="shared" open={isOpen("C")} onToggle={onSectionToggle("C")}>
                         <summary title="Records auth mode and access declarations for prompt context. Use when documenting report access assumptions. Informational only — Unity Catalog enforces.">
-                            C · Security &amp; access — shared ⬜
+                            C. Security and access (shared)
                             <SectionStatus state={sectionC_state} />
                             <span className="gn-setup-advanced-summary-hint">Declare access assumptions</span>
                         </summary>
@@ -3913,8 +4016,8 @@ export function SetupStep5(props: SetupStep5Props) {
                                     value={draft.authMode}
                                     onChange={e => setField("authMode", e.target.value)}
                                 >
-                                    <option value="sharedPat">Shared PAT  —  single service identity (default)</option>
-                                    <option value="oauthObo">OAuth on-behalf-of  —  per-viewer identity (proxy v2)</option>
+                                    <option value="sharedPat">Shared PAT: single service identity (default)</option>
+                                    <option value="oauthObo">OAuth on-behalf-of: per-viewer identity (proxy v2)</option>
                                 </select>
                             </FieldRow>
 
@@ -3979,10 +4082,10 @@ export function SetupStep5(props: SetupStep5Props) {
                         open={isOpen("H")}
                         onToggle={onSectionToggle("H")}
                     >
-                        <summary title="Advanced SQL guardrails. Use only when you need a base CTE, forbidden tables, or role-template hints for generated SQL.">
-                            H · Advanced SQL guardrails — shared ⬜
+                        <summary title="SQL data configuration for deterministic Insights sections and generated SQL. Use a base CTE, forbidden tables, or role-template hints when you need scoped warehouse-backed data.">
+                            H. SQL data configuration (shared)
                             <SectionStatus state={sectionH_state} />
-                            <span className="gn-setup-advanced-summary-hint">Optional CTE and table restrictions</span>
+                            <span className="gn-setup-advanced-summary-hint">CTE, forbidden tables, deterministic SQL cards</span>
                         </summary>
                         <div className="gn-setup-advanced-body">
                         <SectionIntro audience="Data engineer / report author who needs to scope every Genie query to a region, role, or pre-filtered dataset.">
@@ -4162,8 +4265,7 @@ WITH scoped AS (
                                         aria-label="No User Role measure bound; the manual Setup Section A role selector will be used as a fallback."
                                         style={{ marginTop: 6, fontSize: 12, padding: "4px 8px", borderRadius: 4, background: "rgba(204,140,0,0.12)", color: "var(--gn-fg, #1f1f1f)", display: "inline-block" }}
                                     >
-                                        <span aria-hidden="true" style={{ marginRight: 6 }}>⚠</span>
-                                        No User Role measure bound — falling back to the manual selector in Section A. Recommended: bind a DAX measure like <code>View User = USERPRINCIPALNAME()</code> to the <em>userIdentity</em> data role.
+                                        Warning: No User Role measure bound. Falling back to the manual selector in Section A. Recommended: bind a DAX measure like <code>View User = USERPRINCIPALNAME()</code> to the <em>userIdentity</em> data role.
                                     </div>
                                 );
                             })()}
@@ -4215,7 +4317,7 @@ WITH scoped AS (
                 return (
                     <details className="gn-setup-advanced-section gn-affinity-chat" data-affinity="chat" open={isOpen("D")} onToggle={onSectionToggle("D")}>
                         <summary title="Adds up to 8 helper spaces with separate labels, profiles, space IDs, hosts, and tokens. Use when insight generation needs multiple specialized AI workspaces.">
-                            D · Chat — Multi-AI workspaces 🟦
+                            D. Chat: multi-AI workspaces
                             <SectionStatus state={sectionD_state} />
                             <span className="gn-setup-advanced-summary-hint">Configure helper AI workspaces</span>
                         </summary>
@@ -4403,7 +4505,7 @@ WITH scoped AS (
                 return (
                     <details className="gn-setup-advanced-section gn-affinity-chat" data-affinity="chat" open={isOpen("E")} onToggle={onSectionToggle("E")}>
                         <summary title="Defines the supervisor endpoint, agent, synthesis profile, fusion behavior, and synthesis prompt. Use when multiple helper outputs need one combined answer.">
-                            E · Chat — Supervisor agent 🟦
+                            E. Chat: supervisor agent
                             <SectionStatus state={sectionE_state} />
                             <span className="gn-setup-advanced-summary-hint">Coordinate helper synthesis</span>
                         </summary>
@@ -4486,11 +4588,11 @@ WITH scoped AS (
                                 name={fAuto.name as string}
                                 label="Auto-fuse synchronised answers"
                                 kind="toggle"
-                                hint={<>Trigger ⚡ Fuse answers automatically when 2+ spaces have responded. OFF = manual click.</>}
+                                hint={<>Trigger answer fusion automatically when 2+ spaces have responded. OFF = manual click.</>}
                                 helpBody={
                                     <>
-                                        <p><strong>ON:</strong> as soon as the last space's answer arrives, the proxy fires the synthesis call automatically. The user sees one extra spinner ("Fusing…") then the unified answer.</p>
-                                        <p><strong>OFF:</strong> a "⚡ Fuse answers" button appears on the chat after the last per-space answer. Useful when fusion is expensive and you want the user to opt in.</p>
+                                        <p><strong>ON:</strong> as soon as the last space's answer arrives, the proxy fires the synthesis call automatically. The user sees one extra spinner ("Fusing...") then the unified answer.</p>
+                                        <p><strong>OFF:</strong> a "Fuse answers" button appears on the chat after the last per-space answer. Useful when fusion is expensive and you want the user to opt in.</p>
                                         <p><strong>No effect</strong> in single-space mode or when fewer than 2 spaces respond.</p>
                                     </>
                                 }
@@ -4561,7 +4663,7 @@ WITH scoped AS (
                 return (
                     <details className="gn-setup-advanced-section gn-affinity-shared" data-affinity="shared" open={isOpen("F")} onToggle={onSectionToggle("F")}>
                         <summary title="Controls SQL display, trace output, dev mode, report actions, and setup access. Use during testing, troubleshooting, or controlled author-facing deployments.">
-                            F · Developer surface — shared ⬜
+                            F. Developer surface (shared)
                             <SectionStatus state={sectionF_state} />
                             <span className="gn-setup-advanced-summary-hint">Expose power-user controls</span>
                         </summary>
@@ -4694,7 +4796,7 @@ WITH scoped AS (
                 return (
                     <details className="gn-setup-advanced-section gn-affinity-chat" data-affinity="chat" open={isOpen("G")} onToggle={onSectionToggle("G")}>
                         <summary title="Pulls instructions, sample questions, and trusted SQL from the upstream AI workspace for local editing and pushback. Use as the strongest hallucination-reducer.">
-                            G · Chat — AI workspace sync 🟦
+                            G. Chat: AI workspace sync
                             <SectionStatus state={sectionG_state} />
                             <span className="gn-setup-advanced-summary-hint">Sync trusted workspace context</span>
                         </summary>
@@ -4718,7 +4820,7 @@ WITH scoped AS (
                                     disabled={syncBusy || !draft.spaceId.trim()}
                                     title={!draft.spaceId.trim() ? "Set an AI Workspace ID first (Steps 1-3)" : "Fetch the upstream serialized_space and populate Section G fields"}
                                 >
-                                    {syncBusy ? "Loading…" : "↓ Load from AI workspace"}
+                                    {syncBusy ? "Loading..." : "Load from AI workspace"}
                                 </button>
                                 <button
                                     type="button"
@@ -4728,7 +4830,7 @@ WITH scoped AS (
                                     title={!upstreamSpace ? "Load from AI workspace first to compute the diff" : "Show local edits side-by-side with the upstream AI workspace"}
                                 >
                                     {hasLocalChanges
-                                        ? `Show diff · ${spaceDiff?.counts.added ?? 0} added · ${spaceDiff?.counts.modified ?? 0} modified · ${spaceDiff?.counts.removed ?? 0} removed`
+                                        ? `Show diff: ${spaceDiff?.counts.added ?? 0} added, ${spaceDiff?.counts.modified ?? 0} modified, ${spaceDiff?.counts.removed ?? 0} removed`
                                         : "Show diff"}
                                 </button>
                                 <button
@@ -4742,7 +4844,7 @@ WITH scoped AS (
                                         : "Push local edits to the upstream AI workspace (writes through serialized_space)"
                                     }
                                 >
-                                    ↑ Push to AI workspace
+                                    Push to AI workspace
                                 </button>
                             </div>
 
@@ -4759,7 +4861,7 @@ WITH scoped AS (
                                 <div className="gn-setup-step-modal" role="dialog" aria-label="AI workspace diff">
                                     <div className="gn-setup-step-modal-card">
                                         <div className="gn-setup-step-modal-header">
-                                            <strong>AI workspace diff — {spaceDiff.counts.added} added · {spaceDiff.counts.modified} modified · {spaceDiff.counts.removed} removed</strong>
+                                            <strong>AI workspace diff: {spaceDiff.counts.added} added, {spaceDiff.counts.modified} modified, {spaceDiff.counts.removed} removed</strong>
                                             <button type="button" className="gn-btn gn-btn--compact" onClick={() => setShowSpaceDiff(false)}>Close</button>
                                         </div>
                                         {spaceDiff.entries.length === 0 ? (
@@ -4813,10 +4915,10 @@ WITH scoped AS (
                                             Target space: <strong><code>{draft.spaceId}</code></strong>
                                             <br />
                                             Mode: <strong>{draft.connectionMode}</strong>
-                                            {draft.assistantProfile && <> · profile <strong>{draft.assistantProfile}</strong></>}
+                                            {draft.assistantProfile && <> | profile <strong>{draft.assistantProfile}</strong></>}
                                         </p>
                                         <p className="gn-setup-field-hint">
-                                            <strong>Summary:</strong> {spaceDiff.counts.added} added · {spaceDiff.counts.modified} modified · {spaceDiff.counts.removed} removed.
+                                            <strong>Summary:</strong> {spaceDiff.counts.added} added, {spaceDiff.counts.modified} modified, {spaceDiff.counts.removed} removed.
                                             Click <em>Show diff</em> first if you want to inspect each change.
                                         </p>
                                         <div className="gn-setup-step-modal-actions">

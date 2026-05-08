@@ -4444,10 +4444,133 @@
     line-height: 1.35;
 }
 
+.gn-setup-preset-params {
+    grid-column: 1 / -1;
+    margin-top: 2px;
+    padding: 0;
+    border: 1px solid @gn-border-subtle;
+    border-radius: @gn-radius-sm;
+    background: @gn-surface;
+}
+
+.gn-setup-preset-params-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 36px;
+    padding: 8px 10px;
+    cursor: pointer;
+    list-style: none;
+
+    &::-webkit-details-marker {
+        display: none;
+    }
+
+    &::before {
+        content: "▸";
+        color: @gn-text-muted;
+        font-size: 11px;
+    }
+}
+
+.gn-setup-preset-params[open] .gn-setup-preset-params-header::before {
+    content: "▾";
+}
+
+.gn-setup-preset-params-title {
+    font-size: 12px;
+    font-weight: 700;
+    color: @gn-text;
+}
+
+.gn-setup-preset-params-count {
+    padding: 2px 7px;
+    border: 1px solid @gn-border-subtle;
+    border-radius: @gn-radius-pill;
+    background: @gn-surface-raised;
+    color: @gn-text-muted;
+    font-size: 11px;
+}
+
+.gn-setup-preset-params-reset {
+    margin-left: auto;
+}
+
+.gn-setup-preset-params-help {
+    margin: 0;
+    padding: 0 10px 10px 28px;
+    color: @gn-text-muted;
+    font-size: 11.5px;
+    line-height: 1.4;
+}
+
+.gn-setup-preset-param-row {
+    display: grid;
+    grid-template-columns: minmax(180px, 0.48fr) minmax(140px, 0.28fr) minmax(220px, 1fr);
+    gap: 8px;
+    align-items: center;
+    padding: 8px 10px 8px 28px;
+    border-top: 1px solid @gn-border-subtle;
+}
+
+.gn-setup-preset-param-label {
+    color: @gn-text-muted;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+}
+
+.gn-setup-preset-param-desc {
+    color: @gn-text-muted;
+    font-size: 11.5px;
+    line-height: 1.35;
+}
+
+@media (max-width: 640px) {
+    .gn-setup-preset-param-row {
+        grid-template-columns: 1fr;
+        align-items: stretch;
+    }
+
+    .gn-setup-sql-section-callout {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .gn-setup-sql-section-callout-actions {
+        justify-content: flex-start;
+    }
+}
+
 .gn-setup-section-list {
     display: flex;
     flex-direction: column;
     gap: 8px;
+}
+.gn-setup-sql-section-callout {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    align-items: center;
+    padding: 10px 12px;
+    border: 1px solid @gn-accent-border;
+    border-radius: @gn-radius-sm;
+    background: @gn-accent-subtle;
+    color: @gn-text;
+    font-size: 12px;
+    line-height: 1.4;
+
+    strong {
+        color: @gn-accent;
+    }
+}
+.gn-setup-sql-section-callout-actions {
+    display: inline-flex;
+    flex: 0 0 auto;
+    gap: 6px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
 }
 .gn-setup-section-list-empty {
     padding: 12px;
@@ -4682,6 +4805,11 @@
     .gn-setup-ai-assist {
         background: rgba(70, 145, 224, 0.10);
         border-color: rgba(70, 145, 224, 0.4);
+    }
+    .gn-setup-sql-section-callout {
+        background: rgba(70, 145, 224, 0.10);
+        border-color: rgba(70, 145, 224, 0.4);
+        color: @gn-dark-text;
     }
     .gn-setup-ai-assist-domain,
     .gn-setup-ai-assist-section-card {
@@ -5942,6 +6070,330 @@
     flex-wrap: wrap;
 }
 
+/* Session 72 — professional Setup readability pass.
+ * These rules intentionally sit late in the Setup block so they normalize the
+ * mixed legacy/new controls without changing the JSX structure. */
+.gn-setup-advanced-wrap {
+    color: @gn-text;
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+.gn-setup-advanced-wrap .gn-btn,
+.gn-setup-advanced-wrap .gn-pill,
+.gn-setup-advanced-wrap button {
+    letter-spacing: 0;
+}
+
+.gn-setup-advanced-wrap .gn-btn,
+.gn-setup-advanced-wrap .gn-pill {
+    min-height: 34px;
+    padding: 0 14px;
+    border-radius: 6px;
+    font-size: 12.5px;
+    font-weight: 650;
+    box-shadow: none;
+}
+
+.gn-setup-advanced-wrap .gn-btn--compact,
+.gn-setup-advanced-wrap .gn-pill--compact {
+    min-height: 30px;
+    padding: 0 11px;
+    font-size: 12px;
+}
+
+.gn-setup-advanced-wrap input[type="text"],
+.gn-setup-advanced-wrap input[type="number"],
+.gn-setup-advanced-wrap input[type="url"],
+.gn-setup-advanced-wrap input[type="password"],
+.gn-setup-advanced-wrap select,
+.gn-setup-advanced-wrap textarea {
+    min-height: 36px;
+    border: 1px solid @gn-border;
+    border-radius: 6px;
+    background: @gn-bg;
+    color: @gn-text;
+    font-size: 13px;
+    line-height: 1.45;
+}
+
+.gn-setup-advanced-wrap textarea {
+    padding: 9px 10px;
+}
+
+.gn-setup-advanced-wrap select,
+.gn-setup-advanced-wrap input[type="text"],
+.gn-setup-advanced-wrap input[type="number"],
+.gn-setup-advanced-wrap input[type="url"],
+.gn-setup-advanced-wrap input[type="password"] {
+    padding: 0 10px;
+}
+
+.gn-setup-advanced-wrap input:focus,
+.gn-setup-advanced-wrap select:focus,
+.gn-setup-advanced-wrap textarea:focus {
+    outline: none;
+    border-color: @gn-accent;
+    box-shadow: 0 0 0 2px var(--gn-accent-soft, rgba(58, 119, 245, 0.18));
+}
+
+.gn-setup-field-row {
+    padding: 2px 0;
+
+    .gn-setup-field-label-row {
+        gap: 6px;
+        margin-bottom: 6px;
+    }
+
+    .gn-setup-field-label {
+        font-size: 12px;
+        font-weight: 700;
+        color: @gn-text;
+    }
+
+    .gn-setup-field-hint,
+    .gn-setup-field-hint-example {
+        font-size: 12px;
+        line-height: 1.55;
+    }
+}
+
+.gn-setup-field-hint,
+.gn-setup-section-intro,
+.gn-setup-section-list-empty,
+.gn-setup-preset-library-desc,
+.gn-setup-advanced-summary-hint {
+    color: @gn-text-muted;
+}
+
+.gn-setup-section-intro {
+    padding: 12px 14px;
+    border-left: 3px solid @gn-accent;
+    border-radius: 6px;
+    background: @gn-surface;
+    line-height: 1.55;
+}
+
+.gn-setup-section-intro p {
+    margin: 0;
+}
+
+.gn-setup-section-intro p + p {
+    margin-top: 6px;
+}
+
+.gn-setup-advanced-section {
+    margin: 0 0 10px;
+    border-color: @gn-border;
+    border-radius: 8px;
+    background: @gn-surface-raised;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+
+    > summary {
+        min-height: 46px;
+        padding: 12px 14px;
+        font-size: 13.5px;
+        font-weight: 750;
+        letter-spacing: 0;
+        background: @gn-surface-raised;
+        border-radius: 8px;
+
+        &::before {
+            content: "";
+            width: 7px;
+            height: 7px;
+            border-right: 2px solid @gn-text-muted;
+            border-bottom: 2px solid @gn-text-muted;
+            transform: rotate(-45deg);
+            margin-right: 4px;
+        }
+
+        &:hover {
+            background: @gn-surface;
+        }
+    }
+
+    &[open] > summary {
+        border-bottom-left-radius: 0;
+        border-bottom-right-radius: 0;
+    }
+
+    &[open] > summary::before {
+        transform: rotate(45deg);
+    }
+}
+
+.gn-setup-advanced-body {
+    padding: 14px 16px 18px;
+    gap: 14px;
+    background: @gn-bg;
+}
+
+.gn-setup-advanced-summary-hint {
+    flex: 1 1 220px;
+    max-width: 420px;
+    font-size: 12px;
+    line-height: 1.35;
+}
+
+.gn-setup-section-status {
+    min-height: 22px;
+    padding: 2px 8px;
+    border: 1px solid @gn-border-subtle;
+    border-radius: @gn-radius-pill;
+    background: @gn-surface;
+    font-size: 11px;
+    font-weight: 650;
+}
+
+.gn-setup-section-toolbar {
+    gap: 8px;
+    margin: 0;
+    padding-bottom: 2px;
+}
+
+.gn-setup-feature-tabs {
+    gap: 6px;
+    padding: 6px;
+    margin: 10px 0 12px;
+    border: 1px solid @gn-border-subtle;
+    border-radius: 8px;
+    background: @gn-surface-raised;
+}
+
+.gn-setup-feature-tab {
+    min-height: 34px;
+    padding: 0 14px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    margin: 0;
+    color: @gn-text-muted;
+    background: transparent;
+}
+
+.gn-setup-feature-tab--active,
+.gn-setup-feature-tab--ai-insights.gn-setup-feature-tab--active,
+.gn-setup-feature-tab--chat.gn-setup-feature-tab--active {
+    border-top: 1px solid @gn-border;
+    border-color: @gn-border;
+    background: @gn-bg;
+    color: @gn-text;
+}
+
+.gn-setup-feature-tabs-hint {
+    padding: 0 6px;
+    font-size: 12px;
+    font-style: normal;
+    line-height: 1.35;
+}
+
+.gn-setup-quick-tasks {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+    gap: 8px;
+    padding: 12px;
+    margin: 0 0 14px;
+    border-color: @gn-border;
+    border-radius: 8px;
+    background: @gn-bg;
+}
+
+.gn-setup-quick-tasks-label {
+    grid-column: 1 / -1;
+    padding: 0;
+    font-size: 12px;
+    letter-spacing: 0;
+    text-transform: none;
+}
+
+.gn-setup-quick-task {
+    max-width: none;
+    min-width: 0;
+    min-height: 58px;
+    padding: 10px 12px;
+    border-color: @gn-border-subtle;
+    border-radius: 7px;
+
+    strong {
+        font-size: 12.5px;
+    }
+
+    span {
+        font-size: 11.5px;
+        line-height: 1.35;
+    }
+}
+
+.gn-setup-step-summary {
+    padding: 10px 12px;
+    margin-bottom: 10px;
+    border-color: @gn-border;
+    border-radius: 8px;
+    background: @gn-bg;
+    font-size: 12px;
+}
+
+.gn-setup-sql-section-callout,
+.gn-setup-ai-assist {
+    border-radius: 8px;
+    background: @gn-surface;
+}
+
+.gn-setup-section-card {
+    border-color: @gn-border;
+    border-radius: 8px;
+    background: @gn-bg;
+}
+
+.gn-setup-section-card-actions {
+    gap: 6px;
+}
+
+.gn-setup-section-card-actions button {
+    min-height: 28px;
+    border-radius: 6px;
+}
+
+.gn-setup-preset-library {
+    gap: 8px;
+}
+
+@media (max-width: 720px) {
+    .gn-setup-advanced-section > summary {
+        align-items: flex-start;
+        flex-wrap: wrap;
+    }
+
+    .gn-setup-advanced-summary-hint {
+        flex-basis: 100%;
+        max-width: none;
+        text-align: left;
+        margin-left: 22px;
+    }
+
+    .gn-setup-feature-tabs,
+    .gn-setup-section-toolbar,
+    .gn-setup-step-summary-toolbar,
+    .gn-setup-sql-section-callout-actions,
+    .gn-setup-ai-assist-actions {
+        justify-content: flex-start;
+    }
+
+    .gn-setup-feature-tabs-hint {
+        flex-basis: 100%;
+        margin-left: 0;
+    }
+
+    .gn-setup-quick-tasks {
+        grid-template-columns: 1fr;
+    }
+
+    .gn-conn-panel-test {
+        width: 100%;
+        margin-left: 0;
+    }
+}
+
 /* IDEA-039 Setup-form dark-mode parity pass.
  * The setup form components (search bar, summary toolbar, radio cards,
  * guided pages, advanced sections) inherited light backgrounds because
@@ -5978,6 +6430,38 @@
         strong { color: @gn-dark-text; }
     }
 
+    .gn-setup-feature-tabs,
+    .gn-setup-quick-tasks,
+    .gn-setup-section-intro,
+    .gn-setup-sql-section-callout,
+    .gn-setup-ai-assist {
+        background: @gn-dark-surface;
+        border-color: @gn-dark-border;
+        color: @gn-dark-text;
+    }
+
+    .gn-setup-feature-tab {
+        color: @gn-dark-text-muted;
+    }
+
+    .gn-setup-feature-tab--active,
+    .gn-setup-feature-tab--ai-insights.gn-setup-feature-tab--active,
+    .gn-setup-feature-tab--chat.gn-setup-feature-tab--active,
+    .gn-setup-quick-task,
+    .gn-setup-section-status {
+        background: @gn-dark-surface-raised;
+        border-color: @gn-dark-border;
+        color: @gn-dark-text;
+    }
+
+    .gn-setup-quick-task span,
+    .gn-setup-section-intro p,
+    .gn-setup-advanced-summary-hint,
+    .gn-setup-field-hint,
+    .gn-setup-field-hint-example {
+        color: @gn-dark-text-muted;
+    }
+
     .gn-setup-guided-radio {
         background: @gn-dark-surface;
         border-color: @gn-dark-border;
@@ -6008,10 +6492,17 @@
     .gn-setup-advanced-body,
     .gn-setup-section-card,
     .gn-setup-card,
-    .gn-setup-preset-library {
+    .gn-setup-preset-library,
+    .gn-setup-preset-params {
         background: @gn-dark-surface;
         border-color: @gn-dark-border;
         color: @gn-dark-text;
+    }
+
+    .gn-setup-preset-params-count {
+        background: @gn-dark-surface-raised;
+        border-color: @gn-dark-border;
+        color: @gn-dark-text-muted;
     }
 
     /* Universal form-input dark override scoped to the drawer body. Catches

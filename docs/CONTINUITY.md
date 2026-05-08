@@ -20,6 +20,56 @@
 
 ---
 
+### 🟢 Session 72 close (2026-05-08) — Setup readability and professional visual polish
+
+| ID | Title | Status |
+|---|---|---|
+| **SETUP-READABILITY-POLISH** | Normalized Setup typography, spacing, section hierarchy, controls, responsive wrapping, and dark-mode contrast so the page is easier to scan and feels professionally finished. | 🟢 Closed |
+
+---
+
+### 🟢 Session 71 close (2026-05-08) — Setup visible-copy punctuation polish
+
+| ID | Title | Status |
+|---|---|---|
+| **SETUP-COPY-HEADERS-POLISH** | Cleaned section headers, feature tabs, buttons, AI-assisted cards, prompt preview controls, and common helper/status strings to reduce decorative glyphs, emojis, em dashes, and unclear spacing. | 🟢 Closed |
+
+---
+
+### 🟢 Session 70 close (2026-05-08) — Setup dropdown copy polish
+
+| ID | Title | Status |
+|---|---|---|
+| **SETUP-DROPDOWN-COPY-POLISH** | Replaced unclear em-dash/ellipsis-heavy dropdown option labels with compact colon-separated wording and removed double spacing in Setup selects. | 🟢 Closed |
+
+---
+
+### 🟢 Session 69 close (2026-05-08) — SQL entry visible in AI-assisted/manual
+
+| ID | Title | Status |
+|---|---|---|
+| **SETUP-SQL-NONPRESET-VISIBLE** | Added a SQL/section handoff panel outside Preset mode so AI-assisted and Manual authors can still discover custom rendered sections and SQL data configuration. | 🟢 Closed |
+
+---
+
+### 🟢 Session 68 close (2026-05-08) — SQL section discoverability
+
+| ID | Title | Status |
+|---|---|---|
+| **SETUP-SQL-SECTIONS-DISCOVERABLE** | Added a visible SQL-section callout and direct Add SQL section action inside Section A Custom Sections, plus an Open SQL config shortcut into Section H. | 🟢 Closed |
+| **SETUP-SQL-PASTE-DISCIPLINE** | Paste JSON now preserves SQL custom sections and rejects forbidden DML/DDL keywords before save; Section H was renamed to SQL data configuration for discoverability. | 🟢 Closed |
+
+---
+
+### 🟢 Session 67 close (2026-05-08) — Setup Section A progressive disclosure
+
+| ID | Title | Status |
+|---|---|---|
+| **SETUP-A-MODE-DISCLOSURE** | Split AI Insights authoring into clearer mode-specific paths: Preset shows domain + section authoring, AI-assisted shows the suggestion panel + synthesized preview, Manual shows only the custom prompt. | 🟢 Closed |
+| **SETUP-PRESET-PARAMS-ADVANCED** | Moved preset threshold/currency fields into a collapsed "Advanced preset parameters" disclosure with readable row styling and deduplicated percent labels. | 🟢 Closed |
+
+---
+
 ### 🟢 Session 66 close (2026-05-08) — Setup UX quick-task shortcuts
 
 | ID | Title | Status |

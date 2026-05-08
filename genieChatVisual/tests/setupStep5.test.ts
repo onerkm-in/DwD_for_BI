@@ -183,7 +183,7 @@ describe("Preview functions (E)", () => {
 
     it("multiSpaceCount preview shows total counting the primary", () => {
         const meta = STEP5_FIELDS.find(f => f.name === "multiSpaceCount")!;
-        expect(meta.preview!({ ...baseDraft, multiSpaceEnabled: false, multiSpaceCount: 5 })).toBe("Disabled — single space");
+        expect(meta.preview!({ ...baseDraft, multiSpaceEnabled: false, multiSpaceCount: 5 })).toBe("Disabled: single space");
         expect(meta.preview!({ ...baseDraft, multiSpaceEnabled: true, multiSpaceCount: 5 })).toBe("5 additional (6 total)");
     });
 });

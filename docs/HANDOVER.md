@@ -15,6 +15,72 @@
 
 ---
 
+### Session 72 — Setup readability and professional visual polish
+
+**Summary:** Polished the Developer Tools Setup page for readability after user feedback that the page looked dense and visually hard to read. The pass keeps the existing progressive-disclosure behavior, SQL discipline, and AI-assisted/manual/preset separation, but makes the form hierarchy and controls feel more professional.
+
+- **[UPDATED]** `genieChatVisual/style/visual.less` — normalized Setup typography, line-height, button/pill sizing, field inputs, focus rings, section cards, summaries, quick-task tiles, feature tabs, section callouts, SQL callouts, and AI-assisted panels.
+- **[UPDATED]** `genieChatVisual/style/visual.less` — added responsive wrapping for Setup summaries, tab hints, toolbar rows, quick tasks, and connector-test controls so the drawer remains readable at narrower widths.
+- **[UPDATED]** `genieChatVisual/style/visual.less` — added dark-mode parity for the newly polished Setup controls so dark theme does not fall back to low-contrast legacy surfaces.
+- **[OPS]** Validation: `npm.cmd test -- setupStep5 setupStep5Validation setupDraft insightsPresetLibrary` PASS (175 tests); `npm.cmd run typecheck` PASS.
+
+---
+
+### Session 71 — Setup visible-copy punctuation polish
+
+**Summary:** Broadened the Setup readability pass beyond dropdown options. Removed decorative emojis, glyph arrows, middle-dot separators, and em-dash-heavy wording from prominent headers, feature tabs, buttons, validation messages, SQL section controls, AI-assisted cards, prompt preview controls, and high-traffic helper text.
+
+- **[UPDATED]** `genieChatVisual/src/setupStep5.tsx` — section headers now use plain labels such as `A. AI Insights authoring`, `B. Knowledge base (shared)`, and `D. Chat: multi-AI workspaces`; feature tabs now read `AI Insights setup` / `Chat setup` without colored-square emojis.
+- **[UPDATED]** `genieChatVisual/src/setupStep5.tsx` — replaced icon-only or icon-led visible actions (`Copy JSON`, `Paste JSON`, `Export JSON`, AI suggest, preview, expand/collapse, move up/down, load/push workspace) with plain text.
+- **[UPDATED]** `genieChatVisual/src/setupStep5.tsx` — cleaned common preview, helper, warning, and status strings to prefer commas, colons, pipes, and short sentences over decorative separators.
+- **[UPDATED]** `genieChatVisual/tests/setupStep5.test.ts` — updated the multi-space disabled preview expectation to match the new plain-copy wording.
+- **[OPS]** Validation: `npm.cmd test -- setupStep5 setupStep5Validation setupDraft insightsPresetLibrary` PASS (175 tests); `npm.cmd run typecheck` PASS.
+
+---
+
+### Session 70 — Setup dropdown copy polish
+
+**Summary:** Polished Setup dropdown option labels after user noted special characters and spacing made selections unclear in the native Power BI dropdown menu.
+
+- **[UPDATED]** `genieChatVisual/src/setupStep5.tsx` — replaced em-dash/ellipsis-heavy option labels with compact `Label: detail` wording for Authoring Mode, Domain picker, preset libraries, cache TTL, and auth mode dropdowns.
+- **[FIX]** `genieChatVisual/src/setupStep5.tsx` — removed the remaining double-space in the 30-minute cache option and verified no `<option>` labels still contain em dashes, ellipses, or double spaces.
+- **[OPS]** Validation: `npm.cmd test -- setupStep5 setupStep5Validation setupDraft insightsPresetLibrary` PASS (175 tests); `npm.cmd run typecheck` PASS.
+
+---
+
+### Session 69 — SQL entry visible outside Preset mode
+
+**Summary:** Follow-up fix after user reported the SQL option was built but still not appearing. Root cause: the new SQL section callout lived inside Preset-only UI, so it disappeared whenever AI Insights authoring mode was AI-assisted or Manual.
+
+- **[FIX]** `genieChatVisual/src/setupStep5.tsx` — added a SQL/section handoff panel directly under Authoring Mode whenever mode is not Preset. Authors now see "Need specific rendered sections or SQL-backed cards?" with actions to show the section editor or open SQL config.
+- **[UPDATED]** The actual SQL section editor still remains in Preset mode, preserving the cleaner AI-assisted flow while keeping custom rendered sections and deterministic SQL discoverable from every mode.
+- **[OPS]** Validation: `npm.cmd test -- setupStep5 setupStep5Validation setupDraft insightsPresetLibrary` PASS (175 tests); `npm.cmd run typecheck` PASS.
+
+---
+
+### Session 68 — SQL section discoverability + discipline preservation
+
+**Summary:** Follow-up to the Setup UX pass after user noted the custom SQL configuration path was hard to find. Made deterministic SQL sections first-class in Section A while keeping Section H as the shared SQL discipline layer.
+
+- **[UPDATED]** `genieChatVisual/src/setupStep5.tsx` — Custom Sections now shows a visible "Need exact numbers from SQL?" callout with direct **Add SQL section** and **Open SQL config** actions. This makes deterministic SQL-backed Insights cards discoverable without hunting inside the section-type dropdown.
+- **[UPDATED]** `genieChatVisual/src/setupStep5.tsx` — Section H quick-task and summary text now read as "SQL data configuration" with CTE, forbidden tables, and deterministic SQL cards called out explicitly.
+- **[FIX]** `genieChatVisual/src/setupStep5.tsx` — Paste JSON now preserves `kind:"sql"` custom sections, result render, and supported format metadata. SQL paste/save rejects DML/DDL keywords so SELECT-only discipline is still enforced before runtime.
+- **[UPDATED]** `genieChatVisual/style/visual.less` — added responsive and dark-mode styling for the SQL-section callout.
+- **[OPS]** Validation: `npm.cmd test -- setupStep5 setupStep5Validation setupDraft insightsPresetLibrary` PASS (175 tests); `npm.cmd run typecheck` PASS.
+
+---
+
+### Session 67 — Setup Section A mode-aware progressive disclosure
+
+**Summary:** Reviewed the user screenshots of Developer Tools → Setup and simplified the AI Insights authoring experience. The best fit is mode-aware progressive disclosure: Preset, AI-assisted, and Manual are now separate flows instead of one dense blended form.
+
+- **[UPDATED]** `genieChatVisual/src/setupStep5.tsx` — AI-assisted authoring mode now shows only the AI-assisted suggestion panel plus the synthesized preview. Domain picker, preset library, universal-stage editor, and custom-section editor are reserved for Preset mode so first-time authors are not forced through manual controls.
+- **[UPDATED]** `genieChatVisual/src/setupStep5.tsx` — Preset parameter controls are now collapsed under "Advanced preset parameters" with a value count and reset action. Percent labels no longer duplicate the unit marker.
+- **[UPDATED]** `genieChatVisual/style/visual.less` — added layout, dark-mode, and responsive styling for advanced preset parameters so labels, inputs, and descriptions do not run together.
+- **[OPS]** Validation: `npm.cmd test -- setupStep5 setupStep5Validation setupDraft insightsPresetLibrary` PASS (175 tests); `npm.cmd run typecheck` PASS.
+
+---
+
 ### Session 66 — Setup UX quick-task shortcuts + SQL guardrails demotion
 
 **Summary:** Made the in-visual Setup page easier to navigate without changing persisted settings. Added task-first shortcuts near the top of Step 5 and demoted the SQL guardrails section from always-open legacy markup into the same collapsed advanced-section pattern as the rest of Setup.
