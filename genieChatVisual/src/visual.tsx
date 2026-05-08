@@ -4493,7 +4493,7 @@ function App(props: AppProps) {
                                             };
                                         }
                                     }}
-                                    onCommit={(draft: WizardDraft) => {
+                                    onCommit={(draft: WizardDraft, destination?: "insights" | "chat") => {
                                         // Phase 2 — persist the full set of wizard fields.
                                         // The draft already merges over INITIAL_WIZARD_STATE
                                         // (so empty strings are explicit "no value"), but we
@@ -4523,6 +4523,15 @@ function App(props: AppProps) {
                                                 properties: cfgPayload
                                             }]
                                         });
+                                        // Wave 32 cycle 16 — honour the user's chosen
+                                        // destination (Open AI Insights vs Open Chat).
+                                        // Falls back to whichever tab is actually
+                                        // enabled per `enabledFeatures` setting.
+                                        if (destination === "chat" && enabledFeatures !== "insightsOnly") {
+                                            setActiveTab("chat");
+                                        } else if (destination === "insights" && enabledFeatures !== "chatOnly") {
+                                            setActiveTab("insights");
+                                        }
                                     }}
                                     onSkip={() => {
                                         // Persist wizardDismissed=true so the wizard never

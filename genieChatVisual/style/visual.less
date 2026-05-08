@@ -9202,6 +9202,67 @@
     border-radius: @gn-radius-sm;
 }
 
+/* Wave 32 cycle 16 — explicit Ctrl+S save reminder on wizard Done step.
+   The Apply Changes flow in regular Setup has its own toast (cycle 9),
+   but the wizard bypasses Setup entirely so the same Ctrl+S guidance
+   must surface here. Inline (not toast) because the wizard is full-page
+   and the user is already focused on the destination buttons. */
+.gn-wizard-save-hint {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 12px 14px;
+    margin-top: 12px;
+    border: 1px solid #f59e0b;
+    background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+    color: #78350f;
+    border-radius: @gn-radius-sm;
+    box-shadow: @gn-shadow-sm;
+    font-size: 13px;
+
+    .gn-wizard-save-hint-icon {
+        font-size: 22px;
+        line-height: 1;
+        flex-shrink: 0;
+    }
+    > div {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        strong { font-size: 14px; }
+        kbd {
+            display: inline-block;
+            padding: 1px 6px;
+            font-family: Consolas, monospace;
+            font-size: 11px;
+            background: #fff;
+            border: 1px solid #d97706;
+            border-radius: 3px;
+            box-shadow: inset 0 -1px 0 #d97706;
+            color: #78350f;
+        }
+    }
+}
+body[theme="dark"] .gn-wizard-save-hint,
+.gn-shell.gn-theme-dark .gn-wizard-save-hint {
+    background: linear-gradient(135deg, rgba(120, 53, 15, 0.5) 0%, rgba(146, 64, 14, 0.5) 100%);
+    color: #fef3c7;
+    border-color: #d97706;
+    > div kbd {
+        background: rgba(0, 0, 0, 0.4);
+        color: #fef3c7;
+        border-color: #fde68a;
+    }
+}
+@media (forced-colors: active) {
+    .gn-wizard-save-hint {
+        border: 2px solid CanvasText;
+        background: Canvas;
+        color: CanvasText;
+    }
+}
+
 /* Wave 30 cycle 9 — save-reminder toast. Appears after the first Apply
    Changes per session to remind the author that PBI's persistProperties
    only writes to runtime state — Ctrl+S is required to bake into .pbix. */

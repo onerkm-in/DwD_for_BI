@@ -503,7 +503,7 @@ function StepValidate(props: StepValidateProps): React.ReactElement {
 }
 
 interface StepDoneProps {
-    onCommit: () => void;
+    onCommit: (destination: "insights" | "chat") => void;
 }
 
 function StepDone(props: StepDoneProps): React.ReactElement {
@@ -512,16 +512,38 @@ function StepDone(props: StepDoneProps): React.ReactElement {
             <div className="gn-wizard-done-banner">
                 <h3 className="gn-wizard-title">You're set up.</h3>
                 <p className="gn-wizard-subtitle">
-                    Drop on the <strong>Chat</strong> tab and try:
-                    <em> "What were total sales last quarter?"</em>
+                    Pick where to land — <strong>AI Insights</strong> auto-runs a
+                    5-stage briefing on your bound data, or jump to <strong>Chat</strong>
+                    to ask a question (e.g., <em>"What were total sales last quarter?"</em>).
                 </p>
+            </div>
+            {/* Wave 32 cycle 16 — explicit save reminder on the wizard's
+                Done step. The Apply Changes flow in regular Setup has its
+                own toast (cycle 9), but the wizard bypasses Setup entirely,
+                so the same Ctrl+S guidance must surface here. Inline (not
+                toast) because the wizard is full-page and the user is
+                already focused on the destination buttons. */}
+            <div className="gn-wizard-save-hint" role="status">
+                <span aria-hidden="true" className="gn-wizard-save-hint-icon">💾</span>
+                <div>
+                    <strong>Settings applied to this visual instance.</strong>
+                    <span> Press <kbd>Ctrl</kbd> + <kbd>S</kbd> in Power BI Desktop to bake them into the .pbix file. Otherwise they'll be lost when you close the report.</span>
+                </div>
             </div>
             <div className="gn-wizard-actions">
                 <button
                     type="button"
                     className="gn-btn gn-btn--primary gn-wizard-finish"
-                    onClick={props.onCommit}
-                    data-action="finish"
+                    onClick={() => props.onCommit("insights")}
+                    data-action="finish-insights"
+                >
+                    Open AI Insights
+                </button>
+                <button
+                    type="button"
+                    className="gn-btn gn-wizard-finish"
+                    onClick={() => props.onCommit("chat")}
+                    data-action="finish-chat"
                 >
                     Open Chat
                 </button>
@@ -546,7 +568,7 @@ export interface SetupWizardProps {
     /** Called once the user clicks the final commit button on Step 4. The
      *  caller is responsible for translating the draft into a
      *  host.persistProperties payload. */
-    onCommit: (draft: WizardDraft) => void;
+    onCommit: (draft: WizardDraft, destination?: "insights" | "chat") => void;
     /** Called when the user clicks "Skip wizard". The caller flips the
      *  wizardDismissed flag and unmounts this component. */
     onSkip: () => void;
@@ -625,9 +647,9 @@ export function SetupWizard(props: SetupWizardProps): React.ReactElement {
         });
     }, [state.step]);
 
-    const handleCommit = React.useCallback(() => {
+    const handleCommit = React.useCallback((destination: "insights" | "chat") => {
         dispatch({ type: "COMMIT" });
-        props.onCommit(state.draft);
+        props.onCommit(state.draft, destination);
     }, [state.draft, props.onCommit]);
 
     const handleSkip = React.useCallback(() => {

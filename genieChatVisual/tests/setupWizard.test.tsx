@@ -189,9 +189,11 @@ describe("SetupWizard — happy path", () => {
         // Drain the resolved promise + the dispatch it triggers.
         await act(async () => { await Promise.resolve(); });
 
-        // Step 4 — Done banner with the finish button.
-        const finishBtn = handle.container.querySelector('[data-action="finish"]') as HTMLButtonElement | null;
-        expect(finishBtn, "Finish (Open Chat) button must render once validation passes").not.toBeNull();
+        // Step 4 — Done banner with the finish buttons (Wave 32 cycle 16
+        // split the single "Open Chat" finish into two destination-aware
+        // buttons: "Open AI Insights" + "Open Chat").
+        const finishBtn = handle.container.querySelector('[data-action="finish-insights"]') as HTMLButtonElement | null;
+        expect(finishBtn, "Finish (Open AI Insights) button must render once validation passes").not.toBeNull();
 
         act(() => { finishBtn!.click(); });
         expect(onCommit).toHaveBeenCalledTimes(1);
