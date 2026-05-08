@@ -769,7 +769,7 @@ function App(props: AppProps) {
     // Chat tab's compose suggestion area when the user clicks one.
     const [insightsFollowUps, setInsightsFollowUps] = useState<Record<string, string[]>>({});
     // Live Genie poll status per stage — keyed `${spaceKey}:${stageIdx}` →
-    // friendly label ("Pulling the data…"). Drives the (sub-status) shown
+    // friendly label ("Pulling the data"). Drives the (sub-status) shown
     // in parens after the active stage's polished label.
     const [insightsStageLiveStatus, setInsightsStageLiveStatus] = useState<Record<string, string>>({});
     const insightsResult    = insightsResultMap[activeSpaceKey]    ?? null;
@@ -846,6 +846,28 @@ function App(props: AppProps) {
     const [exportMenuOpen, setExportMenuOpen] = useState(false);
     const [exportBusy, setExportBusy] = useState<"" | "png" | "excel" | "csv">("");
     const [exportError, setExportError] = useState<string>("");
+    // Cycle 18 — sticky "this host can't load lazy chunks" flag. Set to true
+    // the first time exportInsightsPng / exportInsightsExcel throws a
+    // LazyLoadError (i.e., webpack's `import("html2canvas")` /
+    // `import("xlsx")` chunk-load fails). This happens deterministically
+    // inside the Power BI Desktop visual sandbox, which blocks the side-chunk
+    // network fetch even though the entry chunk is loaded fine. Once the
+    // flag is set we proactively disable the PNG and Excel rows in the
+    // dropdown with an honest tooltip ("PBI Desktop blocks the export
+    // library — open the report in PBI Service or use Copy 📋 / CSV
+    // instead"), so the viewer doesn't keep clicking the same broken
+    // option. CSV stays enabled because it's pure-JS string assembly with
+    // no dynamic chunk. Persisted in sessionStorage so the flag survives
+    // tab/section switches inside the same Desktop session, then reset on
+    // visual reload (giving Service / Web hosts a clean slate). */
+    const LAZY_BLOCK_KEY = "dwd-export-lazy-blocked";
+    const [lazyExportBlocked, setLazyExportBlocked] = useState<boolean>(() => {
+        try { return window.sessionStorage?.getItem(LAZY_BLOCK_KEY) === "1"; } catch { return false; }
+    });
+    const markLazyExportBlocked = useCallback(() => {
+        setLazyExportBlocked(true);
+        try { window.sessionStorage?.setItem(LAZY_BLOCK_KEY, "1"); } catch { /* private mode / quota */ }
+    }, []);
     const exportMenuRef = React.useRef<HTMLDivElement | null>(null);
     // Close the export menu on outside click + Escape.
     useEffect(() => {
@@ -1160,7 +1182,7 @@ function App(props: AppProps) {
     useEffect(() => {
         if (!insightsBusy) {
             // 49.14 — DO NOT reset to 0 on completion. The post-completion
-            // capsule should show how long the run actually took ("✓ Done · 3:01"),
+            // capsule should show how long the run actually took ("Done | 3:01"),
             // not "0:00". The counter is reset to 0 only at the start of a NEW
             // run (the next branch of this effect).
             return;
@@ -1189,7 +1211,7 @@ function App(props: AppProps) {
                 status === "done"    ? "done"   :
                 status === "error"   ? "failed" : "pending";
             // Surface the live Genie poll status for the running stage as
-            // a parenthetical sub-label ("Spotting trends (Pulling the data…)").
+            // a quiet sub-label ("Spotting trends - Pulling the data").
             const sub = state === "active"
                 ? insightsStageLiveStatus[`${activeSpaceKey}:${i}`]
                 : undefined;
@@ -1492,11 +1514,11 @@ function App(props: AppProps) {
             id: pendingId,
             role: "assistant",
             status: "RUNNING",
-            content: "Looking into your question…",
+            content: "Looking into your question...",
             viewMode: "narrative",
             sourceQuestion: trimmed,
-            currentStatus: "Getting started…",
-            statusSteps: ["Getting started…"],
+            currentStatus: "Getting started",
+            statusSteps: ["Getting started"],
             startedAt: Date.now()
         }]);
 
@@ -1531,7 +1553,7 @@ function App(props: AppProps) {
                                     state: "pending"
                                 }));
                                 setSpaceMessages(spaceKey, prev => prev.map(m => m.id === pendingId
-                                    ? { ...m, helperChips: chips, currentStatus: `Calling on ${helpers.length} helper${helpers.length === 1 ? "" : "s"}…`, statusSteps: [...(m.statusSteps ?? []), `Calling on ${helpers.length} helper${helpers.length === 1 ? "" : "s"}…`] }
+                                    ? { ...m, helperChips: chips, currentStatus: `Calling on ${helpers.length} helper${helpers.length === 1 ? "" : "s"}`, statusSteps: [...(m.statusSteps ?? []), `Calling on ${helpers.length} helper${helpers.length === 1 ? "" : "s"}`] }
                                     : m));
                             },
                             onHelperStart: (helper) => {
@@ -1552,7 +1574,7 @@ function App(props: AppProps) {
                             onSynthesisStart: () => {
                                 setSpaceMessages(spaceKey, prev => prev.map(m => {
                                     if (m.id !== pendingId) return m;
-                                    const label = "Pulling everything together…";
+                                    const label = "Pulling everything together";
                                     const steps = m.statusSteps ?? [];
                                     return { ...m, currentStatus: label, statusSteps: steps.includes(label) ? steps : [...steps, label] };
                                 }));
@@ -1763,7 +1785,7 @@ function App(props: AppProps) {
 
             setSpaceMessages(spaceKey, prev => [...prev,
                 { id: createLocalId("user"), role: "user", status: "COMPLETED", content: trimmed },
-                { id: pendingId, role: "assistant", status: "RUNNING", content: `[${space.label}] Thinking…`, viewMode: "narrative", sourceQuestion: trimmed, currentStatus: "Connecting…", statusSteps: ["Connecting…"], startedAt: Date.now() }
+                { id: pendingId, role: "assistant", status: "RUNNING", content: `[${space.label}] Thinking...`, viewMode: "narrative", sourceQuestion: trimmed, currentStatus: "Connecting", statusSteps: ["Connecting"], startedAt: Date.now() }
             ]);
 
             try {
@@ -1832,7 +1854,7 @@ function App(props: AppProps) {
 
         setFusionPending(true);
         const fusionId = createLocalId("fusion");
-        setFusionResult({ id: fusionId, role: "assistant", status: "RUNNING", content: "", viewMode: "narrative", currentStatus: "Synthesising…", statusSteps: ["Synthesising…"], startedAt: Date.now() });
+        setFusionResult({ id: fusionId, role: "assistant", status: "RUNNING", content: "", viewMode: "narrative", currentStatus: "Synthesising", statusSteps: ["Synthesising"], startedAt: Date.now() });
 
         const synthPrompt = [
             getSupervisorSystemPrompt(props.settings.supervisorSynthesisPrompt),
@@ -2068,8 +2090,8 @@ function App(props: AppProps) {
             status: "RUNNING",
             content: "",
             viewMode: "narrative",
-            currentStatus: "Connecting to AI…",
-            statusSteps: ["Connecting to AI…"]
+            currentStatus: "Connecting to AI",
+            statusSteps: ["Connecting to AI"]
         });
 
         // 49.19 / IDEA-037 phase 3 — mode-driven priority chain for AI Insights:
@@ -2225,8 +2247,8 @@ function App(props: AppProps) {
                 const stageTitle = (titles[index] ?? `Stage ${index + 1}`).split(" + ")[0].trim();
                 setSpaceInsightsResult(spaceKey, prev => prev ? {
                     ...prev,
-                    currentStatus: `Asking supervisor for ${stageTitle}…`,
-                    statusSteps: [...(prev.statusSteps ?? []), `Asking supervisor for ${stageTitle}…`],
+                    currentStatus: `Asking supervisor for ${stageTitle}`,
+                    statusSteps: [...(prev.statusSteps ?? []), `Asking supervisor for ${stageTitle}`],
                 } : prev);
             }
             // IDEA-039 author-precedence — for hybrid Insights stages, the
@@ -2257,7 +2279,7 @@ function App(props: AppProps) {
             // per-stage caused the pipeline to hang (5+ minutes on stage 1
             // with no content). Going back to the simple non-stream
             // startConversation path that was working. The per-stage
-            // pre-seed of `currentStatus = "Asking supervisor for <stage>…"`
+            // pre-seed of `currentStatus = "Asking supervisor for <stage>"`
             // (set at the top of runStage) provides the user-visible
             // progress signal for supervisor mode without the streaming
             // complexity. True token-streaming for Insights remains a
@@ -2289,7 +2311,7 @@ function App(props: AppProps) {
                     }
                     setSpaceInsightsResult(spaceKey, prev => prev ? {
                         ...prev,
-                        currentStatus: `Waiting for AI Proxy to come online (retry ${attempt + 1}/${PROXY_RETRY_ATTEMPTS - 1})…`,
+                        currentStatus: `Waiting for AI Proxy to come online (retry ${attempt + 1}/${PROXY_RETRY_ATTEMPTS - 1})`,
                     } : prev);
                     await new Promise(r => setTimeout(r, PROXY_RETRY_DELAY_MS));
                     if (insightsStopRef.current[spaceKey]) {
@@ -2310,7 +2332,7 @@ function App(props: AppProps) {
                     // Capture the live Genie sub-status for this stage so
                     // <ProgressIndicator> can render it in parens after the
                     // polished stage verb (e.g. "Spotting trends (Pulling
-                    // the data…)").
+                    // the data").
                     setInsightsStageLiveStatus(prev => ({ ...prev, [`${spaceKey}:${index}`]: label }));
                     setSpaceInsightsResult(spaceKey, prev => {
                         if (!prev) return prev;
@@ -2547,10 +2569,10 @@ function App(props: AppProps) {
                     const INTER_BATCH_DELAY_MS = 2000;
                     await runStage(0);
                     // Wave 30 cycle 5 — surface the inter-batch pause so the
-                    // UI doesn't read "Pulling the data…" while nothing is
+                    // UI doesn't read "Pulling the data" while nothing is
                     // in flight. Author sees what's happening between stages.
                     setSpaceInsightsResult(spaceKey, prev => prev
-                        ? { ...prev, currentStatus: "Pacing requests to stay under the workspace rate limit (≈2s pause)…" }
+                        ? { ...prev, currentStatus: "Pacing requests to stay under the workspace rate limit (about 2s pause)" }
                         : prev);
                     await new Promise(r => setTimeout(r, INTER_BATCH_DELAY_MS));
                     for (let b = 1; b < prompts.length; b += 2) {
@@ -2559,7 +2581,7 @@ function App(props: AppProps) {
                         await Promise.all(batch);
                         if (b + 2 < prompts.length) {
                             setSpaceInsightsResult(spaceKey, prev => prev
-                                ? { ...prev, currentStatus: "Pacing requests to stay under the workspace rate limit (≈2s pause)…" }
+                                ? { ...prev, currentStatus: "Pacing requests to stay under the workspace rate limit (about 2s pause)" }
                                 : prev);
                             await new Promise(r => setTimeout(r, INTER_BATCH_DELAY_MS));
                         }
@@ -2666,7 +2688,7 @@ function App(props: AppProps) {
         try { clearInsightsCache(computeInsightsCacheKey(spaceKey)); } catch { /* best-effort */ }
         setSpaceInsightsResult(spaceKey, prev => prev ? {
             ...prev,
-            currentStatus: "Stopping…",
+            currentStatus: "Stopping",
         } : prev);
         logSession("INFO", "AI Insights stop requested by user (cache cleared)");
     }, [activeClient, activeSpaceKey, setSpaceInsightsResult, logSession, computeInsightsCacheKey]);
@@ -3228,8 +3250,19 @@ function App(props: AppProps) {
                                             }
                                         } catch (e) {
                                             if (e instanceof LazyLoadError) {
-                                                setExportError(`Couldn't load the ${e.module} export library — please check your network.`);
-                                                logSession("WARN", `Export lazy-load failed for ${e.module}.`);
+                                                // Cycle 18 — honest, actionable wording. The "check your
+                                                // network" phrasing was misleading: the chunk is blocked
+                                                // by the Power BI Desktop visual sandbox, not by the
+                                                // user's connection. Set the sticky flag so PNG / Excel
+                                                // are disabled in the menu from now on (until visual
+                                                // reload), and point the viewer at the alternatives that
+                                                // actually work in Desktop: Copy 📋 (markdown) and CSV.
+                                                markLazyExportBlocked();
+                                                setExportError(
+                                                    "PBI Desktop's sandbox blocks the PNG / Excel export library. " +
+                                                    "Open the report in Power BI Service for those formats, or use the Copy 📋 button (markdown) / CSV here in Desktop."
+                                                );
+                                                logSession("WARN", `Export lazy-load failed for ${e.module} (sandbox-blocked; PNG + Excel disabled for the rest of this session).`);
                                             } else {
                                                 setExportError("Export failed — see browser console.");
                                                 logSession("ERROR", `Export failed: ${e instanceof Error ? e.message : String(e)}`);
@@ -3259,32 +3292,45 @@ function App(props: AppProps) {
                                             </button>
                                             {exportMenuOpen && (
                                                 <div className="gn-export-menu-pop" role="menu" aria-label="Export format">
+                                                    {/* Cycle 18 — when the sandbox-blocked flag is on,
+                                                        force PNG + Excel disabled and replace their hint
+                                                        with an honest "Web only" caveat so the viewer
+                                                        knows why the option is greyed out. CSV stays
+                                                        enabled (no lazy chunk required). */}
                                                     <button
                                                         type="button"
                                                         role="menuitem"
                                                         className="gn-export-menu-item"
-                                                        disabled={exportState.pngDisabled}
-                                                        title={exportState.pngTitle}
+                                                        disabled={exportState.pngDisabled || lazyExportBlocked}
+                                                        title={lazyExportBlocked
+                                                            ? "PNG export needs a library that PBI Desktop's sandbox blocks. Open the report in Power BI Service to use PNG, or use Copy 📋 / CSV here."
+                                                            : exportState.pngTitle}
                                                         onClick={() => handleExport("png")}
                                                     >
                                                         <span className="gn-export-menu-item-icon" aria-hidden="true">🖼</span>
                                                         <span className="gn-export-menu-item-label">Save as PNG</span>
-                                                        <span className="gn-export-menu-item-hint">Image · 2× retina</span>
+                                                        <span className="gn-export-menu-item-hint">
+                                                            {lazyExportBlocked ? "Web / Service only" : "Image · 2× retina"}
+                                                        </span>
                                                     </button>
                                                     <button
                                                         type="button"
                                                         role="menuitem"
                                                         className="gn-export-menu-item"
-                                                        disabled={exportState.excelDisabled}
-                                                        title={exportState.excelTitle}
+                                                        disabled={exportState.excelDisabled || lazyExportBlocked}
+                                                        title={lazyExportBlocked
+                                                            ? "Excel export needs a library that PBI Desktop's sandbox blocks. Open the report in Power BI Service to use Excel, or use Copy 📋 / CSV here."
+                                                            : exportState.excelTitle}
                                                         onClick={() => handleExport("excel")}
                                                     >
                                                         <span className="gn-export-menu-item-icon" aria-hidden="true">📊</span>
                                                         <span className="gn-export-menu-item-label">Save as Excel</span>
                                                         <span className="gn-export-menu-item-hint">
-                                                            {tables.length > 0
-                                                                ? `${tables.length} sheet${tables.length === 1 ? "" : "s"} + provenance`
-                                                                : "No tables found"}
+                                                            {lazyExportBlocked
+                                                                ? "Web / Service only"
+                                                                : tables.length > 0
+                                                                    ? `${tables.length} sheet${tables.length === 1 ? "" : "s"} + provenance`
+                                                                    : "No tables found"}
                                                         </span>
                                                     </button>
                                                     <button
@@ -3492,10 +3538,10 @@ function App(props: AppProps) {
                                             //  (a) a raw Genie status token (PENDING_WAREHOUSE, EXECUTING_QUERY, etc.)
                                             //      — these get translated via describeGenieStatus() into friendly verbs.
                                             //  (b) a polished sentence we wrote ourselves (e.g. supervisor's
-                                            //      "Asking supervisor for HEADLINE…") — pass through verbatim.
+                                            //      "Asking supervisor for HEADLINE") — pass through verbatim.
                                             // Detect (a) by "first word is ALL_CAPS_WITH_UNDERSCORES"; everything
                                             // else is treated as (b). This stops the supervisor's per-stage label
-                                            // being swallowed by the catch-all "Working on it…" fallback.
+                                            // being swallowed by the catch-all "Working on it" fallback.
                                             if (insightsAllDone || !insightsResult?.currentStatus) return undefined;
                                             const s = insightsResult.currentStatus;
                                             const firstWord = s.split(/\s/)[0] || "";
@@ -3544,7 +3590,7 @@ function App(props: AppProps) {
                         <div className="gn-insights-placeholder">
                             <span className="gn-insights-icon">✨</span>
                             <h3>AI Insights</h3>
-                            <p>{isConfigured ? "Generating insights…" : "Connect to Databricks to generate AI Insights."}</p>
+                            <p>{isConfigured ? "Generating insights..." : "Connect to Databricks to generate AI Insights."}</p>
                         </div>
                     ) : (!insightsResult || (insightsResult.status === "RUNNING" && !(insightsResult.content || "").trim())) ? (
                         // No content yet — the always-on ProgressIndicator above
@@ -3757,7 +3803,7 @@ function App(props: AppProps) {
                                                         ) : (
                                                             <div className="gn-insights-compare-empty">
                                                                 {r?.status === "RUNNING"
-                                                                    ? "Running…"
+                                                                    ? "Running..."
                                                                     : "No Insights yet — switch to this tab and click Refresh to generate."}
                                                             </div>
                                                         )}
@@ -4222,7 +4268,7 @@ function App(props: AppProps) {
                                     ⚡ Fuse answers
                                 </button>
                             )}
-                            {fusionPending && <span className="gn-fusion-pending">Synthesising…</span>}
+                            {fusionPending && <span className="gn-fusion-pending">Synthesising...</span>}
                         </div>
                     )}
 
@@ -4250,7 +4296,7 @@ function App(props: AppProps) {
                                             className="gn-fusion-progress"
                                             steps={fusionSteps.length ? fusionSteps : [{
                                                 id: "fusion-0",
-                                                label: fusionResult.currentStatus ?? "Synthesising…",
+                                                label: fusionResult.currentStatus ?? "Synthesising",
                                                 icon: "fusing",
                                                 state: "active"
                                             }]}
@@ -5756,7 +5802,7 @@ function renderMessageBody(
         // Helper chips (Phase 5) populate when the supervisor stream is
         // active — empty for single-space chat.
         const steps = message.statusSteps ?? [];
-        const current = message.currentStatus ?? "Starting…";
+        const current = message.currentStatus ?? "Starting";
         const indicatorSteps: ProgressStep[] = steps.length > 0
             ? steps.map((label, i) => ({
                 id: `chat-step-${i}`,
