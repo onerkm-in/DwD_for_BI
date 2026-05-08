@@ -619,6 +619,41 @@ export class Visual implements IVisual {
         );
         applyThemeWrites(this.target, themePlan);
 
+        // Cycle 27 — one-line diagnostic when Dev Mode or Show Trace is on.
+        // Lets the author confirm WHAT PBI actually returned for the host
+        // palette + WHAT the visual wrote to the root element. Useful when
+        // "Use Report Theme" looks like it isn't doing anything — usually
+        // because the report uses the default PBI theme which is visually
+        // near-identical to the visual's brand defaults.
+        if (settings.devMode || settings.showTrace) {
+            try {
+                const summary = {
+                    inheritOn: settings.useReportTheme,
+                    hostPaletteRaw: palette,
+                    hostPaletteSlots: palette ? {
+                        background: (palette as any).background?.value,
+                        foreground: (palette as any).foreground?.value,
+                        primaryViaGetColor: typeof (palette as any).getColor === "function"
+                            ? (palette as any).getColor("primary-1")?.value
+                            : "(getColor not available)",
+                        accentViaGetColor: typeof (palette as any).getColor === "function"
+                            ? (palette as any).getColor("accent-1")?.value
+                            : "(getColor not available)",
+                        positive: (palette as any).positive?.value,
+                        negative: (palette as any).negative?.value,
+                    } : null,
+                    cssVarsWritten: themePlan.set,
+                    cssVarsRemoved: themePlan.remove,
+                };
+                // eslint-disable-next-line no-console
+                console.info("[theme] Wave 44 inheritance diagnostic →", summary);
+            } catch (e) {
+                // Never break render on a logging failure.
+                // eslint-disable-next-line no-console
+                console.warn("[theme] diagnostic logging failed:", e);
+            }
+        }
+
         // Wave 38 Phase 1 — detect Desktop edit/in-focus-edit mode so the
         // Setup tab access gate can ALWAYS allow authors editing the report,
         // even when their own email isn't on the Setup Access Allowlist.
