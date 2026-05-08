@@ -7261,7 +7261,19 @@
     animation: gn-section-reveal 300ms @gn-ease forwards;
     box-shadow: @gn-shadow-xs;
     transition: box-shadow @gn-t-slow @gn-ease;
+    position: relative;          /* host the kebab popover's stacking context */
+    z-index: 1;
     &:hover { box-shadow: @gn-shadow-sm; }
+    /* Cycle 21 — when this section's kebab popover is open, lift the
+       whole card above its later-DOM siblings. The reveal animation
+       sets transform: translateY(0), creating a stacking context per
+       card, which means each sibling card paints OVER earlier cards
+       in document order. Without this :has() escalation, the HEADLINE
+       card's popover would be hidden behind the TRENDS card immediately
+       below it. */
+    &:has(.gn-insights-section-menu .gn-pill--active) {
+        z-index: 60;
+    }
 }
 
 @keyframes gn-section-reveal {
@@ -7837,13 +7849,27 @@
    crowd the header when both AI Insights and Chat tabs are
    visible. Square aspect, generous tap target, screen-reader
    label is on the button (aria-label) since the visible glyph
-   is a decorative ⚙. */
+   is a decorative ⚙ / ⋮. Cycle 21 — bumped contrast on hover so
+   per-section kebabs read as obviously interactive instead of
+   blending into the card chrome. */
 .gn-pill--icon-only {
     padding: 3px 8px;
     min-width: 28px;
     text-align: center;
     line-height: 1.4;
-    font-size: 13px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 120ms ease, border-color 120ms ease, transform 120ms ease;
+    &:hover:not(:disabled) {
+        background: var(--gn-accent-soft, rgba(58, 119, 245, 0.10));
+        border-color: var(--gn-accent, #3a77f5);
+        transform: scale(1.05);
+    }
+    &:focus-visible {
+        outline: 2px solid var(--gn-accent, #3a77f5);
+        outline-offset: 2px;
+    }
 }
 .gn-pill--primary {
     background: @gn-accent;
