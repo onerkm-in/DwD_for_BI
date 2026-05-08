@@ -2827,6 +2827,69 @@ export function SetupStep5(props: SetupStep5Props) {
         const isNowOpen = (e.currentTarget as HTMLDetailsElement).open;
         setOpenSections(prev => ({ ...prev, [s]: isNowOpen }));
     };
+    const jumpToSection = (
+        section: Step5Section,
+        tab?: "ai-insights" | "chat"
+    ) => {
+        setSearchQuery("");
+        if (tab && availableTabs.includes(tab)) {
+            setActiveTab(tab);
+        }
+        setOpenSections(prev => ({ ...prev, [section]: true }));
+    };
+    type QuickTask = {
+        label: string;
+        desc: string;
+        section: Step5Section;
+        tab?: "ai-insights" | "chat";
+        show?: boolean;
+    };
+    const allQuickTasks: QuickTask[] = [
+        {
+            label: "Tune AI Insights",
+            desc: "Domain, sections, metric rules",
+            section: "A",
+            tab: "ai-insights",
+            show: availableTabs.includes("ai-insights"),
+        },
+        {
+            label: "Security posture",
+            desc: "Auth, row filters, redaction",
+            section: "C",
+        },
+        {
+            label: "Chat spaces",
+            desc: "Multi-space helper setup",
+            section: "D",
+            tab: "chat",
+            show: availableTabs.includes("chat"),
+        },
+        {
+            label: "Supervisor",
+            desc: "Fusion and orchestration",
+            section: "E",
+            tab: "chat",
+            show: availableTabs.includes("chat"),
+        },
+        {
+            label: "Workspace sync",
+            desc: "Instructions and trusted SQL",
+            section: "G",
+            tab: "chat",
+            show: availableTabs.includes("chat"),
+        },
+        {
+            label: "SQL guardrails",
+            desc: "CTE and forbidden tables",
+            section: "H",
+        },
+        {
+            label: "Developer tools",
+            desc: "Trace, SQL, diagnostics",
+            section: "F",
+        },
+    ];
+    const quickTasks = allQuickTasks.filter(t => t.show !== false);
 
     // Step-level summary stats.
     const customisedTotal = STEP5_FIELDS.filter(f => isFieldCustomised(f, draft)).length;
@@ -3183,6 +3246,24 @@ export function SetupStep5(props: SetupStep5Props) {
                     <span className="gn-setup-feature-tabs-hint">
                         Single feature enabled. Shared sections (Knowledge Base, Security, Developer) shown below.
                     </span>
+                </div>
+            )}
+
+            {!q && (
+                <div className="gn-setup-quick-tasks" aria-label="Common setup tasks">
+                    <span className="gn-setup-quick-tasks-label">Common tasks</span>
+                    {quickTasks.map(task => (
+                        <button
+                            key={`${task.section}-${task.label}`}
+                            type="button"
+                            className="gn-setup-quick-task"
+                            onClick={() => jumpToSection(task.section, task.tab)}
+                            title={`Open Section ${task.section}: ${task.desc}`}
+                        >
+                            <strong>{task.label}</strong>
+                            <span>{task.desc}</span>
+                        </button>
+                    ))}
                 </div>
             )}
 
@@ -3891,14 +3972,24 @@ export function SetupStep5(props: SetupStep5Props) {
                 const fForbidTables   = STEP5_FIELDS.find(f => f.name === "sqlForbiddenTables")!;
                 const fRlsHint        = STEP5_FIELDS.find(f => f.name === "sqlRlsHintEnabled")!;
                 return (
-                    <details key="H" className="gn-setup-section" open={!q}>
-                        <summary className="gn-setup-section-header">
-                            <span className="gn-setup-section-label">H · SQL Configuration</span>
+                    <details
+                        key="H"
+                        className="gn-setup-advanced-section gn-affinity-shared"
+                        data-affinity="shared"
+                        open={isOpen("H")}
+                        onToggle={onSectionToggle("H")}
+                    >
+                        <summary title="Advanced SQL guardrails. Use only when you need a base CTE, forbidden tables, or role-template hints for generated SQL.">
+                            H · Advanced SQL guardrails — shared ⬜
                             <SectionStatus state={sectionH_state} />
+                            <span className="gn-setup-advanced-summary-hint">Optional CTE and table restrictions</span>
                         </summary>
+                        <div className="gn-setup-advanced-body">
                         <SectionIntro audience="Data engineer / report author who needs to scope every Genie query to a region, role, or pre-filtered dataset.">
                             Inject parameterized SQL into every AI request — primary AND multi-space. Use a CTE to build a pre-filtered view, restrict which tables the AI can touch, and optionally inject the viewer role for role-based row filtering. Unity Catalog still enforces OLS on top.
                         </SectionIntro>
+
+                        {renderSectionTools("H")}
 
                         <div className="gn-setup-fields">
                             {/* Wave 22 cycle 3h: template-var insert buttons sit
@@ -4076,6 +4167,7 @@ WITH scoped AS (
                                     </div>
                                 );
                             })()}
+                        </div>
                         </div>
                     </details>
                 );

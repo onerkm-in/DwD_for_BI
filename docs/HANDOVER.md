@@ -15,6 +15,26 @@
 
 ---
 
+### Session 66 — Setup UX quick-task shortcuts + SQL guardrails demotion
+
+**Summary:** Made the in-visual Setup page easier to navigate without changing persisted settings. Added task-first shortcuts near the top of Step 5 and demoted the SQL guardrails section from always-open legacy markup into the same collapsed advanced-section pattern as the rest of Setup.
+
+- **[UPDATED]** `genieChatVisual/src/setupStep5.tsx` — added "Common tasks" shortcut buttons that jump to AI Insights tuning, Security posture, Chat spaces, Supervisor, Workspace sync, SQL guardrails, or Developer tools. Chat-only shortcuts are shown only when the Chat feature is enabled.
+- **[UPDATED]** `genieChatVisual/src/setupStep5.tsx` — Section H now uses the standard `gn-setup-advanced-section` shell, shared affinity styling, section toolbar, and controlled open state. It starts collapsed by default instead of interrupting first-time authors between Security and Chat setup.
+- **[UPDATED]** `genieChatVisual/style/visual.less` — added compact styling for the quick-task strip.
+- **[OPS]** Validation: `npm.cmd test -- setupStep5 setupStep5Validation setupDraft` PASS (146 tests); `npm.cmd run typecheck` PASS.
+
+---
+
+### Session 65 — repo-level project review (assistant assessment)
+
+**Summary:** Delivered a repository-level technical review focused on architecture, quality controls, operational risk, and next-step priorities. Added a standalone review memo with strengths, risks, and a 30-day action list.
+
+- **[DOCS]** Added `docs/PROJECT_REVIEW_2026-05-08.md` with executive summary, strengths, risk analysis, and remediation priorities.
+- **[DOCS]** No runtime/code-path changes; this session is assessment-only documentation.
+
+---
+
 ### Session 64 — cycles 10-13 close, doc consolidation 39→19, theme unification, integrity audit, repo polish
 
 **Summary:** Continued beast-mode burst from Session 63. Shipped cycles 10-13 covering Waves 36-44, a full doc consolidation, a deep wiring + integrity audit, and a typography/theme architectural unification. Session ends at `b16ca6d` with both branches synced and Release v2.0.0-forum-prep updated through cycle 13.

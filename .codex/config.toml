@@ -1,0 +1,8 @@
+[mcp_servers.powerbi-modeling-mcp]
+args = [
+    "-y",
+    "@microsoft/powerbi-modeling-mcp@latest",
+    "--start",
+    "--skipconfirmation",
+]
+command = "npx"

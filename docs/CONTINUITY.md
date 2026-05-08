@@ -16,7 +16,16 @@
 ## DwD AI Assistant for PBI — Feedback Tracker
 
 > **Purpose**: Capture all feedback, bugs, and improvement ideas raised during testing sessions before any code changes are made.
-> **Updated**: 2026-05-02
+> **Updated**: 2026-05-08
+
+---
+
+### 🟢 Session 66 close (2026-05-08) — Setup UX quick-task shortcuts
+
+| ID | Title | Status |
+|---|---|---|
+| **SETUP-UX-QUICK-TASKS** | Added task-first shortcut buttons at the top of Step 5 so authors can jump directly to AI Insights tuning, Security posture, Chat spaces, Supervisor, Workspace sync, SQL guardrails, or Developer tools. | 🟢 Closed |
+| **SETUP-H-SQL-DEMOTE** | Changed Section H from an always-open legacy SQL block to the standard collapsed advanced-section pattern with shared styling and section toolbar. Reduces first-time Setup friction while preserving the same fields and settings. | 🟢 Closed |
 
 ---
 
