@@ -154,6 +154,7 @@ import { cleanInsightsContent, stripTrailingProse, normalizeStageHeading, enforc
 // IDEA-044 Phase 1 MVP — CSV export of the first pipe-table found in the
 // active Insights output. Pure client-side, no proxy round-trip required.
 import { exportSectionAsCsv, extractFirstPipeTable } from "./exportHelpers";
+import { validateStageOutput, buildRetryPrompt } from "./insightsStageValidator";
 // IDEA-044 Phase 2 — unified "Export ▾" dropdown for AI Insights with
 // PNG (html2canvas) + Excel (SheetJS) + CSV. html2canvas and xlsx are
 // lazy-loaded inside the click handler — see insightsExporters.ts for
@@ -2381,7 +2382,7 @@ function App(props: AppProps) {
             durationMs: 0
         }));
 
-        const runStage = async (index: number): Promise<void> => {
+        const runStage = async (index: number, promptOverride?: string): Promise<void> => {
             // Honor user-initiated stop. Check BEFORE each stage so we
             // never start a new upstream call after the user pressed Stop.
             // Throws a sentinel error that the runInsights catch detects
@@ -2419,7 +2420,7 @@ function App(props: AppProps) {
             const includeGuidance = index === 0 && !isHybridStage;
             const insightsGuidance = (props.settings.insightsDomainGuidance ?? "").trim() || props.settings.domainGuidance;
             const req = buildGenieRequest(
-                prompts[index],
+                promptOverride ?? prompts[index],
                 "summary",
                 props.context,
                 selectedFilters,
@@ -2656,6 +2657,37 @@ function App(props: AppProps) {
             stageTraces[index].rawMarkdown = response.content ?? "";
             stageTraces[index].durationMs = Date.now() - stageStartMs;
             stageTraces[index].status = (contentParts[index].trim() ? "ok" : "empty");
+            // Cycle 23 — per-stage format-compliance auto-retry. After the
+            // stage completes, run a shape-only validator (no semantic check)
+            // against the parsed body. If it fails AND we are NOT already
+            // running a retry attempt (promptOverride undefined), fire ONE
+            // retry with a stronger directive that includes the failed output
+            // so the model can fix its own mistake. If the retry also fails
+            // we accept the second output and mark the trace as
+            // `retried: true`. Custom author-defined sections are not
+            // validated (no contract to check against).
+            if (!promptOverride && stageTraces[index].status === "ok") {
+                const validation = validateStageOutput(titles[index] || "", contentParts[index]);
+                if (!validation.ok) {
+                    const failedBody = contentParts[index];
+                    logSession(
+                        "WARN",
+                        `AI Insights stage ${index + 1} (${titles[index]}) failed format validation: ${validation.reason || "unknown"} — auto-retrying once with stronger directive.`
+                    );
+                    (stageTraces[index] as { retried?: boolean; retryReason?: string }).retried = true;
+                    (stageTraces[index] as { retried?: boolean; retryReason?: string }).retryReason = validation.reason;
+                    const retryPrompt = buildRetryPrompt(
+                        prompts[index],
+                        titles[index] || "",
+                        failedBody,
+                        validation
+                    );
+                    // Reset the slot so the retry call re-fills it cleanly,
+                    // and re-enter runStage in retry mode.
+                    contentParts[index] = "";
+                    return runStage(index, retryPrompt);
+                }
+            }
             const assembled = joinParts();
             // 49.16 — detect empty Genie response as a soft failure. Without this,
             // the message status stays "RUNNING" (because contentParts has empty
