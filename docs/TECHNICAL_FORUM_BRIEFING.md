@@ -4,7 +4,7 @@
 >
 > **Purpose:** prepare the presenter to defend the project in front of a stubborn technical forum. Honest about what works, what doesn't, what we measured, what we guessed. Includes prepared answers for the hard questions you WILL get asked.
 >
-> **Last updated:** 2026-05-08 (post-cycle 16, commit `00a8b74` — §7 expanded with beginner-friendly tech-stack explanations)
+> **Last updated:** 2026-05-08 (post-cycle 19, commit `4ffa32b` — §7 expanded with beginner-friendly tech-stack explanations; Q6 + new Q31 clarify proxy data-flow / no bulk-download endpoint)
 >
 > **How to use this doc:** read top to bottom once for orientation. Then re-read **§14 Q&A Preparation** before going on stage — those are the questions you will be asked, with the answers we have ready.
 
@@ -25,7 +25,7 @@
 11. Cycle history — 16 cycles of beast-mode in 4 sessions
 12. Test posture — what we measure, what we don't
 13. What's actually shipped vs what's still on the roadmap
-14. Q&A preparation — the 30 questions you WILL be asked
+14. Q&A preparation — the 31 questions you WILL be asked
 15. Honest caveats — what to say, what to soften, what to NOT say
 16. Performance + scale claims — only the ones with evidence
 17. Cost ladder — total cost of ownership at three scales
@@ -507,7 +507,7 @@ These are gotchas that bit us. Future contributors who change them WILL break th
 
 ---
 
-## 14. Q&A preparation — the 30 questions you WILL be asked
+## 14. Q&A preparation — the 31 questions you WILL be asked
 
 This is the most important section of this doc. Read it twice before going on stage.
 
@@ -531,7 +531,7 @@ A: It includes React 19 + Recharts + sql-formatter (lazy-loaded chunk) + the ent
 ### 14.2 Security questions
 
 **Q6: "Show me how a viewer cannot exfiltrate data they shouldn't see."**
-A: Four layers: (1) They can't reach the proxy directly — localhost-only or sharedKey-gated. (2) They can't bypass Unity Catalog — RBAC enforced at the warehouse, NOT in our visual. (3) In production deployments (`PROXY_INLINE_CREDENTIALS_MODE=off`), they can't extract the PAT from the .pbix because it's not stored there. (4) They can't prompt-inject past Section H sanitization + DML blocklist + read-only CTE. **What they CAN do**: see whatever Unity Catalog says they can see. That's by design.
+A: Four layers: (1) They can't reach the proxy directly — localhost-only or sharedKey-gated. (2) They can't bypass Unity Catalog — RBAC enforced at the warehouse, NOT in our visual. (3) In production deployments (`PROXY_INLINE_CREDENTIALS_MODE=off`), they can't extract the PAT from the .pbix because it's not stored there. (4) They can't prompt-inject past Section H sanitization + DML blocklist + read-only CTE. **What they CAN do**: see whatever Unity Catalog says they can see — and CSV-export the rows the visual rendered for them. That's by design. **What the proxy does NOT provide**: any bulk-data endpoint. There is no `/download`, no `/export-all`, no route a viewer can call to "give me everything." The proxy is a transit pipe for AI requests + Genie query results; it does not store, accumulate, or re-serve data.
 
 **Q7: "Your Wave 38 setup-access allowlist is just a UX gate. Anyone can edit the .pbix and bypass it."**
 A: Correct, and we say so explicitly in the product banner. The Wave 38 allowlist is a discoverability hint, not RBAC. Real authorization is the PBI workspace permission model + Unity Catalog. We document this honestly. The Wave 38 Phase 2 candidate would do server-side AD group enforcement via Microsoft Graph; deferred.
@@ -612,6 +612,9 @@ A: Wave 31's first inline-credentials precedence (visual headers always won over
 
 **Q30: "Should we adopt this?"**
 A: See §25.
+
+**Q31: "Can a viewer download large chunks of data through your proxy?"**
+A: **No bulk-download endpoint exists.** The proxy has no `/download`, `/export-all`, `/dump`, or any equivalent route — it is a transit pipe, not a download server. AI query results flow through it on the way to the viewer's browser, where the visual renders them. The viewer can then **client-side CSV-export the rows the visual already received** (typical case: a Chat answer with a 25-row table → "Export data" button). The volume of data the viewer can request is governed by **Unity Catalog row/column RBAC + Genie's internal result caps + Section H CTE pre-filtering**, not by the proxy. The proxy adds rate limiting (prevents rapid scraping), DML-blocked sanitization (no `INSERT/DELETE/UPDATE`), and audit logging on top of those primary fences. **Edge case to acknowledge if pushed:** a viewer with broad Unity Catalog access who asks Chat *"return all rows from sales_fact"* could pull a large result set into their browser memory. Mitigation = tighten Unity Catalog grants (the right place to enforce data scoping), or set Section H CTE preamble to scope the query before Genie sees it.
 
 ---
 
