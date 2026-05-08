@@ -4,13 +4,13 @@
 //
 // Layout:
 //   ┌──────────────────────────────────────────────────────────────┐
-//   │ 🔍  Reading the headline numbers       Step 3 of 6 · 0:08    │
+//   │ 🔍  Reading the headline numbers       Step 3 of 6 | 0:08    │
 //   │     ┄ helper chips (supervisor only) ┄                       │
-//   │ ✓ Warming up the warehouse                              0:01 │
-//   │ ✓ Working out the right query                           0:02 │
-//   │ ▶ Pulling the data                                      0:05 │
-//   │ · Summarising for executives                                  │
-//   │ · Recommending next actions                                   │
+//   │ done Warming up the warehouse                           0:01 │
+//   │ done Working out the right query                        0:02 │
+//   │ now  Pulling the data                                   0:05 │
+//   │ next Summarising for executives                               │
+//   │ next Recommending next actions                                │
 //   │ ████████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░     │
 //   └──────────────────────────────────────────────────────────────┘
 //
@@ -72,12 +72,12 @@ export function ProgressIndicator(props: ProgressIndicatorProps) {
     const activeStep = activeIdx >= 0 ? steps[activeIdx] : (isComplete ? steps[steps.length - 1] : steps[0]);
 
     // Header reads the active step's polished label and, if there's a live
-    // sub-status from Genie ("Pulling the data…", "Warming up the warehouse…"),
-    // appends it in parentheses so the underlying mechanic stays visible
+    // sub-status from Genie ("Pulling the data", "Warming up the warehouse"),
+    // appends it quietly so the underlying mechanic stays visible
     // without losing the friendly verb.
     const activeSub = !isComplete && activeStep?.subLabel ? activeStep.subLabel : null;
     const headerLabel = activeOverride
-        || (isComplete ? (isFailed ? "That didn't finish" : "Done") : (activeStep?.label ?? "Working on it…"));
+        || (isComplete ? (isFailed ? "That didn't finish" : "Done") : (activeStep?.label ?? "Working on it"));
     const headerIcon: StepIcon = isComplete
         ? (isFailed ? "failed" : "done")
         : (activeStep?.icon ?? "thinking");
@@ -91,7 +91,7 @@ export function ProgressIndicator(props: ProgressIndicatorProps) {
                 <div className="gn-progress-header-text">
                     <span className="gn-progress-active-label">
                         {headerLabel}
-                        {activeSub && <span className="gn-progress-sublabel"> ({activeSub})</span>}
+                        {activeSub && <span className="gn-progress-sublabel"> - {activeSub}</span>}
                     </span>
                     <span className="gn-progress-meta">
                         {/* 49.14 — show the step counter only for multi-stage runs.
@@ -99,7 +99,7 @@ export function ProgressIndicator(props: ProgressIndicatorProps) {
                             5-stage pipeline to 1 call) showed "Step 1 of 1" which
                             adds no information; just show the elapsed time. */}
                         {total > 1 && <span className="gn-progress-step-count">Step {stepNumber} of {total}</span>}
-                        {total > 1 && <span className="gn-progress-meta-sep">·</span>}
+                        {total > 1 && <span className="gn-progress-meta-sep">|</span>}
                         <span className="gn-progress-elapsed" aria-label="elapsed time">{fmtElapsed(elapsedMs)}</span>
                     </span>
                 </div>
@@ -125,7 +125,7 @@ export function ProgressIndicator(props: ProgressIndicatorProps) {
                         <span
                             key={chip.id}
                             className={`gn-progress-chip gn-progress-chip--${chip.state}`}
-                            title={chip.elapsedMs ? `${chip.displayName} · ${fmtElapsed(chip.elapsedMs)}` : chip.displayName}
+                            title={chip.elapsedMs ? `${chip.displayName} | ${fmtElapsed(chip.elapsedMs)}` : chip.displayName}
                         >
                             <HelperChipDot state={chip.state} />
                             <span className="gn-progress-chip-name">{chip.displayName}</span>
@@ -142,7 +142,7 @@ export function ProgressIndicator(props: ProgressIndicatorProps) {
                             <span className="gn-progress-step-label">
                                 {s.label}
                                 {s.state === "active" && s.subLabel && (
-                                    <span className="gn-progress-sublabel"> ({s.subLabel})</span>
+                                    <span className="gn-progress-sublabel"> - {s.subLabel}</span>
                                 )}
                             </span>
                             {s.elapsedMs != null && (s.state === "done" || s.state === "failed") && (
@@ -167,9 +167,8 @@ function HelperChipDot(props: { state: ProgressStep["state"] }) {
 }
 
 /**
- * Small SVG glyph for a step. Each icon has its own subtle CSS animation
- * keyed off `gn-progress-glyph--{icon}`. Using a single switch keeps icon
- * additions cheap; adding a glyph is a new case + a new @keyframes block.
+ * Small SVG glyph for the header. Expanded step rows use CSS status markers
+ * instead of tiny decorative glyphs so the timeline reads cleanly in Power BI.
  */
 function StepGlyph(props: { icon: StepIcon; state?: ProgressStep["state"]; animated?: boolean; small?: boolean }) {
     const cls = [
@@ -180,6 +179,10 @@ function StepGlyph(props: { icon: StepIcon; state?: ProgressStep["state"]; anima
         props.state ? `gn-progress-glyph--state-${props.state}` : ""
     ].filter(Boolean).join(" ");
     const size = props.small ? 14 : 20;
+
+    if (props.small) {
+        return <span className={cls} aria-hidden="true" />;
+    }
 
     switch (props.icon) {
         case "warming":

@@ -1049,6 +1049,12 @@
     .gn-progress-bar {
         background: rgba(255, 255, 255, 0.08);
     }
+    .gn-progress-glyph--small.gn-progress-glyph--state-done {
+        box-shadow: inset 0 0 0 3px @gn-dark-surface-raised;
+    }
+    .gn-progress-glyph--small.gn-progress-glyph--state-failed {
+        box-shadow: inset 0 0 0 3px @gn-dark-surface-raised;
+    }
 }
 .gn-insights-suggestions--standalone {
     display: flex;
@@ -8500,8 +8506,8 @@
     animation: gn-progress-fade-in 220ms ease-out;
 }
 
-// Live sub-status in parentheses next to the polished step label —
-// "Spotting trends (Pulling the data…)". Reads as a quieter footnote
+// Live sub-status next to the polished step label —
+// "Spotting trends - Pulling the data". Reads as a quieter footnote
 // so the polished verb stays the marquee.
 .gn-progress-sublabel {
     font-weight: 400;
@@ -8670,11 +8676,40 @@
     transform-origin: 50% 50%;
 }
 
-.gn-progress-glyph--small { width: 14px; height: 14px; }
+.gn-progress-glyph--small {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    color: @gn-accent;
+    background: transparent;
+    border: 2px solid currentColor;
+}
 
 .gn-progress-glyph--state-done    { color: #2e8b57; }
 .gn-progress-glyph--state-failed  { color: @gn-error; }
 .gn-progress-glyph--state-pending { color: @gn-text-muted; opacity: 0.5; }
+
+.gn-progress-glyph--small.gn-progress-glyph--state-active {
+    border-color: rgba(26, 111, 212, 0.22);
+    border-top-color: var(--gn-accent, #1a6fd4);
+}
+
+.gn-progress-glyph--small.gn-progress-glyph--state-pending {
+    border-width: 1.5px;
+    opacity: 0.38;
+}
+
+.gn-progress-glyph--small.gn-progress-glyph--state-done {
+    background: #2e8b57;
+    border-color: #2e8b57;
+    box-shadow: inset 0 0 0 3px @gn-surface;
+}
+
+.gn-progress-glyph--small.gn-progress-glyph--state-failed {
+    background: @gn-error;
+    border-color: @gn-error;
+    box-shadow: inset 0 0 0 3px @gn-surface;
+}
 
 @media (prefers-reduced-motion: no-preference) {
     .gn-progress-glyph--animated.gn-progress-glyph--warming  { animation: gn-progress-spin 2400ms linear infinite; }
@@ -8684,6 +8719,9 @@
     .gn-progress-glyph--animated.gn-progress-glyph--writing  { animation: gn-progress-bob 900ms ease-in-out infinite; }
     .gn-progress-glyph--animated.gn-progress-glyph--calling  { animation: gn-progress-pulse 1300ms ease-in-out infinite; }
     .gn-progress-glyph--animated.gn-progress-glyph--fusing   { animation: gn-progress-spin 1800ms linear infinite; }
+    .gn-progress-glyph--small.gn-progress-glyph--animated.gn-progress-glyph--state-active {
+        animation: gn-progress-spin 900ms linear infinite;
+    }
 }
 
 @keyframes gn-progress-spin {

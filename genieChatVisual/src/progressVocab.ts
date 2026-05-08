@@ -30,9 +30,8 @@ export interface ProgressStep {
     state: StepState;
     /** Wall-clock ms this step took (set when state transitions to done/failed). */
     elapsedMs?: number;
-    /** Optional live sub-status appended in parentheses after the main label
-     *  (e.g. "Spotting trends" + "Pulling the data…" → renders as
-     *  "Spotting trends (Pulling the data…)"). Lets the polished verb stay
+    /** Optional live sub-status appended after the main label
+     *  (e.g. "Spotting trends" + "Pulling the data"). Lets the polished verb stay
      *  the marquee while the underlying Genie poll state is still visible. */
     subLabel?: string;
 }
@@ -47,18 +46,18 @@ export interface HelperChipView {
 }
 
 const PHRASE: Record<string, { label: string; icon: StepIcon }> = {
-    pendingWarehouse:  { label: "Warming up the warehouse…",        icon: "warming"  },
-    fetchingMetadata:  { label: "Reading your data…",               icon: "reading"  },
-    filteringContext:  { label: "Applying your filters…",           icon: "querying" },
-    askingAi:          { label: "Working out the right query…",     icon: "thinking" },
-    generatingSql:     { label: "Preparing the analysis…",          icon: "thinking" },
-    evaluatingSql:     { label: "Checking the analysis…",           icon: "thinking" },
-    executing:         { label: "Pulling the data…",                icon: "querying" },
-    retrying:          { label: "Retrying…",                        icon: "thinking" },
-    waiting:           { label: "Waking up resources…",             icon: "warming"  },
-    working:           { label: "Working on it…",                   icon: "thinking" },
-    connecting:        { label: "Connecting…",                      icon: "calling"  },
-    synthesising:      { label: "Pulling everything together…",     icon: "fusing"   },
+    pendingWarehouse:  { label: "Warming up the warehouse",        icon: "warming"  },
+    fetchingMetadata:  { label: "Reading your data",               icon: "reading"  },
+    filteringContext:  { label: "Applying your filters",           icon: "querying" },
+    askingAi:          { label: "Working out the right query",     icon: "thinking" },
+    generatingSql:     { label: "Preparing the analysis",          icon: "thinking" },
+    evaluatingSql:     { label: "Checking the analysis",           icon: "thinking" },
+    executing:         { label: "Pulling the data",                icon: "querying" },
+    retrying:          { label: "Retrying",                        icon: "thinking" },
+    waiting:           { label: "Waking up resources",             icon: "warming"  },
+    working:           { label: "Working on it",                   icon: "thinking" },
+    connecting:        { label: "Connecting",                      icon: "calling"  },
+    synthesising:      { label: "Pulling everything together",     icon: "fusing"   },
     completed:         { label: "Done",                             icon: "done"     },
     failed:            { label: "That didn't work",                 icon: "failed"   },
     cancelled:         { label: "Cancelled",                        icon: "failed"   }
@@ -90,13 +89,13 @@ export function describeGenieStatus(status: string | null | undefined): { label:
 }
 
 /**
- * Map an AI Insights stage title (HEADLINE / KPI SNAPSHOT / TRENDS / …) to
+ * Map an AI Insights stage title (HEADLINE / KPI SNAPSHOT / TRENDS / etc.) to
  * friendly active-step text + icon. Falls back to title-case of the input
  * for unknown stages so a future stage isn't silently invisible.
  */
 export function describeInsightsStage(title: string | null | undefined): { label: string; icon: StepIcon } {
     const t = String(title || "").trim().toLowerCase();
-    if (!t) return { label: "Working on it…", icon: "thinking" };
+    if (!t) return { label: "Working on it", icon: "thinking" };
 
     // Single-stage chip / custom-prompt overrides ("Adjust summary" buttons).
     // Match these FIRST — they use verb-leading labels ("Highlight risks",
@@ -127,7 +126,7 @@ export type SupervisorStage = "fanOut" | "helperRun" | "synthesis" | "done" | "f
 
 /**
  * Friendly text for supervisor-stage transitions. helperCount is used to
- * pluralise "Calling on 3 helpers…" vs "Calling on the helper…". The
+ * pluralise "Calling on 3 helpers" vs "Calling on the helper". The
  * helperRun phrase needs displayName + dataDomain from profile metadata
  * (Phase 4) — pass them via formatHelperRunLabel.
  */
@@ -138,12 +137,12 @@ export function describeSupervisorStage(
     switch (stage) {
         case "fanOut": {
             const n = helperCount ?? 0;
-            if (n <= 0) return { label: "Calling on the helpers…", icon: "calling" };
-            if (n === 1) return { label: "Calling on the helper…", icon: "calling" };
-            return { label: `Calling on ${n} helpers…`, icon: "calling" };
+            if (n <= 0) return { label: "Calling on the helpers", icon: "calling" };
+            if (n === 1) return { label: "Calling on the helper", icon: "calling" };
+            return { label: `Calling on ${n} helpers`, icon: "calling" };
         }
-        case "helperRun":  return { label: "A helper is checking the data…", icon: "querying" };
-        case "synthesis":  return { label: "Pulling everything together…",   icon: "fusing"   };
+        case "helperRun":  return { label: "A helper is checking the data", icon: "querying" };
+        case "synthesis":  return { label: "Pulling everything together",   icon: "fusing"   };
         case "done":       return { label: "Done",                            icon: "done"     };
         case "failed":     return { label: "Synthesis failed",                icon: "failed"   };
     }
@@ -151,7 +150,7 @@ export function describeSupervisorStage(
 
 /**
  * Pick an icon for a friendly progress label that's already been rendered
- * to user-facing text (e.g. "Analysing your data…" stored on a chat
+ * to user-facing text (e.g. "Analysing your data" stored on a chat
  * message's currentStatus). Looks for verb / noun cues; falls back to the
  * generic "thinking" wand. Used by chat surfaces where the raw Genie
  * status enum is no longer accessible at render time.
@@ -184,7 +183,7 @@ export function inferIconFromLabel(label: string | null | undefined): StepIcon {
 export function formatHelperRunLabel(displayName: string | null | undefined, dataDomain: string | null | undefined): string {
     const name = (displayName || "").trim() || "Helper";
     const domain = (dataDomain || "").trim() || "the data";
-    return `${name} is checking ${domain}…`;
+    return `${name} is checking ${domain}`;
 }
 
 /**

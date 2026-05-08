@@ -20,6 +20,14 @@
 
 ---
 
+### 🟢 Session 73 close (2026-05-08) — Progress indicator polish
+
+| ID | Title | Status |
+|---|---|---|
+| **PROGRESS-INDICATOR-GLYPH-POLISH** | Replaced decorative expanded-progress glyphs with CSS status markers and cleaned active spinner wording to avoid unclear special characters. | 🟢 Closed |
+
+---
+
 ### 🟢 Session 72 close (2026-05-08) — Setup readability and professional visual polish
 
 | ID | Title | Status |

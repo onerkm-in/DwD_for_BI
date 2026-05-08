@@ -15,6 +15,17 @@
 
 ---
 
+### Session 73 — Progress indicator polish
+
+**Summary:** Polished the AI Insights / Chat progress indicator after user feedback that the expanded spinner/timeline showed decorative special characters. The progress surface now uses plain wording and CSS status markers so it reads cleaner in Power BI.
+
+- **[UPDATED]** `genieChatVisual/src/progressIndicator.tsx` — expanded step rows now render CSS-drawn status markers instead of tiny SVG/glyph icons; live sub-status uses a plain hyphen separator and the step counter uses `|`.
+- **[UPDATED]** `genieChatVisual/src/progressVocab.ts` and `genieChatVisual/src/visual.tsx` — progress/status labels now avoid ellipsis characters and approximate-symbol wording in the active spinner surfaces.
+- **[UPDATED]** `genieChatVisual/style/visual.less` — added active/pending/done/failed CSS marker states, including dark-mode parity for completed and failed markers.
+- **[OPS]** Validation: `npm.cmd test -- progressVocab visualHelpers` PASS (246 tests); `npm.cmd run typecheck` PASS.
+
+---
+
 ### Session 72 — Setup readability and professional visual polish
 
 **Summary:** Polished the Developer Tools Setup page for readability after user feedback that the page looked dense and visually hard to read. The pass keeps the existing progressive-disclosure behavior, SQL discipline, and AI-assisted/manual/preset separation, but makes the form hierarchy and controls feel more professional.

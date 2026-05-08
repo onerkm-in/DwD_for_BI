@@ -97,7 +97,7 @@ describe("describeSupervisorStage — friendly text for supervisor flow", () => 
     it("pluralises fan-out helper count", () => {
         expect(describeSupervisorStage("fanOut", 0).label).toMatch(/the helpers/);
         expect(describeSupervisorStage("fanOut", 1).label).toMatch(/the helper/);
-        expect(describeSupervisorStage("fanOut", 4).label).toBe("Calling on 4 helpers…");
+        expect(describeSupervisorStage("fanOut", 4).label).toBe("Calling on 4 helpers");
     });
 
     it("synthesis stage uses 'pulling everything together'", () => {
@@ -122,19 +122,19 @@ describe("describeSupervisorStage — friendly text for supervisor flow", () => 
 });
 
 describe("formatHelperRunLabel — uses profile displayName + dataDomain", () => {
-    it("composes 'Sales helper is checking sales data…'", () => {
+    it("composes 'Sales helper is checking sales data'", () => {
         expect(formatHelperRunLabel("Sales helper", "sales data"))
-            .toBe("Sales helper is checking sales data…");
+            .toBe("Sales helper is checking sales data");
     });
 
     it("falls back to generic phrase when displayName is missing", () => {
         expect(formatHelperRunLabel("", "customer data"))
-            .toBe("Helper is checking customer data…");
+            .toBe("Helper is checking customer data");
     });
 
     it("falls back to generic data domain when missing", () => {
         expect(formatHelperRunLabel("Ops helper", ""))
-            .toBe("Ops helper is checking the data…");
+            .toBe("Ops helper is checking the data");
     });
 
     it("never leaks the phrase 'Genie space' even if upstream metadata uses it", () => {
@@ -175,17 +175,17 @@ describe("describeGenieStatus — extended Genie statuses (IDEA-020 Phase 3)", (
 
 describe("inferIconFromLabel — pick a glyph for already-friendly chat status text", () => {
     it.each([
-        ["Warming up the warehouse…",     "warming"],
-        ["Reading your data…",            "reading"],
-        ["Applying your filters…",        "querying"],
-        ["Pulling the data…",             "querying"],
-        ["Working out the right query…",  "thinking"],
-        ["Preparing the analysis…",       "thinking"],
-        ["Checking the analysis…",        "thinking"],
+        ["Warming up the warehouse",      "warming"],
+        ["Reading your data",             "reading"],
+        ["Applying your filters",         "querying"],
+        ["Pulling the data",              "querying"],
+        ["Working out the right query",   "thinking"],
+        ["Preparing the analysis",        "thinking"],
+        ["Checking the analysis",         "thinking"],
         ["Recommending next actions",     "writing"],
         ["Drafting an executive summary", "writing"],
-        ["Connecting…",                   "calling"],
-        ["Pulling everything together…",  "fusing"],
+        ["Connecting",                    "calling"],
+        ["Pulling everything together",   "fusing"],
         ["Done",                          "done"],
         ["That didn't work",              "failed"],
         ["Cancelled",                     "failed"]
