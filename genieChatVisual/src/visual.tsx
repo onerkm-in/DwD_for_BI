@@ -3425,172 +3425,24 @@ function App(props: AppProps) {
                                 >
                                     {copiedFlash["insights"] ? "✓" : "📋"}
                                 </button>
-                                {/* IDEA-044 Phase 2 — unified "Export ▾" dropdown
-                                    that replaces the Wave 30 cycle 6 hidden CSV slot.
-                                    PNG (html2canvas) + Excel (SheetJS) + CSV; both
-                                    chunks are lazy-loaded inside the click handler so
-                                    the main .pbiviz bundle stays at ~243 KB. CSV /
-                                    Excel options grey out automatically when the
-                                    Insights output has no pipe-table (the typical
-                                    HEADLINE / TRENDS prose-only case); PNG always
-                                    works once the run completes. */}
-                                {(() => {
-                                    const exportBody = insightsResult?.content || "";
-                                    const tables = exportBody ? extractAllPipeTables(exportBody) : [];
-                                    const exportState = computeDisabledState({
-                                        insightsBusy,
-                                        hasContent: !!exportBody.trim(),
-                                        hasTable: tables.length > 0,
-                                    });
-                                    const exportCtx = {
-                                        body: exportBody,
-                                        spaceId: activeSpace?.genieConfig.spaceId || activeSpaceKey || "insights",
-                                        spaceLabel: activeSpace?.label,
-                                        question: insightsCustomPrompt || props.settings.insightsPrompt,
-                                        sourceLabel: activeSpace?.genieConfig.assistantProfile || props.settings.assistantProfile || "default",
-                                        generatedAt: insightsGeneratedAt ?? Date.now(),
-                                    };
-                                    const handleExport = async (kind: "png" | "excel" | "csv") => {
-                                        setExportError("");
-                                        setExportBusy(kind);
-                                        setExportMenuOpen(false);
-                                        try {
-                                            if (kind === "png") {
-                                                const node = document.querySelector(".gn-insights-content") as HTMLElement | null;
-                                                const ok = await exportInsightsPng(node, exportCtx);
-                                                if (!ok) setExportError("Nothing to capture yet.");
-                                                else logSession("INFO", "AI Insights exported as PNG.");
-                                            } else if (kind === "excel") {
-                                                const ok = await exportInsightsExcel(exportCtx);
-                                                if (!ok) setExportError("No data tables to export.");
-                                                else logSession("INFO", `AI Insights exported as Excel (${tables.length} sheet${tables.length === 1 ? "" : "s"}).`);
-                                            } else {
-                                                const ok = exportInsightsCsv(exportCtx);
-                                                if (!ok) setExportError("No data tables to export.");
-                                                else logSession("INFO", "AI Insights exported as CSV.");
-                                            }
-                                        } catch (e) {
-                                            if (e instanceof LazyLoadError) {
-                                                // Cycle 18 — honest, actionable wording. The "check your
-                                                // network" phrasing was misleading: the chunk is blocked
-                                                // by the Power BI Desktop visual sandbox, not by the
-                                                // user's connection. Set the sticky flag so PNG / Excel
-                                                // are disabled in the menu from now on (until visual
-                                                // reload), and point the viewer at the alternatives that
-                                                // actually work in Desktop: Copy 📋 (markdown) and CSV.
-                                                markLazyExportBlocked();
-                                                setExportError(
-                                                    "PBI Desktop's sandbox blocks the PNG / Excel export library. " +
-                                                    "Open the report in Power BI Service for those formats, or use the Copy 📋 button (markdown) / CSV here in Desktop."
-                                                );
-                                                logSession("WARN", `Export lazy-load failed for ${e.module} (sandbox-blocked; PNG + Excel disabled for the rest of this session).`);
-                                            } else {
-                                                setExportError("Export failed — see browser console.");
-                                                logSession("ERROR", `Export failed: ${e instanceof Error ? e.message : String(e)}`);
-                                                console.warn("[export]", e);
-                                            }
-                                        } finally {
-                                            setExportBusy("");
-                                        }
-                                    };
-                                    return (
-                                        <div
-                                            className="gn-export-menu gn-export-skip"
-                                            ref={exportMenuRef}
-                                            style={{ position: "relative", display: "inline-flex" }}
-                                        >
-                                            <button
-                                                type="button"
-                                                className={`gn-pill gn-pill--compact${exportMenuOpen ? " gn-pill--active" : ""}`}
-                                                disabled={exportState.triggerDisabled || !!exportBusy}
-                                                title={exportState.triggerTitle}
-                                                aria-haspopup="menu"
-                                                aria-expanded={exportMenuOpen}
-                                                aria-label="Export AI Insights"
-                                                onClick={() => setExportMenuOpen(v => !v)}
-                                            >
-                                                {exportBusy ? "⏳ " : "⤓ "}Export {exportMenuOpen ? "▴" : "▾"}
-                                            </button>
-                                            {exportMenuOpen && (
-                                                <div className="gn-export-menu-pop" role="menu" aria-label="Export format">
-                                                    {/* Cycle 19 — when the sandbox-blocked flag is on,
-                                                        OMIT the PNG and Excel rows entirely. The
-                                                        pre-warm probe in the useEffect above runs the
-                                                        moment the user lands on the Insights tab, so
-                                                        by the time they open this menu we already know
-                                                        whether the host can load lazy chunks. In Power
-                                                        BI Desktop the menu shows only CSV (with a
-                                                        small footnote explaining the missing options);
-                                                        in Service / Web both rows render as before. */}
-                                                    {!lazyExportBlocked && (
-                                                        <>
-                                                            <button
-                                                                type="button"
-                                                                role="menuitem"
-                                                                className="gn-export-menu-item"
-                                                                disabled={exportState.pngDisabled}
-                                                                title={exportState.pngTitle}
-                                                                onClick={() => handleExport("png")}
-                                                            >
-                                                                <span className="gn-export-menu-item-icon" aria-hidden="true">🖼</span>
-                                                                <span className="gn-export-menu-item-label">Save as PNG</span>
-                                                                <span className="gn-export-menu-item-hint">Image · 2× retina</span>
-                                                            </button>
-                                                            <button
-                                                                type="button"
-                                                                role="menuitem"
-                                                                className="gn-export-menu-item"
-                                                                disabled={exportState.excelDisabled}
-                                                                title={exportState.excelTitle}
-                                                                onClick={() => handleExport("excel")}
-                                                            >
-                                                                <span className="gn-export-menu-item-icon" aria-hidden="true">📊</span>
-                                                                <span className="gn-export-menu-item-label">Save as Excel</span>
-                                                                <span className="gn-export-menu-item-hint">
-                                                                    {tables.length > 0
-                                                                        ? `${tables.length} sheet${tables.length === 1 ? "" : "s"} + provenance`
-                                                                        : "No tables found"}
-                                                                </span>
-                                                            </button>
-                                                        </>
-                                                    )}
-                                                    <button
-                                                        type="button"
-                                                        role="menuitem"
-                                                        className="gn-export-menu-item"
-                                                        disabled={exportState.csvDisabled}
-                                                        title={exportState.csvTitle}
-                                                        onClick={() => handleExport("csv")}
-                                                    >
-                                                        <span className="gn-export-menu-item-icon" aria-hidden="true">📄</span>
-                                                        <span className="gn-export-menu-item-label">Save as CSV</span>
-                                                        <span className="gn-export-menu-item-hint">First table only</span>
-                                                    </button>
-                                                    {/* Cycle 19 — explain WHY this menu has only CSV
-                                                        when running in PBI Desktop. Use Copy 📋 in
-                                                        the toolbar for markdown, or open the report
-                                                        in PBI Service for PNG / Excel. */}
-                                                    {lazyExportBlocked && (
-                                                        <div className="gn-export-menu-footnote" role="note">
-                                                            PNG &amp; Excel run in Power BI Service / Web only.
-                                                            Use <strong>📋 Copy</strong> for markdown here.
-                                                        </div>
-                                                    )}
-                                                </div>
-                                            )}
-                                            {exportError && (
-                                                <span
-                                                    className="gn-export-menu-error"
-                                                    role="status"
-                                                    aria-live="polite"
-                                                    title={exportError}
-                                                >
-                                                    {exportError}
-                                                </span>
-                                            )}
-                                        </div>
-                                    );
-                                })()}
+                                {/* Cycle 26 — global "Export ▾" dropdown removed
+                                    along with the per-section kebab ⋮ menus.
+                                    The toolbar Copy 📋 button (above) still
+                                    captures the entire briefing as markdown,
+                                    which covers the "save it for later" case
+                                    without per-format chrome. PNG / Excel /
+                                    CSV exports were available; if any of
+                                    those are needed in future, prefer the
+                                    Power BI Service-side native export
+                                    (File → Export to PowerPoint / Analyze
+                                    in Excel) which doesn't pay our 350 KB
+                                    .pbiviz cap or the lazy-chunk sandbox
+                                    tax. The lazy-chunk pre-warm probe stays
+                                    in place (the flag is consumed by the
+                                    section pickers' `</> SQL` gating
+                                    indirectly via the same useEffect tree)
+                                    so a future re-add doesn't have to
+                                    rediscover the sandbox-blocked truth. */}
                                 {/* Wave 37 (rev'd post-cycle 16) — viewer-side
                                     section picker, now SCOPED to author-defined
                                     custom sections only. Universal stages
@@ -7205,50 +7057,23 @@ function renderInsightsProvenance(options?: InsightsRenderOptions): React.ReactN
  */
 function InsightsSectionHeader(props: {
     title: string;
-    body: string;
     sql?: string;
     canShowSql: boolean;
     showingSql: boolean;
     onToggleSql: () => void;
-    lazyExportBlocked: boolean;
-    onExport: (kind: "md" | "csv" | "excel" | "png", node: HTMLElement | null) => void;
 }): React.ReactElement {
-    const [menuOpen, setMenuOpen] = React.useState(false);
-    const menuRef = React.useRef<HTMLDivElement | null>(null);
-    // Resolve the parent <section.gn-insights-section> at click time so
-    // the PNG export can screenshot the whole card (header + body + SQL
-    // panel if shown) without us having to thread a ref down from the
-    // outer renderInsightsSections function.
-    const findSectionNode = (): HTMLElement | null => {
-        const root = menuRef.current;
-        if (!root) return null;
-        return root.closest("section.gn-insights-section") as HTMLElement | null;
-    };
-    React.useEffect(() => {
-        if (!menuOpen) return;
-        const onDocClick = (e: MouseEvent) => {
-            const root = menuRef.current;
-            if (root && !root.contains(e.target as Node)) setMenuOpen(false);
-        };
-        const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setMenuOpen(false); };
-        document.addEventListener("click", onDocClick);
-        document.addEventListener("keydown", onKey);
-        return () => {
-            document.removeEventListener("click", onDocClick);
-            document.removeEventListener("keydown", onKey);
-        };
-    }, [menuOpen]);
-    // The kebab popover offers Copy markdown unconditionally + CSV / Excel
-    // when the section's body contains at least one pipe-table + PNG when
-    // the host can load lazy chunks. extractFirstPipeTable is the same
-    // detector the global Export menu uses, so behaviour stays consistent.
-    const hasTable = !!extractFirstPipeTable(props.body);
+    // Cycle 26 — kebab ⋮ export menu removed alongside the global Export
+    // dropdown. The header now hosts only the section title + an optional
+    // `</> SQL` toggle (gated by canShowSql AND availability of stage SQL
+    // for the section's title). Authors who need to export a particular
+    // section should use the toolbar Copy 📋 button (full briefing) or
+    // Power BI's native data export at the report level.
     const sqlAvailable = props.canShowSql && !!props.sql;
     return (
         <div className="gn-insights-section-head gn-export-skip">
             {props.title && <h3 className="gn-insights-section-title">{props.title}</h3>}
-            <div className="gn-insights-section-actions">
-                {sqlAvailable && (
+            {sqlAvailable && (
+                <div className="gn-insights-section-actions">
                     <button
                         type="button"
                         className={`gn-pill gn-pill--compact${props.showingSql ? " gn-pill--active" : ""}`}
@@ -7259,82 +7084,8 @@ function InsightsSectionHeader(props: {
                     >
                         <span aria-hidden="true">&lt;/&gt; </span>SQL
                     </button>
-                )}
-                <div
-                    className="gn-insights-section-menu"
-                    ref={menuRef}
-                    style={{ position: "relative", display: "inline-flex" }}
-                >
-                    <button
-                        type="button"
-                        className={`gn-pill gn-pill--compact gn-pill--icon-only${menuOpen ? " gn-pill--active" : ""}`}
-                        onClick={() => setMenuOpen(v => !v)}
-                        title="Export this section"
-                        aria-haspopup="menu"
-                        aria-expanded={menuOpen}
-                        aria-label={`Export ${props.title || "section"}`}
-                    >
-                        <span aria-hidden="true">⋮</span>
-                    </button>
-                    {menuOpen && (
-                        <div className="gn-insights-section-menu-pop" role="menu" aria-label={`Export options for ${props.title || "section"}`}>
-                            <button
-                                type="button"
-                                role="menuitem"
-                                className="gn-export-menu-item"
-                                onClick={() => { props.onExport("md", findSectionNode()); setMenuOpen(false); }}
-                            >
-                                <span className="gn-export-menu-item-icon" aria-hidden="true">📋</span>
-                                <span className="gn-export-menu-item-label">Copy as markdown</span>
-                                <span className="gn-export-menu-item-hint">Clipboard · with provenance</span>
-                            </button>
-                            <button
-                                type="button"
-                                role="menuitem"
-                                className="gn-export-menu-item"
-                                disabled={!hasTable}
-                                title={hasTable ? "" : "This section has no data table"}
-                                onClick={() => { props.onExport("csv", findSectionNode()); setMenuOpen(false); }}
-                            >
-                                <span className="gn-export-menu-item-icon" aria-hidden="true">📄</span>
-                                <span className="gn-export-menu-item-label">Save as CSV</span>
-                                <span className="gn-export-menu-item-hint">{hasTable ? "First table" : "No tables found"}</span>
-                            </button>
-                            {!props.lazyExportBlocked && (
-                                <>
-                                    <button
-                                        type="button"
-                                        role="menuitem"
-                                        className="gn-export-menu-item"
-                                        disabled={!hasTable}
-                                        title={hasTable ? "" : "This section has no data table"}
-                                        onClick={() => { props.onExport("excel", findSectionNode()); setMenuOpen(false); }}
-                                    >
-                                        <span className="gn-export-menu-item-icon" aria-hidden="true">📊</span>
-                                        <span className="gn-export-menu-item-label">Save as Excel</span>
-                                        <span className="gn-export-menu-item-hint">{hasTable ? "Tables + provenance sheet" : "No tables found"}</span>
-                                    </button>
-                                    <button
-                                        type="button"
-                                        role="menuitem"
-                                        className="gn-export-menu-item"
-                                        onClick={() => { props.onExport("png", findSectionNode()); setMenuOpen(false); }}
-                                    >
-                                        <span className="gn-export-menu-item-icon" aria-hidden="true">🖼</span>
-                                        <span className="gn-export-menu-item-label">Save as PNG</span>
-                                        <span className="gn-export-menu-item-hint">Image of this card · 2× retina</span>
-                                    </button>
-                                </>
-                            )}
-                            {props.lazyExportBlocked && (
-                                <div className="gn-export-menu-footnote" role="note">
-                                    PNG &amp; Excel run in Power BI Service / Web only.
-                                </div>
-                            )}
-                        </div>
-                    )}
                 </div>
-            </div>
+            )}
         </div>
     );
 }
@@ -7409,13 +7160,10 @@ function renderInsightsSections(content: string, options?: InsightsRenderOptions
                     >
                         <InsightsSectionHeader
                             title={s.title}
-                            body={s.body}
                             sql={sectionSql}
                             canShowSql={options?.canShowSql ?? false}
                             showingSql={showingSql}
                             onToggleSql={() => options?.onToggleSectionSql?.(s.title)}
-                            lazyExportBlocked={options?.lazyExportBlocked ?? false}
-                            onExport={(kind, node) => options?.onSectionExport?.(s.title, s.body, kind, node)}
                         />
                         <div className="gn-insights-section-body">{renderSectionBody(s.body, s.title, options)}</div>
                         {/* Cycle 20 — inline SQL panel for this section. Rendered
