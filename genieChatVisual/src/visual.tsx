@@ -906,23 +906,20 @@ function App(props: AppProps) {
         return `${spaceId}|${profile}`;
     }, [activeSpace?.genieConfig.spaceId, activeSpace?.genieConfig.assistantProfile, activeSpaceKey, props.settings.assistantProfile]);
 
-    // Wave 37 — list of all section titles available for viewer toggling.
-    // Universal stages first, then author-defined custom sections (AI + SQL)
-    // in render order. Sections with `userToggleable: false` are omitted from
-    // the picker. HEADLINE defaults to lockedOn=true (executive lede must
-    // stay visible).
+    // Wave 37 (rev'd post-cycle 16) — viewer popover lists ONLY author-defined
+    // custom sections (Setup → Section A → "Custom AI Insights sections (JSON)").
+    // Universal stages (HEADLINE / KPI SNAPSHOT / TRENDS / RISKS / OPPORTUNITIES
+    // / RECOMMENDED ACTIONS) are author-controlled in Setup → Section A toggles
+    // and never appear in the viewer popover — having them in two places (Setup
+    // toggles AND viewer checkboxes) was confusing and the per-tab toolbar was
+    // getting crowded. Custom sections marked `userToggleable: false` are also
+    // omitted; `lockedOn: true` renders as a disabled, always-checked row.
+    // The `availableSections.length > 0` gate at the popover render site means
+    // when an author has not configured any custom sections the Customize
+    // button is invisible — no UI weight when not relevant.
     const availableSections = useMemo(() => {
         type Row = { title: string; lockedOn: boolean };
         const rows: Row[] = [];
-        const universal: Row[] = [
-            { title: "HEADLINE", lockedOn: true },
-            { title: "KPI SNAPSHOT", lockedOn: false },
-            { title: "TRENDS", lockedOn: false },
-            { title: "RISKS", lockedOn: false },
-            { title: "OPPORTUNITIES", lockedOn: false },
-            { title: "RECOMMENDED ACTIONS", lockedOn: false },
-        ];
-        rows.push(...universal);
         try {
             const customs = parseCustomSections(props.settings.insightsCustomSections || "");
             for (const c of customs) {
@@ -933,8 +930,8 @@ function App(props: AppProps) {
                 });
             }
         } catch { /* parseCustomSections never throws — defensive only */ }
-        // De-dupe by title (custom sections that collide with a universal name
-        // win the lockedOn flag if they explicitly set it).
+        // De-dupe by title (later-defined custom sections that collide with an
+        // earlier name win the lockedOn flag if they explicitly set it).
         const seen = new Map<string, Row>();
         for (const r of rows) {
             if (!r.title) continue;
@@ -945,10 +942,25 @@ function App(props: AppProps) {
         return Array.from(seen.values());
     }, [props.settings.insightsCustomSections]);
 
+    // Universal stage titles render unconditionally — the post-cycle-16 popover
+    // scope-down means viewers can't hide them. Anything in this list is added
+    // to `currentVisibleTitles` whenever a stored preference exists so a stale
+    // pre-revision localStorage entry that excluded a universal title can
+    // never accidentally hide it.
+    const UNIVERSAL_INSIGHTS_TITLES = useMemo<readonly string[]>(() => [
+        "HEADLINE",
+        "KPI SNAPSHOT",
+        "TRENDS",
+        "RISKS",
+        "OPPORTUNITIES",
+        "RECOMMENDED ACTIONS",
+    ], []);
+
     // Wave 37 — current visibility set, recomputed when the viewer toggles
     // a checkbox or resets. `null` = no stored preference (caller renders
-    // everything). Locked sections are always added back so a stale stored
-    // entry can never hide them.
+    // everything). Locked custom sections + ALL universal stages are always
+    // added back so a stale stored entry can never hide author-controlled
+    // content.
     const currentVisibleTitles = useMemo<Set<string> | null>(() => {
         void visibilityVersion;
         const stored = getStoredVisibility(viewerReportKey);
@@ -956,8 +968,9 @@ function App(props: AppProps) {
         for (const row of availableSections) {
             if (row.lockedOn) stored.add(row.title);
         }
+        for (const t of UNIVERSAL_INSIGHTS_TITLES) stored.add(t);
         return stored;
-    }, [viewerReportKey, visibilityVersion, availableSections]);
+    }, [viewerReportKey, visibilityVersion, availableSections, UNIVERSAL_INSIGHTS_TITLES]);
 
     const toggleSectionVisibility = useCallback((title: string) => {
         const upper = title.trim().toUpperCase();
@@ -3301,20 +3314,23 @@ function App(props: AppProps) {
                                         </div>
                                     );
                                 })()}
-                                {/* Wave 37 — viewer-side AI Insights section picker.
-                                    A "Customize ⚙" pill opens a popover listing every
-                                    section the author exposed (universal stages +
-                                    custom AI/SQL sections, minus those marked
-                                    `userToggleable: false`). Locked sections
-                                    (`lockedOn: true`) render as disabled, always-checked
-                                    rows. The viewer's choice is persisted per-report
-                                    (spaceId|assistantProfile) in localStorage and falls
-                                    back to in-memory on quota / private-mode failure.
-                                    The pipeline still RUNS the AI prompt for hidden
-                                    sections so toggling them back on is instant.
-                                    Render is gated on availableSections.length so an
-                                    edge-case "no sections at all" install doesn't
-                                    surface an empty popover. */}
+                                {/* Wave 37 (rev'd post-cycle 16) — viewer-side
+                                    section picker, now SCOPED to author-defined
+                                    custom sections only. Universal stages
+                                    (HEADLINE / KPI SNAPSHOT / TRENDS / RISKS /
+                                    OPPORTUNITIES / RECOMMENDED ACTIONS) are
+                                    author-controlled in Setup → Section A — they
+                                    do NOT appear in this popover. The picker is
+                                    rendered as an ICON-ONLY ⚙ pill to keep the
+                                    Insights toolbar compact when both this
+                                    button and the per-tab Adjust / Export /
+                                    Refresh controls are visible. The
+                                    `availableSections.length > 0` gate means
+                                    when an author has not configured any custom
+                                    sections the button is invisible — no UI
+                                    weight when not relevant. The pipeline still
+                                    RUNS the AI prompt for hidden custom sections
+                                    so toggling them back on is instant. */}
                                 {availableSections.length > 0 && (
                                     <div
                                         className="gn-customize-menu gn-export-skip"
@@ -3324,24 +3340,24 @@ function App(props: AppProps) {
                                         <button
                                             type="button"
                                             ref={customizeTriggerRef}
-                                            className={`gn-pill gn-pill--compact${customizeOpen ? " gn-pill--active" : ""}`}
+                                            className={`gn-pill gn-pill--compact gn-pill--icon-only${customizeOpen ? " gn-pill--active" : ""}`}
                                             disabled={insightsBusy && !insightsResult?.content}
-                                            title="Show or hide AI Insights sections"
+                                            title="Show or hide author-defined custom sections"
                                             aria-haspopup="dialog"
                                             aria-expanded={customizeOpen}
-                                            aria-label="Customize visible AI Insights sections"
+                                            aria-label="Show or hide author-defined custom sections"
                                             onClick={() => setCustomizeOpen(v => !v)}
                                         >
-                                            <span aria-hidden="true">⚙ </span>Customize {customizeOpen ? "▴" : "▾"}
+                                            <span aria-hidden="true">⚙</span>
                                         </button>
                                         {customizeOpen && (
                                             <div
                                                 className="gn-customize-menu-pop"
                                                 role="dialog"
-                                                aria-label="Customize visible AI Insights sections"
+                                                aria-label="Show or hide author-defined custom sections"
                                             >
                                                 <div className="gn-customize-menu-header">
-                                                    Show / hide sections
+                                                    Show / hide custom sections
                                                 </div>
                                                 <div className="gn-customize-menu-list">
                                                     {availableSections.map(row => {
@@ -3390,7 +3406,7 @@ function App(props: AppProps) {
                                                         onClick={() => {
                                                             resetSectionVisibility();
                                                         }}
-                                                        title="Restore the author's default — all sections visible"
+                                                        title="Restore the author's default — all custom sections visible"
                                                     >
                                                         Reset to defaults
                                                     </button>

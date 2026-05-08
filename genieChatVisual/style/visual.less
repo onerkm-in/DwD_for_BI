@@ -7769,6 +7769,20 @@
     border-color: @gn-accent;
     color: @gn-accent;
 }
+/* Wave 37 (rev'd post-cycle 16) — icon-only pill variant.
+   Used by the AI Insights "Customize ⚙" trigger so the per-tab
+   toolbar (Adjust / Export / Customize / Refresh) does not
+   crowd the header when both AI Insights and Chat tabs are
+   visible. Square aspect, generous tap target, screen-reader
+   label is on the button (aria-label) since the visible glyph
+   is a decorative ⚙. */
+.gn-pill--icon-only {
+    padding: 3px 8px;
+    min-width: 28px;
+    text-align: center;
+    line-height: 1.4;
+    font-size: 13px;
+}
 .gn-pill--primary {
     background: @gn-accent;
     color: #fff;

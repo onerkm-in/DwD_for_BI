@@ -1,11 +1,14 @@
 /**
- * insightsSectionVisibility.ts — Wave 37
+ * insightsSectionVisibility.ts — Wave 37 (rev'd post-cycle 16)
  *
- * Viewer-side AI Insights section visibility persistence. Today's authoring
- * model (Setup → Section A → Custom AI Insights Sections JSON) puts the
- * author in full control. Wave 37 layers a viewer preference on top: viewers
- * tick / untick sections in a "Customize ⚙" popover and the choice persists
- * in localStorage per `(spaceId | assistantProfile)` report key.
+ * Viewer-side AI Insights section visibility persistence, SCOPED to
+ * author-defined custom sections only. Today's authoring model puts the
+ * author in full control of the universal stages (HEADLINE / KPI SNAPSHOT /
+ * TRENDS / RISKS / OPPORTUNITIES / RECOMMENDED ACTIONS) via Setup → Section
+ * A toggles. Custom sections, defined in Setup → Section A → "Custom AI
+ * Insights sections (JSON)", are the only thing this module's popover
+ * surfaces to viewers. Choices persist in localStorage per
+ * `(spaceId | assistantProfile)` report key.
  *
  * Design contract:
  *   • Default = all sections visible. localStorage stores ONLY the set of
@@ -14,6 +17,10 @@
  *     CURRENTLY VISIBLE section titles, computed against an "all visible"
  *     baseline). When localStorage is empty for a report, the helper
  *     returns null so callers know to fall back to "show everything".
+ *   • Universal stage titles are always added back into the live visibility
+ *     set by the caller (`visual.tsx` `currentVisibleTitles` useMemo),
+ *     regardless of what the stored state says. A viewer's stored entry
+ *     can never accidentally hide an author-controlled universal stage.
  *   • The helper is XHR-free + framework-free — no React, no proxy. Pure
  *     localStorage round-trip with an in-memory fallback for private mode /
  *     quota errors so the UI still works for the session.
