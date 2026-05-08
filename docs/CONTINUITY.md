@@ -20,6 +20,15 @@
 
 ---
 
+### 🟢 Session 75 close (2026-05-08) — Beast-mode cleanup pass
+
+| ID | Title | Status |
+|---|---|---|
+| **BEAST-MODE-LINT-CLEANUP** | Removed the last visual-side `Math.random()` request ID path and deleted unused placeholder tab components so the source tree does not carry scaffold-only production files. | 🟢 Closed |
+| **METRIC-RULE-FORM-POLISH** | Replaced symbol-heavy metric-rule editor copy with plain professional wording for quick paste, AI suggestion, threshold labels, remove action, and generated preview summaries. | 🟢 Closed |
+
+---
+
 ### 🟢 Session 74 close (2026-05-08) — Progress streaming clarity + E2E quality loop
 
 | ID | Title | Status |

@@ -1,5 +1,5 @@
 /**
- * metricRuleForm.tsx — Wave 40
+ * metricRuleForm.tsx - Wave 40
  *
  * Form-first editor for metric direction rules. Replaces the dual-textarea
  * UX (free-text rules + structured JSON map kept in sync via a one-way
@@ -46,11 +46,11 @@ import {
 export interface MetricRuleFormProps {
     rules: MetricRule[];
     onChange: (rules: MetricRule[]) => void;
-    /** Optional — fires after every change with the derived prose. */
+    /** Optional: fires after every change with the derived prose. */
     onProseDerived?: (prose: string) => void;
-    /** Optional — fires after every change with the derived JSON. */
+    /** Optional: fires after every change with the derived JSON. */
     onJsonDerived?: (json: string) => void;
-    /** Optional — when set, the "⚙ Suggest from data" button is rendered.
+    /** Optional: when set, the "Suggest from data" button is rendered.
      *  Wave 41 cycle 12: now accepts a Promise return so the host can call
      *  the proxy /insights/suggest-metric-rules route for a single metric.
      *  Sync return (Wave 40 stub) is still supported for backward compat. */
@@ -58,7 +58,7 @@ export interface MetricRuleFormProps {
         | MetricRule
         | undefined
         | Promise<MetricRule | undefined>;
-    /** Optional — disables editing (read-only preview). */
+    /** Optional: disables editing (read-only preview). */
     readOnly?: boolean;
 }
 
@@ -114,8 +114,8 @@ export function MetricRuleForm(props: MetricRuleFormProps) {
         setPasteError(null);
     };
 
-    // Wave 41 cycle 12 — per-card "⚙ Suggest" pending flag. Indexed by card
-    // index. Used to disable the button + render an inline "…" while the
+    // Wave 41 cycle 12: per-card Suggest pending flag. Indexed by card
+    // index. Used to disable the button + render an inline status while the
     // async host-supplied callback resolves.
     const [suggestPending, setSuggestPending] = React.useState<Record<number, boolean>>({});
 
@@ -188,7 +188,7 @@ export function MetricRuleForm(props: MetricRuleFormProps) {
                     aria-expanded={pasteOpen}
                     title="Paste a block of prose and parse it into rules"
                 >
-                    {pasteOpen ? "▾" : "▸"} Quick paste from prose
+                    {pasteOpen ? "Hide" : "Show"} quick paste from prose
                 </button>
                 <span className="gn-metric-rule-form-count">
                     {rules.length} {rules.length === 1 ? "rule" : "rules"}
@@ -201,12 +201,12 @@ export function MetricRuleForm(props: MetricRuleFormProps) {
                         rows={3}
                         value={pasteText}
                         onChange={e => { setPasteText(e.target.value); setPasteError(null); }}
-                        placeholder="e.g. Margin %: higher is better — 🟢 ≥15% · 🟡 8-15% · 🔴 <8%. Return Rate: lower is better — 🟢 ≤4% · 🟡 4-8% · 🔴 >8%."
+                        placeholder="Example: Margin % is higher-is-better: green at or above 15%, amber at 8-15%, red below 8%. Return Rate is lower-is-better: green at or below 4%, amber at 4-8%, red above 8%."
                         disabled={readOnly}
                     />
                     <div className="gn-metric-rule-form-paste-actions">
                         <button type="button" className="gn-btn gn-btn--compact" onClick={applyPaste} disabled={readOnly}>
-                            Parse → form
+                            Parse into form
                         </button>
                         <button type="button" className="gn-btn gn-btn--compact gn-btn--ghost" onClick={() => { setPasteOpen(false); setPasteText(""); setPasteError(null); }}>
                             Cancel
@@ -252,7 +252,7 @@ export function MetricRuleForm(props: MetricRuleFormProps) {
                                                 onChange={() => updateRule(idx, { higherIsBetter: true })}
                                                 disabled={readOnly}
                                             />
-                                            <span>↑ Higher is better</span>
+                                            <span>Higher is better</span>
                                         </label>
                                         <label>
                                             <input
@@ -262,7 +262,7 @@ export function MetricRuleForm(props: MetricRuleFormProps) {
                                                 onChange={() => updateRule(idx, { higherIsBetter: false })}
                                                 disabled={readOnly}
                                             />
-                                            <span>↓ Lower is better</span>
+                                            <span>Lower is better</span>
                                         </label>
                                     </div>
                                     <div className="gn-metric-rule-card-actions">
@@ -288,9 +288,9 @@ export function MetricRuleForm(props: MetricRuleFormProps) {
                                                 className="gn-btn gn-btn--compact gn-btn--ghost"
                                                 onClick={() => { void handleSuggestForCard(rule, idx); }}
                                                 disabled={readOnly || !!suggestPending[idx]}
-                                                title="Ask the AI for a plausible direction + thresholds for this metric (Wave 41)"
+                                                title="Ask the AI for a plausible direction and thresholds for this metric"
                                                 data-testid={`metric-rule-suggest-${idx}`}
-                                            >{suggestPending[idx] ? "⏳ …" : "⚙ Suggest"}</button>
+                                            >{suggestPending[idx] ? "Suggesting..." : "Suggest"}</button>
                                         )}
                                         <button
                                             type="button"
@@ -299,27 +299,27 @@ export function MetricRuleForm(props: MetricRuleFormProps) {
                                             disabled={readOnly}
                                             aria-label="Remove rule"
                                             title="Remove rule"
-                                        >⊗</button>
+                                        >Remove</button>
                                     </div>
                                 </div>
 
                                 <div className="gn-metric-rule-card-row gn-metric-rule-card-row--thresholds">
                                     <ThresholdInput
-                                        label="🟢 Green at/beyond"
+                                        label="Green at or beyond"
                                         value={rule.greenPct}
                                         placeholder={String(DEFAULT_GREEN)}
                                         onChange={n => updateRule(idx, { greenPct: n })}
                                         disabled={readOnly}
                                     />
                                     <ThresholdInput
-                                        label="🟡 Amber at"
+                                        label="Amber at"
                                         value={rule.amberPct}
                                         placeholder={String(DEFAULT_AMBER)}
                                         onChange={n => updateRule(idx, { amberPct: n })}
                                         disabled={readOnly}
                                     />
                                     <ThresholdInput
-                                        label="🔴 Red at/beyond"
+                                        label="Red at or beyond"
                                         value={rule.redPct}
                                         placeholder={String(DEFAULT_RED)}
                                         onChange={n => updateRule(idx, { redPct: n })}
@@ -353,12 +353,12 @@ export function MetricRuleForm(props: MetricRuleFormProps) {
             )}
 
             <details className="gn-metric-rule-form-derived">
-                <summary>▾ Show generated prose (read-only)</summary>
-                <pre className="gn-metric-rule-form-derived-pre">{previewProse || "— no rules —"}</pre>
+                <summary>Show generated prose (read-only)</summary>
+                <pre className="gn-metric-rule-form-derived-pre">{previewProse || "No rules"}</pre>
             </details>
             <details className="gn-metric-rule-form-derived">
-                <summary>▾ Show structured JSON (read-only)</summary>
-                <pre className="gn-metric-rule-form-derived-pre">{previewJson || "— no rules —"}</pre>
+                <summary>Show structured JSON (read-only)</summary>
+                <pre className="gn-metric-rule-form-derived-pre">{previewJson || "No rules"}</pre>
             </details>
         </div>
     );

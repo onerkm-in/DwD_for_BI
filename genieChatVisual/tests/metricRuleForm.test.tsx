@@ -158,7 +158,7 @@ describe("MetricRuleForm — paste-from-prose flow", () => {
         );
 
         const toggle = Array.from(container.querySelectorAll("button"))
-            .find(b => b.textContent?.includes("Quick paste from prose")) as HTMLButtonElement;
+            .find(b => b.textContent?.includes("quick paste from prose")) as HTMLButtonElement;
         act(() => { toggle.click(); });
 
         const textarea = container.querySelector(".gn-metric-rule-form-paste textarea") as HTMLTextAreaElement;
@@ -171,7 +171,7 @@ describe("MetricRuleForm — paste-from-prose flow", () => {
         });
 
         const parseBtn = Array.from(container.querySelectorAll("button"))
-            .find(b => b.textContent?.includes("Parse → form")) as HTMLButtonElement;
+            .find(b => b.textContent?.includes("Parse into form")) as HTMLButtonElement;
         act(() => { parseBtn.click(); });
 
         expect(onChange).toHaveBeenCalled();

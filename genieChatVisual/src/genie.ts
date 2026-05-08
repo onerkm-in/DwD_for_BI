@@ -989,12 +989,7 @@ export class GenieClient implements SingleSpaceBackend, SupervisorBackend, Backe
             if (this.config.proxyKey) xhr.setRequestHeader("X-Genie-Key", this.config.proxyKey);
             if (this.config.assistantProfile) xhr.setRequestHeader("X-Assistant-Profile", this.config.assistantProfile);
             this.attachInlineCredentialsHeaders(xhr);
-            // Wave 28 — same correlation-id pattern as request(). Math.random
-            // is intentional here (same precedent as line ~690): the value is
-            // a non-security trace id, never a token. Existing lint exception
-            // is tolerated for this pattern across the file.
-            // eslint-disable-next-line powerbi-visuals/insecure-random
-            xhr.setRequestHeader("X-Request-Id", `pbi-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
+            xhr.setRequestHeader("X-Request-Id", createRequestId());
 
             xhr.onreadystatechange = () => {
                 if (xhr.readyState !== 4) return;

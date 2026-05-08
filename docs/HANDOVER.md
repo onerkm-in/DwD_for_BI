@@ -15,6 +15,18 @@
 
 ---
 
+### Session 75 — Beast-mode cleanup pass
+
+**Summary:** Ran a compact beast-mode validation loop on top of Session 74. Cleaned the last production-polish blockers found by static review, then reran the full visual/proxy/build/smoke gates to confirm the Power BI custom visual remains release-ready.
+
+- **[FIX]** `genieChatVisual/src/genie.ts` — removed the remaining `Math.random()` request-id suffix from the sibling proxy route helper and reused `createRequestId()`, keeping all visual-side request IDs on the crypto/monotonic path expected by the Power BI visual linter.
+- **[UPDATED]** `genieChatVisual/src/metricRuleForm.tsx` and `genieChatVisual/tests/metricRuleForm.test.tsx` — polished the metric-rule editor copy by replacing emoji thresholds, gear/hourglass states, arrow-heavy quick-paste actions, and symbolic remove/read-only labels with plain professional wording.
+- **[REMOVED]** `genieChatVisual/src/components/ChatTab.tsx` and `genieChatVisual/src/components/InsightsTab.tsx` — deleted unused placeholder component stubs that only contained "content will go here" scaffolding.
+- **[OPS]** Validation: visual Vitest PASS (35 files, 1130 tests); proxy Jest PASS (9 suites, 295 tests); `pbiviz package --verbose` PASS with no linter errors; `build.ps1` PASS, package 280.4 KB; `smoke-full.ps1` PASS (11/11); `smoke-rls-ols.ps1` PASS with expected scope-only bypass verdicts.
+- **[TRIPWIRE]** The Session 74 note about `ChatTab.tsx` / `InsightsTab.tsx` being placeholder files is now resolved by removal in this session.
+
+---
+
 ### Session 74 — Progress streaming clarity + E2E quality loop
 
 **Summary:** Follow-up to the progress indicator polish and end-to-end quality request. Kept collapsed progress useful by showing stage name, live streaming status, timer, and stage count together; then iterated through lint, tests, package, and smoke failures until the measurable gates were green.
