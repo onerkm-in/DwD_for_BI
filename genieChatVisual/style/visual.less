@@ -7940,6 +7940,54 @@
     font-size: 10.5px;
     color: @gn-text-muted;
 }
+/* Cycle 22 — Adjust suggestions popover. Anchored beneath the Adjust
+   button on the AI Insights toolbar. Vertical menu (one suggestion per
+   row) so titles wrap predictably and the popover stays narrow. Uses
+   the same chrome as the global Export menu for visual consistency. */
+.gn-adjust-menu-pop {
+    position: absolute;
+    left: 0;
+    top: calc(100% + 4px);
+    min-width: 200px;
+    padding: 4px;
+    background: var(--gn-bubble-bg, #ffffff);
+    border: 1px solid var(--gn-border, rgba(0, 0, 0, 0.10));
+    border-radius: 8px;
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.12);
+    z-index: 60;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.gn-adjust-menu-item {
+    display: block;
+    width: 100%;
+    padding: 6px 10px;
+    border: 1px solid transparent;
+    background: transparent;
+    text-align: left;
+    font-size: 12px;
+    line-height: 1.45;
+    color: @gn-text;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background 120ms ease, color 120ms ease;
+    &:hover:not(:disabled) {
+        background: var(--gn-accent-soft, rgba(58, 119, 245, 0.10));
+        color: var(--gn-accent, #3a77f5);
+    }
+    &:focus-visible {
+        outline: 2px solid var(--gn-accent, #3a77f5);
+        outline-offset: 1px;
+    }
+    &:disabled { opacity: 0.5; cursor: not-allowed; }
+    &.gn-adjust-menu-item--active {
+        background: var(--gn-accent-soft, rgba(58, 119, 245, 0.10));
+        color: var(--gn-accent, #3a77f5);
+        font-weight: 600;
+    }
+}
+
 /* Cycle 19 — explanatory footnote shown inside the Export popover when
    PNG and Excel rows have been hidden because the host (Power BI Desktop)
    blocks lazy-chunk fetches. Sits beneath the CSV row, separated by a

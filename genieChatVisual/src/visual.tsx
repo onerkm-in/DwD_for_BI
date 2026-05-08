@@ -1150,19 +1150,38 @@ function App(props: AppProps) {
         setVisibilityVersion(v => v + 1);
     }, [viewerReportKey]);
 
-    // IDEA-031: collapse the "Adjust summary" chip strip behind an expander
-    // by default. The chips are still one click away; the default Insights
-    // view stays slim. localStorage persists the user's preference.
-    const [showAdjustChips, setShowAdjustChips] = useState<boolean>(() => {
-        try { return window.localStorage?.getItem("dwd-insights-adjust-expanded") === "1"; } catch { return false; }
-    });
-    const toggleAdjustChips = () => {
-        setShowAdjustChips(v => {
-            const next = !v;
-            try { window.localStorage?.setItem("dwd-insights-adjust-expanded", next ? "1" : "0"); } catch { /* ignore */ }
-            return next;
-        });
-    };
+    // IDEA-031 (rev'd cycle 22) — "Adjust" suggestions used to render as a
+    // standalone horizontal chip strip BELOW the toolbar whenever the user
+    // had toggled them open. That row added persistent visual weight (5
+    // chips × ~120px) the moment a viewer landed on the Insights tab,
+    // even when they only wanted to glance at the briefing. Cycle 22
+    // converts the toggle into a popover anchored to the Adjust button:
+    // chips live INSIDE the dropdown, one per row, and are dismissed on
+    // outside-click / Escape. localStorage no longer persists the open
+    // state — popovers feel wrong when they auto-reopen across sessions.
+    const [showAdjustChips, setShowAdjustChips] = useState<boolean>(false);
+    const adjustMenuRef = React.useRef<HTMLDivElement | null>(null);
+    const adjustTriggerRef = React.useRef<HTMLButtonElement | null>(null);
+    const toggleAdjustChips = () => setShowAdjustChips(v => !v);
+    useEffect(() => {
+        if (!showAdjustChips) return;
+        const onDocClick = (e: MouseEvent) => {
+            const root = adjustMenuRef.current;
+            if (root && !root.contains(e.target as Node)) setShowAdjustChips(false);
+        };
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === "Escape") {
+                setShowAdjustChips(false);
+                try { adjustTriggerRef.current?.focus(); } catch { /* best-effort */ }
+            }
+        };
+        document.addEventListener("click", onDocClick);
+        document.addEventListener("keydown", onKey);
+        return () => {
+            document.removeEventListener("click", onDocClick);
+            document.removeEventListener("keydown", onKey);
+        };
+    }, [showAdjustChips]);
     const [showHistory, setShowHistory] = useState(false);
     const [historyItems, setHistoryItems] = useState<GenieHistoryEntry[]>([]);
     const [historyBusy, setHistoryBusy] = useState(false);
@@ -3294,15 +3313,49 @@ function App(props: AppProps) {
                         </div>
                     )}
                     {activeTab === "insights" && isConfigured && (
-                        <button
-                            type="button"
-                            className={`gn-header-adjust${showAdjustChips ? " gn-header-adjust--open" : ""}`}
-                            onClick={toggleAdjustChips}
-                            aria-expanded={showAdjustChips}
-                            title={showAdjustChips ? "Hide adjust-summary chips" : "Show adjust-summary chips"}
+                        <div
+                            className="gn-adjust-menu gn-export-skip"
+                            ref={adjustMenuRef}
+                            style={{ position: "relative", display: "inline-flex" }}
                         >
-                            Adjust {showAdjustChips ? "▴" : "▾"}
-                        </button>
+                            <button
+                                type="button"
+                                ref={adjustTriggerRef}
+                                className={`gn-header-adjust${showAdjustChips ? " gn-header-adjust--open" : ""}`}
+                                onClick={toggleAdjustChips}
+                                aria-haspopup="menu"
+                                aria-expanded={showAdjustChips}
+                                title={showAdjustChips ? "Close Adjust suggestions" : "Open Adjust suggestions"}
+                            >
+                                Adjust {showAdjustChips ? "▴" : "▾"}
+                            </button>
+                            {showAdjustChips && (
+                                <div
+                                    className="gn-adjust-menu-pop"
+                                    role="menu"
+                                    aria-label="Adjust summary suggestions"
+                                >
+                                    {INSIGHTS_PROMPT_SUGGESTIONS.map(sug => (
+                                        <button
+                                            key={sug.id}
+                                            type="button"
+                                            role="menuitem"
+                                            className={`gn-adjust-menu-item${insightsActivePromptId === sug.id ? " gn-adjust-menu-item--active" : ""}`}
+                                            disabled={insightsBusy}
+                                            title={sug.prompt}
+                                            onClick={() => {
+                                                setInsightsActivePromptId(sug.id);
+                                                setInsightsCustomPrompt("");
+                                                runInsights(sug.prompt, sug.label);
+                                                setShowAdjustChips(false);
+                                            }}
+                                        >
+                                            {sug.label}
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
                     )}
                     {/* Spacer to push the run-state cluster to the far right. */}
                     {activeTab === "insights" && <div className="gn-header-spacer" />}
@@ -3710,29 +3763,12 @@ function App(props: AppProps) {
                     id={enabledFeatures === "both" ? "gn-tabpanel-insights" : undefined}
                     aria-labelledby={enabledFeatures === "both" ? "gn-tab-insights" : undefined}
                     ref={activeTab === "insights" ? chatRef : undefined}>
-                    {/* 49.11 — Adjust chip strip. The meta + ProgressIndicator
-                        moved to header row 2 (49.11); only the expandable chip
-                        strip remains in the pane, and only while expanded. */}
-                    {isConfigured && showAdjustChips && (
-                        <div className="gn-insights-suggestions gn-insights-suggestions--standalone" role="region" aria-label="Adjust summary suggestions">
-                            {INSIGHTS_PROMPT_SUGGESTIONS.map(sug => (
-                                <button
-                                    key={sug.id}
-                                    type="button"
-                                    className={`gn-pill gn-pill--compact${insightsActivePromptId === sug.id ? " gn-pill--active" : ""}`}
-                                    disabled={insightsBusy}
-                                    title={sug.prompt}
-                                    onClick={() => {
-                                        setInsightsActivePromptId(sug.id);
-                                        setInsightsCustomPrompt("");
-                                        runInsights(sug.prompt, sug.label);
-                                    }}
-                                >
-                                    {sug.label}
-                                </button>
-                            ))}
-                        </div>
-                    )}
+                    {/* Cycle 22 — Adjust suggestions used to render here as a
+                        standalone horizontal strip below the toolbar. They now
+                        live INSIDE a popover anchored to the Adjust button in
+                        the toolbar (see the gn-adjust-menu wrapper in header
+                        row 2). The pane stays slim and the suggestions remain
+                        one click away. */}
                     {!insightsResult && !insightsBusy ? (
                         <div className="gn-insights-placeholder">
                             <span className="gn-insights-icon">✨</span>
