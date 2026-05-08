@@ -166,6 +166,7 @@ import {
     extractAllPipeTables,
     computeDisabledState,
     LazyLoadError,
+    loadHtml2Canvas,
 } from "./insightsExporters";
 // Wave 27 cycle 3 — subscription to sql-formatter lazy-load completion so
 // "View SQL" panels re-render with prettified SQL when the chunk lands.
@@ -868,6 +869,36 @@ function App(props: AppProps) {
         setLazyExportBlocked(true);
         try { window.sessionStorage?.setItem(LAZY_BLOCK_KEY, "1"); } catch { /* private mode / quota */ }
     }, []);
+    // Cycle 19 — proactive sandbox detection. Pre-warm html2canvas the first
+    // time the Insights tab is shown. If the chunk loads successfully we know
+    // the host can run lazy chunks (Power BI Service / Web / Embedded). If
+    // it throws LazyLoadError we know the host is Power BI Desktop's iframe
+    // sandbox, which blocks side-chunk fetches even when the entry chunk is
+    // loaded fine. By learning the answer BEFORE the user clicks Export, we
+    // can render the menu with PNG/Excel completely OMITTED in Desktop —
+    // viewer never sees a broken option, never sees the misleading toast.
+    // Single-shot per session: if the flag is already set (sessionStorage
+    // hydrated `lazyExportBlocked = true`) we skip the probe; if it's
+    // already false AND we've probed once we don't probe again. The probe
+    // is fire-and-forget — the result is read off the chunk; the loaded
+    // module gets cached by webpack so the actual export click is instant.
+    const lazyProbeFiredRef = React.useRef(false);
+    useEffect(() => {
+        if (activeTab !== "insights") return;
+        if (lazyProbeFiredRef.current) return;
+        if (lazyExportBlocked) return; // hydrated from sessionStorage; nothing to learn
+        lazyProbeFiredRef.current = true;
+        loadHtml2Canvas().catch((e) => {
+            if (e instanceof LazyLoadError) {
+                markLazyExportBlocked();
+                logSession("INFO", "Detected sandboxed host (PBI Desktop) — PNG / Excel export options hidden for this session.");
+            }
+            // Other errors are benign — chunk arrived but threw on init,
+            // which still proves the network/host can reach it. Leave the
+            // flag alone; the click-handler path will surface a useful
+            // error if the user actually triggers an export.
+        });
+    }, [activeTab, lazyExportBlocked, markLazyExportBlocked]);
     const exportMenuRef = React.useRef<HTMLDivElement | null>(null);
     // Close the export menu on outside click + Escape.
     useEffect(() => {
@@ -3292,47 +3323,47 @@ function App(props: AppProps) {
                                             </button>
                                             {exportMenuOpen && (
                                                 <div className="gn-export-menu-pop" role="menu" aria-label="Export format">
-                                                    {/* Cycle 18 — when the sandbox-blocked flag is on,
-                                                        force PNG + Excel disabled and replace their hint
-                                                        with an honest "Web only" caveat so the viewer
-                                                        knows why the option is greyed out. CSV stays
-                                                        enabled (no lazy chunk required). */}
-                                                    <button
-                                                        type="button"
-                                                        role="menuitem"
-                                                        className="gn-export-menu-item"
-                                                        disabled={exportState.pngDisabled || lazyExportBlocked}
-                                                        title={lazyExportBlocked
-                                                            ? "PNG export needs a library that PBI Desktop's sandbox blocks. Open the report in Power BI Service to use PNG, or use Copy 📋 / CSV here."
-                                                            : exportState.pngTitle}
-                                                        onClick={() => handleExport("png")}
-                                                    >
-                                                        <span className="gn-export-menu-item-icon" aria-hidden="true">🖼</span>
-                                                        <span className="gn-export-menu-item-label">Save as PNG</span>
-                                                        <span className="gn-export-menu-item-hint">
-                                                            {lazyExportBlocked ? "Web / Service only" : "Image · 2× retina"}
-                                                        </span>
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        role="menuitem"
-                                                        className="gn-export-menu-item"
-                                                        disabled={exportState.excelDisabled || lazyExportBlocked}
-                                                        title={lazyExportBlocked
-                                                            ? "Excel export needs a library that PBI Desktop's sandbox blocks. Open the report in Power BI Service to use Excel, or use Copy 📋 / CSV here."
-                                                            : exportState.excelTitle}
-                                                        onClick={() => handleExport("excel")}
-                                                    >
-                                                        <span className="gn-export-menu-item-icon" aria-hidden="true">📊</span>
-                                                        <span className="gn-export-menu-item-label">Save as Excel</span>
-                                                        <span className="gn-export-menu-item-hint">
-                                                            {lazyExportBlocked
-                                                                ? "Web / Service only"
-                                                                : tables.length > 0
-                                                                    ? `${tables.length} sheet${tables.length === 1 ? "" : "s"} + provenance`
-                                                                    : "No tables found"}
-                                                        </span>
-                                                    </button>
+                                                    {/* Cycle 19 — when the sandbox-blocked flag is on,
+                                                        OMIT the PNG and Excel rows entirely. The
+                                                        pre-warm probe in the useEffect above runs the
+                                                        moment the user lands on the Insights tab, so
+                                                        by the time they open this menu we already know
+                                                        whether the host can load lazy chunks. In Power
+                                                        BI Desktop the menu shows only CSV (with a
+                                                        small footnote explaining the missing options);
+                                                        in Service / Web both rows render as before. */}
+                                                    {!lazyExportBlocked && (
+                                                        <>
+                                                            <button
+                                                                type="button"
+                                                                role="menuitem"
+                                                                className="gn-export-menu-item"
+                                                                disabled={exportState.pngDisabled}
+                                                                title={exportState.pngTitle}
+                                                                onClick={() => handleExport("png")}
+                                                            >
+                                                                <span className="gn-export-menu-item-icon" aria-hidden="true">🖼</span>
+                                                                <span className="gn-export-menu-item-label">Save as PNG</span>
+                                                                <span className="gn-export-menu-item-hint">Image · 2× retina</span>
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                role="menuitem"
+                                                                className="gn-export-menu-item"
+                                                                disabled={exportState.excelDisabled}
+                                                                title={exportState.excelTitle}
+                                                                onClick={() => handleExport("excel")}
+                                                            >
+                                                                <span className="gn-export-menu-item-icon" aria-hidden="true">📊</span>
+                                                                <span className="gn-export-menu-item-label">Save as Excel</span>
+                                                                <span className="gn-export-menu-item-hint">
+                                                                    {tables.length > 0
+                                                                        ? `${tables.length} sheet${tables.length === 1 ? "" : "s"} + provenance`
+                                                                        : "No tables found"}
+                                                                </span>
+                                                            </button>
+                                                        </>
+                                                    )}
                                                     <button
                                                         type="button"
                                                         role="menuitem"
@@ -3345,6 +3376,16 @@ function App(props: AppProps) {
                                                         <span className="gn-export-menu-item-label">Save as CSV</span>
                                                         <span className="gn-export-menu-item-hint">First table only</span>
                                                     </button>
+                                                    {/* Cycle 19 — explain WHY this menu has only CSV
+                                                        when running in PBI Desktop. Use Copy 📋 in
+                                                        the toolbar for markdown, or open the report
+                                                        in PBI Service for PNG / Excel. */}
+                                                    {lazyExportBlocked && (
+                                                        <div className="gn-export-menu-footnote" role="note">
+                                                            PNG &amp; Excel run in Power BI Service / Web only.
+                                                            Use <strong>📋 Copy</strong> for markdown here.
+                                                        </div>
+                                                    )}
                                                 </div>
                                             )}
                                             {exportError && (
