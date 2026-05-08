@@ -4045,29 +4045,20 @@ function App(props: AppProps) {
                             ) : (
                                 <div className="gn-msg gn-msg--assistant">
                                     <div className="gn-bubble">
-                                        {/* 49.10 — sender label "AI for BI · just now" removed
-                                            from the Insights bubble. Insights is single-source
-                                            auto-generated content; the label was redundant.
-                                            View SQL toggle (when applicable) is rendered as a
-                                            floating pill at the top-right of the bubble. */}
-                                        {canShowSql && insightsResult.sqlQuery && (
-                                            <button
-                                                type="button"
-                                                className="gn-pill gn-pill--compact gn-insights-sql-toggle gn-insights-sql-toggle--floating"
-                                                title="Toggle the SQL query used to generate this snapshot"
-                                                onClick={() => setSpaceInsightsResult(activeSpaceKey, prev => prev ? {
-                                                    ...prev,
-                                                    viewMode: prev.viewMode === "sql" ? "narrative" : "sql"
-                                                } : prev)}
-                                            >
-                                                {insightsResult.viewMode === "sql" ? "← Back" : "View SQL"}
-                                            </button>
-                                        )}
-                                        {insightsResult.viewMode === "sql" && insightsResult.sqlQuery ? (
-                                            <pre className="gn-code" dangerouslySetInnerHTML={{ __html: highlightSql(insightsResult.sqlQuery) }} />
-                                        ) : (
-                                            <>
-                                                {/* 49.11 — in-bubble ProgressIndicator removed.
+                                        {/* Cycle 25 — the global floating "View SQL" pill that
+                                            used to live at the top-right of this bubble was
+                                            removed. It only ever surfaced ONE SQL string
+                                            (insightsResult.sqlQuery — set by whichever stage
+                                            ran last), framed it as if it were the SQL for the
+                                            entire briefing, and replaced the whole rendered
+                                            output with a single <pre> when toggled on. With
+                                            cycle 20's per-section </> SQL pills, each stage's
+                                            SQL is independently inspectable in its own card.
+                                            Two surfaces with different scopes was confusing —
+                                            now there is only one. To see SQL: enable
+                                            Setup → Operations → "Show Generated SQL" and
+                                            click </> SQL on any section header. */}
+                                        {/* 49.11 — in-bubble ProgressIndicator removed.
                                                     The always-on indicator now lives in the
                                                     header row 2 (right side) so the bubble
                                                     contains only narrative content. */}
@@ -4142,8 +4133,6 @@ function App(props: AppProps) {
                                                         </div>
                                                     );
                                                 })()}
-                                            </>
-                                        )}
                                     </div>
                                 </div>
                             )}
