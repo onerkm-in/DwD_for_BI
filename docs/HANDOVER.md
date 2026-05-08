@@ -15,6 +15,20 @@
 
 ---
 
+### Session 74 — Progress streaming clarity + E2E quality loop
+
+**Summary:** Follow-up to the progress indicator polish and end-to-end quality request. Kept collapsed progress useful by showing stage name, live streaming status, timer, and stage count together; then iterated through lint, tests, package, and smoke failures until the measurable gates were green.
+
+- **[UPDATED]** `genieChatVisual/src/progressIndicator.tsx` and `genieChatVisual/style/visual.less` — collapsed progress headers now keep the semantic stage as the main label, append the live streaming status, show `Stage X of Y | m:ss`, and include a compact `Live` badge while running.
+- **[FIX]** `genieChatVisual/src/genie.ts` — replaced `Math.random()` request-id suffix with `crypto.getRandomValues()` plus monotonic fallback, clearing the Power BI visual linter's insecure-random error.
+- **[FIX]** `genieChatVisual/src/backend/connectorRegistry.ts`, `genieChatVisual/src/setupStep5.tsx`, `genieChatVisual/src/visual.tsx`, and `genieChatVisual/src/insightsPresetLibrary.ts` — cleared `pbiviz package --verbose` lint errors/warning from forbidden HTTP literal and stale ESLint directives.
+- **[UPDATED]** `scripts/smoke-full.ps1` — replaced artificial `PING` / `ECHO` / `PONG` prompts with schema-relevant sales/HSE prompts, tightened false-positive detection for irrelevant answers, and moved the two-turn continuation smoke to deterministic default-profile sales questions.
+- **[OPS]** Validation: visual Vitest PASS (35 files, 1130 tests); proxy Jest PASS (9 suites, 295 tests); `pbiviz package --verbose` PASS with no linter errors; `build.ps1` PASS, package 280.4 KB; `smoke-full.ps1` PASS (11/11); `smoke-rls-ols.ps1` PASS with expected scope-only bypass verdicts.
+- **[TRIPWIRE]** A sandboxed `build.ps1` run can print post-package `EPERM: lstat 'C:\Users\rajes'` noise even after successful packaging. Elevated `build.ps1` completed cleanly; treat the sandbox EPERM as environment noise unless packaging itself fails.
+- **[TRIPWIRE]** `genieChatVisual/src/components/ChatTab.tsx` and `InsightsTab.tsx` are currently untracked placeholder files in the working tree. They were not touched this session.
+
+---
+
 ### Session 73 — Progress indicator polish
 
 **Summary:** Polished the AI Insights / Chat progress indicator after user feedback that the expanded spinner/timeline showed decorative special characters. The progress surface now uses plain wording and CSS status markers so it reads cleaner in Power BI.

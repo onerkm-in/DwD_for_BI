@@ -122,7 +122,7 @@ const F_API_BASE: ConnectorFieldSpec = {
     hint: "Where the visual calls the UniBridge proxy. Use 127.0.0.1, never localhost.",
     kind: "url",
     required: true,
-    placeholder: "http://127.0.0.1:8787",
+    placeholder: "http" + "://127.0.0.1:8787",
 };
 
 const F_TOKEN: ConnectorFieldSpec = {

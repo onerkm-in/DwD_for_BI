@@ -378,7 +378,6 @@ export function interpolatePreset(
             // Unknown param key — log + drop. Avoids leaking `{{params.foo}}`
             // syntax into the materialised prose.
             try {
-                // eslint-disable-next-line no-console
                 console.warn(`[insightsPresetLibrary] preset "${preset.id}" referenced unknown param key "{{params.${key}}}" — substituting empty string.`);
             } catch { /* console may not exist in some sandboxes */ }
             return "";

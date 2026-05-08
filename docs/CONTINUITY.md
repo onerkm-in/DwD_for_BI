@@ -20,6 +20,15 @@
 
 ---
 
+### 🟢 Session 74 close (2026-05-08) — Progress streaming clarity + E2E quality loop
+
+| ID | Title | Status |
+|---|---|---|
+| **PROGRESS-STREAMING-CLARITY** | Collapsed progress now keeps stage name, live streaming status, timer, stage count, and a compact Live badge visible while expanded mode still shows the full stage list. | 🟢 Closed |
+| **E2E-LINT-SMOKE-LOOP** | Cleared pbiviz lint blockers, replaced stale echo-style smoke prompts with schema-relevant prompts, tightened smoke false-positive detection, and reran build/tests/smokes to green. | 🟢 Closed |
+
+---
+
 ### 🟢 Session 73 close (2026-05-08) — Progress indicator polish
 
 | ID | Title | Status |

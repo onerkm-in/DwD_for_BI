@@ -1086,7 +1086,7 @@ export function CustomSectionPresetPicker(props: {
         } else {
             setParamValues({});
         }
-    }, [selectedId]);  // eslint-disable-line react-hooks/exhaustive-deps
+    }, [selected]);
     const buildSectionsJson = (preset: CustomSectionPreset, values: Record<string, string>): string => {
         // Empty preset (no params) keeps existing behaviour — JSON-stringify
         // the raw sections. Parameterised presets go through interpolation.

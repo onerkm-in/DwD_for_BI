@@ -71,13 +71,16 @@ export function ProgressIndicator(props: ProgressIndicatorProps) {
     const stepNumber = activeIdx >= 0 ? activeIdx + 1 : (isComplete ? total : Math.max(1, doneCount + 1));
     const activeStep = activeIdx >= 0 ? steps[activeIdx] : (isComplete ? steps[steps.length - 1] : steps[0]);
 
-    // Header reads the active step's polished label and, if there's a live
-    // sub-status from Genie ("Pulling the data", "Warming up the warehouse"),
-    // appends it quietly so the underlying mechanic stays visible
-    // without losing the friendly verb.
+    // Header keeps the semantic stage as the marquee, then shows live
+    // streaming status beside it. This matters when the widget auto-collapses:
+    // users still see both "what stage are we in?" and "what is streaming now?"
+    // without opening the timeline.
     const activeSub = !isComplete && activeStep?.subLabel ? activeStep.subLabel : null;
-    const headerLabel = activeOverride
-        || (isComplete ? (isFailed ? "That didn't finish" : "Done") : (activeStep?.label ?? "Working on it"));
+    const stageLabel = activeStep?.label ?? activeOverride ?? "Working on it";
+    const headerLabel = isComplete ? (isFailed ? "That didn't finish" : "Done") : stageLabel;
+    const liveStatus = !isComplete && activeOverride && activeOverride !== headerLabel
+        ? activeOverride
+        : activeSub;
     const headerIcon: StepIcon = isComplete
         ? (isFailed ? "failed" : "done")
         : (activeStep?.icon ?? "thinking");
@@ -91,16 +94,17 @@ export function ProgressIndicator(props: ProgressIndicatorProps) {
                 <div className="gn-progress-header-text">
                     <span className="gn-progress-active-label">
                         {headerLabel}
-                        {activeSub && <span className="gn-progress-sublabel"> - {activeSub}</span>}
+                        {liveStatus && <span className="gn-progress-sublabel"> - {liveStatus}</span>}
                     </span>
                     <span className="gn-progress-meta">
-                        {/* 49.14 — show the step counter only for multi-stage runs.
+                        {/* 49.14 / Session 74 — show the stage counter only for multi-stage runs.
                             Single-stage runs (custom insightsPrompt collapses the
                             5-stage pipeline to 1 call) showed "Step 1 of 1" which
                             adds no information; just show the elapsed time. */}
-                        {total > 1 && <span className="gn-progress-step-count">Step {stepNumber} of {total}</span>}
+                        {total > 1 && <span className="gn-progress-step-count">Stage {stepNumber} of {total}</span>}
                         {total > 1 && <span className="gn-progress-meta-sep">|</span>}
                         <span className="gn-progress-elapsed" aria-label="elapsed time">{fmtElapsed(elapsedMs)}</span>
+                        {!isComplete && <span className="gn-progress-live-label">Live</span>}
                     </span>
                 </div>
                 {total > 0 && (

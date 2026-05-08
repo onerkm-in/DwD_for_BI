@@ -1036,6 +1036,11 @@
     .gn-progress-meta-sep {
         color: rgba(255, 255, 255, 0.35);
     }
+    .gn-progress-live-label {
+        background: rgba(70, 145, 224, 0.16);
+        border-color: rgba(70, 145, 224, 0.34);
+        color: var(--gn-accent, #4691e0);
+    }
     .gn-progress-toggle {
         color: @gn-dark-text-muted;
         border-color: rgba(255, 255, 255, 0.18);
@@ -8792,6 +8797,31 @@
 
 .gn-progress-step-count {
     font-weight: 600;
+}
+
+.gn-progress-live-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: 2px;
+    padding: 1px 6px;
+    border: 1px solid rgba(26, 111, 212, 0.28);
+    border-radius: @gn-radius-pill;
+    background: rgba(26, 111, 212, 0.07);
+    color: var(--gn-accent, #1a6fd4);
+    font-size: 10.5px;
+    font-weight: 700;
+    line-height: 1.4;
+    text-transform: uppercase;
+    letter-spacing: 0.02em;
+
+    &::before {
+        content: "";
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: currentColor;
+    }
 }
 
 .gn-progress-bar {

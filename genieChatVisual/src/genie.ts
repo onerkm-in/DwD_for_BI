@@ -78,6 +78,22 @@ export interface AssistantHomeCard {
     tone?: "neutral" | "risk" | "opportunity";
 }
 
+let requestSequence = 0;
+
+function createRequestId(): string {
+    const bytes = new Uint8Array(4);
+    try {
+        globalThis.crypto?.getRandomValues(bytes);
+    } catch {
+        // Power BI Desktop can run in constrained iframes. Fall back to a
+        // monotonic suffix rather than insecure random numbers.
+    }
+    const suffix = bytes.some(Boolean)
+        ? Array.from(bytes, b => b.toString(36).padStart(2, "0")).join("")
+        : `seq${(++requestSequence).toString(36).padStart(4, "0")}`;
+    return `pbi-${Date.now()}-${suffix}`;
+}
+
 export interface AssistantHomePayload {
     snapshot: AssistantHomeCard[];
     risks: string[];
@@ -687,7 +703,7 @@ export class GenieClient implements SingleSpaceBackend, SupervisorBackend, Backe
             // generates a per-request id; proxy echoes it back + writes it
             // into its audit log so a user-reported failure can be traced
             // from session log → proxy log → Databricks request.
-            xhr.setRequestHeader("X-Request-Id", `pbi-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
+            xhr.setRequestHeader("X-Request-Id", createRequestId());
 
             xhr.onreadystatechange = () => {
                 if (xhr.readyState === 4) {

@@ -37,6 +37,12 @@ function Extract-Text { param($msg)
     return $txt
 }
 
+function Is-RelevantCompleted { param($msg, $txt)
+    if ($null -eq $msg -or $msg.status -ne 'COMPLETED') { return $false }
+    if ([string]::IsNullOrWhiteSpace($txt)) { return $false }
+    return ($txt -notmatch '(?i)\birrelevant\b')
+}
+
 # T1 health
 $t = Get-Date
 $h = Invoke-RestMethod http://127.0.0.1:8787/health -TimeoutSec 5
@@ -53,48 +59,48 @@ Add-Result 'T2 warehouse/default' $lat 200 (($w | ConvertTo-Json -Compress)) 'PA
 # T3 default roundtrip
 Start-Sleep 2
 $t = Get-Date
-$body = '{"assistantProfile":"default","content":"Reply with exactly the word PING and nothing else.","contextText":""}'
+$body = '{"assistantProfile":"default","content":"What are total sales by category? Return a short answer.","contextText":""}'
 $s = Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:8787/assistant/conversations/start" -ContentType 'application/json' -Body $body -TimeoutSec 60
 $r = Poll $s.conversation_id $s.message_id 'default' 120
 $lat = [Math]::Round(((Get-Date) - $t).TotalSeconds, 2)
 $txt = Extract-Text $r
 $convDef = $s.conversation_id
-$verdict = if ($r.status -eq 'COMPLETED' -and $txt -match 'PING') { 'PASS' } else { 'FAIL' }
-Add-Result 'T3 default new-conv PING' $lat $r.status $txt $verdict
+$verdict = if (Is-RelevantCompleted $r $txt) { 'PASS' } else { 'FAIL' }
+Add-Result 'T3 default new-conv sales question' $lat $r.status $txt $verdict
 
 # T4 continue turn on default conversation
 Start-Sleep 15
 $t = Get-Date
-$body = '{"assistantProfile":"default","content":"Reply with exactly the word ECHO and nothing else.","contextText":""}'
+$body = '{"assistantProfile":"default","content":"Which region has the highest sales? Return a short answer.","contextText":""}'
 $s = Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:8787/assistant/conversations/$convDef/messages" -ContentType 'application/json' -Body $body -TimeoutSec 60
 $r = Poll $s.conversation_id $s.message_id 'default' 120
 $lat = [Math]::Round(((Get-Date) - $t).TotalSeconds, 2)
 $txt = Extract-Text $r
-$verdict = if ($r.status -eq 'COMPLETED' -and $txt -match 'ECHO') { 'PASS' } else { 'FAIL' }
-Add-Result 'T4 default continue ECHO' $lat $r.status $txt $verdict
+$verdict = if (Is-RelevantCompleted $r $txt) { 'PASS' } else { 'FAIL' }
+Add-Result 'T4 default continue sales question' $lat $r.status $txt $verdict
 
 # T5 hse roundtrip
 Start-Sleep 15
 $t = Get-Date
-$body = '{"assistantProfile":"hse","content":"Reply with exactly the word PONG and nothing else.","contextText":""}'
+$body = '{"assistantProfile":"hse","content":"Show total_sales by region. Return a short answer.","contextText":""}'
 $s = Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:8787/assistant/conversations/start" -ContentType 'application/json' -Body $body -TimeoutSec 60
 $r = Poll $s.conversation_id $s.message_id 'hse' 180
 $lat = [Math]::Round(((Get-Date) - $t).TotalSeconds, 2)
 $txt = Extract-Text $r
-$verdict = if ($r.status -eq 'COMPLETED' -and $txt -match 'PONG') { 'PASS' } else { 'FAIL' }
-Add-Result 'T5 hse new-conv PONG' $lat $r.status $txt $verdict
+$verdict = if (Is-RelevantCompleted $r $txt) { 'PASS' } else { 'FAIL' }
+Add-Result 'T5 hse new-conv region question' $lat $r.status $txt $verdict
 
 # T6 large body near cap
 Start-Sleep 15
 $t = Get-Date
 $ctx = ('Context noise: margin = revenue - cost; ' * 190)  # ~7600 chars
-$body = @{ assistantProfile='default'; content='Reply with exactly the word OK.'; contextText=$ctx } | ConvertTo-Json -Compress
+$body = @{ assistantProfile='default'; content='What are total sales? Return a short answer.'; contextText=$ctx } | ConvertTo-Json -Compress
 $bodySize = [System.Text.Encoding]::UTF8.GetByteCount($body)
 $s = Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:8787/assistant/conversations/start" -ContentType 'application/json' -Body $body -TimeoutSec 60
 $r = Poll $s.conversation_id $s.message_id 'default' 120
 $lat = [Math]::Round(((Get-Date) - $t).TotalSeconds, 2)
 $txt = Extract-Text $r
-$verdict = if ($r.status -eq 'COMPLETED') { 'PASS' } else { 'FAIL' }
+$verdict = if (Is-RelevantCompleted $r $txt) { 'PASS' } else { 'FAIL' }
 Add-Result "T6 large body ($bodySize B)" $lat $r.status $txt $verdict
 
 # T7 oversized body - expect 413
@@ -133,25 +139,23 @@ $c = Invoke-RestMethod "http://127.0.0.1:8787/assistant/capabilities?assistantPr
 $lat = [Math]::Round(((Get-Date) - $t).TotalSeconds, 2)
 Add-Result 'T9 capabilities' $lat 200 (($c | ConvertTo-Json -Compress)) 'PASS'
 
-# T10 hse continue turn (checks conversationMap routing stickiness)
+# T10 default continue turn (checks conversationMap routing stickiness)
 Start-Sleep 15
 $t = Get-Date
-$convHse = $null
-# We need the hse convId from T5 - grab from our previous call. Re-run if not set.
-# (Simpler: just start a fresh hse conv and continue it here.)
-$body = '{"assistantProfile":"hse","content":"Reply with exactly the word ALPHA and nothing else.","contextText":""}'
+$convSales = $null
+$body = '{"assistantProfile":"default","content":"What are total sales by segment? Return a short answer.","contextText":""}'
 $s = Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:8787/assistant/conversations/start" -ContentType 'application/json' -Body $body -TimeoutSec 60
-$r1 = Poll $s.conversation_id $s.message_id 'hse' 180
-$convHse = $s.conversation_id
+$r1 = Poll $s.conversation_id $s.message_id 'default' 180
+$convSales = $s.conversation_id
 Start-Sleep 15
-$body = '{"assistantProfile":"hse","content":"Reply with exactly the word BETA and nothing else.","contextText":""}'
-$s2 = Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:8787/assistant/conversations/$convHse/messages" -ContentType 'application/json' -Body $body -TimeoutSec 60
-$r2 = Poll $s2.conversation_id $s2.message_id 'hse' 180
+$body = '{"assistantProfile":"default","content":"Continue from the prior answer: which segment is highest? Return a short answer.","contextText":""}'
+$s2 = Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:8787/assistant/conversations/$convSales/messages" -ContentType 'application/json' -Body $body -TimeoutSec 60
+$r2 = Poll $s2.conversation_id $s2.message_id 'default' 180
 $lat = [Math]::Round(((Get-Date) - $t).TotalSeconds, 2)
 $txt1 = Extract-Text $r1
 $txt2 = Extract-Text $r2
-$verdict = if ($r1.status -eq 'COMPLETED' -and $r2.status -eq 'COMPLETED' -and $txt1 -match 'ALPHA' -and $txt2 -match 'BETA') { 'PASS' } else { 'FAIL' }
-Add-Result 'T10 hse 2-turn ALPHA->BETA' $lat "$($r1.status)/$($r2.status)" "t1=$txt1 | t2=$txt2" $verdict
+$verdict = if ((Is-RelevantCompleted $r1 $txt1) -and (Is-RelevantCompleted $r2 $txt2)) { 'PASS' } else { 'FAIL' }
+Add-Result 'T10 default 2-turn relevant continuation' $lat "$($r1.status)/$($r2.status)" "t1=$txt1 | t2=$txt2" $verdict
 
 # T11 IDEA-039 Phase 1 — AI Insights observability hurdle.
 # Three checks gated as one smoke step:

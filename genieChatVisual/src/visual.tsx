@@ -3003,7 +3003,6 @@ function App(props: AppProps) {
                 }
             });
         }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [isConfigured, enabledFeatures, activeSpaceKey, props.settings.insightsCustomSections, props.settings.apiBaseUrl, props.settings.sqlCtePreamble, props.settings.proxyKey, props.settings.assistantProfile]);
 
     // Apply / Refresh pulse — re-run AI Insights when the author actually
