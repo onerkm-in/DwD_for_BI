@@ -211,6 +211,21 @@
                         { "value": "120", "displayName": "2 hours" }
                     ] }
                 },
+                "insightsValidationRetryCount": {
+                    "displayName": "AI Insights validation retries",
+                    "description": "Number of times to auto-retry an AI Insights stage when its output doesn't match the format contract. Default 1 = single retry. Raise for higher reliability at the cost of latency on failed stages. 0 disables auto-retry; the inline banner + manual retry still work.",
+                    "type": { "enumeration": [
+                        { "value": "0", "displayName": "0 — disable auto-retry (manual only)" },
+                        { "value": "1", "displayName": "1 — single retry (default)" },
+                        { "value": "2", "displayName": "2 — two retries" },
+                        { "value": "3", "displayName": "3 — three retries (max)" }
+                    ] }
+                },
+                "showConnectorCompatibilityWarnings": {
+                    "displayName": "Show connector compatibility warnings",
+                    "description": "When ON, surfaces warnings when settings are configured for one connector but the active backend doesn't support them (e.g., Custom SQL sections require Databricks Genie). Default OFF.",
+                    "type": { "bool": true }
+                },
                 "enabledFeatures": {
                     "displayName": "Enabled features",
                     "description": "Which user-facing tabs the visual exposes. Both: AI Insights + Chat (default). AI Insights only: auto analytics, no Chat tab. Chat only: conversational Q&A, no auto-insights. Edited from the Setup tab Section 0.",

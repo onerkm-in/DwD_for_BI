@@ -2628,6 +2628,90 @@ function App(props: AppProps) {
             durationMs: 0
         }));
 
+        // ── Cycle 47.2 — Conversation reuse infrastructure ───────────────────
+        // All workers in the parallel pool share ONE Genie conversation: the
+        // first worker to reach the upstream call wins a synchronous race and
+        // becomes the "opener" — it calls startConversation. Every other
+        // worker waits for the convId and then calls sendMessage on the same
+        // conversation. Collapses N start-conversation roundtrips into one,
+        // and lets Genie retain context across stages within the same run.
+        // The proxy-offline retry loop is factored into withProxyOfflineRetry
+        // so both the opener and joiners benefit from it identically.
+        const PROXY_RETRY_ATTEMPTS = 6;
+        const PROXY_RETRY_DELAY_MS = 2000;
+        let openConversationPromise: Promise<string> | null = null;
+        let openerStartResponse: { conversationId: string; messageId: string } | null = null;
+
+        const withProxyOfflineRetry = async <T,>(
+            thunk: () => Promise<T>,
+            stageIndex: number
+        ): Promise<T> => {
+            for (let attempt = 0; attempt < PROXY_RETRY_ATTEMPTS; attempt++) {
+                try {
+                    const result = await thunk();
+                    if (attempt > 0) {
+                        logSession("INFO", `AI Insights stage ${stageIndex + 1}: proxy recovered after ${attempt} retr${attempt === 1 ? "y" : "ies"}.`);
+                    }
+                    return result;
+                } catch (e: any) {
+                    const msg = String(e?.message ?? "");
+                    const isProxyOffline = /Proxy Offline/i.test(msg);
+                    const remaining = PROXY_RETRY_ATTEMPTS - attempt - 1;
+                    if (!isProxyOffline || remaining === 0) {
+                        throw e;
+                    }
+                    if (attempt === 0) {
+                        logSession("INFO", `AI Insights stage ${stageIndex + 1}: proxy not responding, will retry up to ${PROXY_RETRY_ATTEMPTS - 1} times…`);
+                    }
+                    setSpaceInsightsResult(spaceKey, prev => prev ? {
+                        ...prev,
+                        currentStatus: `Waiting for AI Proxy to come online (retry ${attempt + 1}/${PROXY_RETRY_ATTEMPTS - 1})`,
+                    } : prev);
+                    await new Promise(r => setTimeout(r, PROXY_RETRY_DELAY_MS));
+                    if (insightsStopRef.current[spaceKey]) {
+                        const stopErr: any = new Error("__STOP_REQUESTED__");
+                        stopErr.isStopRequest = true;
+                        throw stopErr;
+                    }
+                }
+            }
+            throw new Error("Proxy Offline. Ensure the UniBridge AI Proxy is running and accessible at the configured URL.");
+        };
+
+        const obtainMessage = async (
+            req: any,
+            stageIndex: number
+        ): Promise<{ conversationId: string; messageId: string }> => {
+            // Synchronous race-claim: the first worker to see the null promise
+            // sets it and becomes the opener. JS single-threadedness guarantees
+            // exactly one winner because there is no `await` between the
+            // null-check and the assignment.
+            let amOpener = false;
+            if (!openConversationPromise) {
+                amOpener = true;
+                openConversationPromise = (async () => {
+                    const s = await withProxyOfflineRetry(
+                        () => client.startConversation(req, { intent: "summary", contextText: "" }),
+                        stageIndex
+                    );
+                    openerStartResponse = { conversationId: s.conversationId, messageId: s.messageId };
+                    return s.conversationId;
+                })();
+            }
+            const convId = await openConversationPromise;
+            if (amOpener && openerStartResponse) {
+                // We won the race and the start call carries our own messageId
+                // — no need to issue a separate sendMessage.
+                return openerStartResponse;
+            }
+            // Joiner: post our prompt as a follow-up on the shared conversation.
+            const sent = await withProxyOfflineRetry(
+                () => client.sendMessage(convId, req, { intent: "summary", contextText: "" }),
+                stageIndex
+            );
+            return { conversationId: convId, messageId: sent.messageId };
+        };
+
         const runStage = async (index: number, promptOverride?: string, retryAttempt: number = 0): Promise<void> => {
             // Honor user-initiated stop. Check BEFORE each stage so we
             // never start a new upstream call after the user pressed Stop.
@@ -2687,46 +2771,12 @@ function App(props: AppProps) {
             // progress signal for supervisor mode without the streaming
             // complexity. True token-streaming for Insights remains a
             // future option but needs more careful XHR handling.
-            // Auto-retry on "Proxy Offline" (status 0) — fires when PBI Desktop
-            // reloads the visual before the proxy has accepted the first
-            // connection, or when the user starts the proxy AFTER opening the
-            // report. We keep the loading skeleton visible (no red error card
-            // flash) and poll up to ~12s. Real outages still fail eventually.
-            const PROXY_RETRY_ATTEMPTS = 6;
-            const PROXY_RETRY_DELAY_MS = 2000;
-            let start: Awaited<ReturnType<typeof client.startConversation>> | null = null;
-            for (let attempt = 0; attempt < PROXY_RETRY_ATTEMPTS; attempt++) {
-                try {
-                    start = await client.startConversation(req, { intent: "summary", contextText: "" });
-                    if (attempt > 0) {
-                        logSession("INFO", `AI Insights stage ${index + 1}: proxy recovered after ${attempt} retr${attempt === 1 ? "y" : "ies"}.`);
-                    }
-                    break;
-                } catch (e: any) {
-                    const msg = String(e?.message ?? "");
-                    const isProxyOffline = /Proxy Offline/i.test(msg);
-                    const remaining = PROXY_RETRY_ATTEMPTS - attempt - 1;
-                    if (!isProxyOffline || remaining === 0) {
-                        throw e;
-                    }
-                    if (attempt === 0) {
-                        logSession("INFO", `AI Insights stage ${index + 1}: proxy not responding, will retry up to ${PROXY_RETRY_ATTEMPTS - 1} times…`);
-                    }
-                    setSpaceInsightsResult(spaceKey, prev => prev ? {
-                        ...prev,
-                        currentStatus: `Waiting for AI Proxy to come online (retry ${attempt + 1}/${PROXY_RETRY_ATTEMPTS - 1})`,
-                    } : prev);
-                    await new Promise(r => setTimeout(r, PROXY_RETRY_DELAY_MS));
-                    if (insightsStopRef.current[spaceKey]) {
-                        const stopErr: any = new Error("__STOP_REQUESTED__");
-                        stopErr.isStopRequest = true;
-                        throw stopErr;
-                    }
-                }
-            }
-            if (!start) {
-                throw new Error("Proxy Offline. Ensure the UniBridge AI Proxy is running and accessible at the configured URL.");
-            }
+            // Cycle 47.2 — single-flight conversation opener (see runInsights
+            // scope). The first worker calls startConversation; every other
+            // worker waits and then sends its prompt via sendMessage on the
+            // same conversation. Per-call proxy-offline retry is folded into
+            // withProxyOfflineRetry inside obtainMessage.
+            const start = await obtainMessage(req, index);
             let response: any = await client.waitForMessageWithProgress(
                 start.conversationId,
                 start.messageId,
@@ -2794,7 +2844,11 @@ function App(props: AppProps) {
             // tool-call hiccup.
             if (isHardFailure && !isCustomStageIndex && isHybridStage) {
                 try {
-                    const retryStart = await client.startConversation(req, { intent: "summary", contextText: "" });
+                    // Cycle 47.2 — re-issue on the shared conversation. The
+                    // empty/FAILED first attempt usually clears on a second
+                    // identical send (transient agent hiccup); routing it
+                    // through obtainMessage keeps the conversation single.
+                    const retryStart = await obtainMessage(req, index);
                     const retryResponse = await client.waitForMessageWithProgress(
                         retryStart.conversationId, retryStart.messageId,
                         () => { /* skip live progress on retry */ }
@@ -2834,7 +2888,9 @@ function App(props: AppProps) {
                         includeGuidance ? insightsGuidance : "", props.settings.sendContextToGenie,
                         { kbFlags, omitDomainGuidance: isHybridStage }
                     );
-                    const retryStart = await client.startConversation(retryReq, { intent: "summary", contextText: "" });
+                    // Cycle 47.2 — issue the simplified retry prompt as a
+                    // follow-up message on the shared conversation.
+                    const retryStart = await obtainMessage(retryReq, index);
                     const retryResponse = await client.waitForMessageWithProgress(
                         retryStart.conversationId, retryStart.messageId,
                         () => { /* skip live progress for retry — parent stage already showed terminal state */ }
@@ -3026,36 +3082,33 @@ function App(props: AppProps) {
                     // Single-stage path (override prompts, chips) — no batching needed.
                     await runStage(0);
                 } else {
-                    // Cycle 39 — fire stages 0 and 1 IN PARALLEL as the first
-                    // batch (was: stage 0 alone, 2s pause, then pairs). Saves
-                    // one full-stage roundtrip on the critical path (~10-15s
-                    // perceived speedup on cold runs). Workspace rate limit is
-                    // 5 req/min — two concurrent + a 2s pause before the next
-                    // pair stays comfortably under that.
-                    const INTER_BATCH_DELAY_MS = 2000;
-                    const firstBatch: Promise<void>[] = [runStage(0)];
-                    if (prompts.length > 1) firstBatch.push(runStage(1));
-                    await Promise.all(firstBatch);
-                    if (prompts.length > 2) {
-                        // Wave 30 cycle 5 — surface the inter-batch pause so the
-                        // UI doesn't read "Pulling the data" while nothing is
-                        // in flight.
-                        setSpaceInsightsResult(spaceKey, prev => prev
-                            ? { ...prev, currentStatus: "Pacing requests to stay under the workspace rate limit (about 2s pause)" }
-                            : prev);
-                        await new Promise(r => setTimeout(r, INTER_BATCH_DELAY_MS));
-                    }
-                    for (let b = 2; b < prompts.length; b += 2) {
-                        const batch = [runStage(b)];
-                        if (b + 1 < prompts.length) batch.push(runStage(b + 1));
-                        await Promise.all(batch);
-                        if (b + 2 < prompts.length) {
-                            setSpaceInsightsResult(spaceKey, prev => prev
-                                ? { ...prev, currentStatus: "Pacing requests to stay under the workspace rate limit (about 2s pause)" }
-                                : prev);
-                            await new Promise(r => setTimeout(r, INTER_BATCH_DELAY_MS));
+                    // Cycle 47.1 — Full concurrency-capped fan-out worker pool.
+                    // Was: cycle 39 ran stages 0+1 in parallel, paused 2s, then
+                    // sequential pairs with 2s pauses between. That worked but
+                    // left ~(N-2)/2 pauses of dead time on the critical path
+                    // (≥4s of pure idle for a 6-stage pipeline).
+                    // Now: a single worker pool of size CONCURRENCY drains the
+                    // stage queue start-to-finish. As soon as any stage finishes
+                    // its worker picks up the next, eliminating inter-batch idle.
+                    // Workspace rate limit on /messages is materially higher
+                    // than on /start-conversation (cycle 47.2 reduces the latter
+                    // to ONE call per Insights run via conversation reuse), so
+                    // pool size 3 stays comfortably inside the budget for a
+                    // typical 5-6 stage pipeline.
+                    const CONCURRENCY = 3;
+                    const queue = Array.from({ length: prompts.length }, (_, i) => i);
+                    const drainWorker = async () => {
+                        while (true) {
+                            const idx = queue.shift();
+                            if (idx === undefined) return;
+                            await runStage(idx);
                         }
+                    };
+                    const workers: Promise<void>[] = [];
+                    for (let w = 0; w < Math.min(CONCURRENCY, prompts.length); w++) {
+                        workers.push(drainWorker());
                     }
+                    await Promise.all(workers);
                 }
                 const generatedAt = Date.now();
                 setInsightsGeneratedAtMap(previous => ({ ...previous, [spaceKey]: generatedAt }));
