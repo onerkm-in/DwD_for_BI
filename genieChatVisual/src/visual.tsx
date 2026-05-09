@@ -237,6 +237,11 @@ interface InsightsRenderOptions {
      *  refresh icon. Re-runs JUST that stage without reloading the rest
      *  of the pipeline. Argument is the UPPER-CASED section title. */
     onRetrySection?: (title: string) => void;
+    /** Cycle 32 — per-section copy-to-clipboard. Wired from the
+     *  📋 Copy button in the section footer. Receives the section's
+     *  title and raw body markdown; the App component's handler decorates
+     *  with provenance and writes to navigator.clipboard. */
+    onCopySection?: (title: string, body: string) => void;
 }
 
 interface ParsedSessionLogEntry {
@@ -992,6 +997,24 @@ function App(props: AppProps) {
     // (different stage traces, different SQL).
     const [openSqlSectionTitles, setOpenSqlSectionTitles] = useState<Set<string>>(new Set());
     useEffect(() => { setOpenSqlSectionTitles(new Set()); }, [activeSpaceKey]);
+    // Cycle 32 — copy a single section's markdown to the clipboard,
+    // decorated with a `## Title` heading + provenance line. Wired from
+    // the 📋 Copy button in the section footer (cycle 32). Falls back to
+    // the legacy execCommand path when navigator.clipboard is blocked
+    // (sandbox quirks). Pure additive — does not affect the toolbar's
+    // 📋 button which copies the entire briefing.
+    const copySection = useCallback(async (title: string, body: string) => {
+        try {
+            await copySectionAsMarkdown(body, {
+                sectionTitle: title || "section",
+                sourceLabel: activeSpace?.genieConfig.assistantProfile || props.settings.assistantProfile || "default",
+                generatedAt: insightsGeneratedAtMap[activeSpaceKey],
+            });
+            logSession("INFO", `Copied section "${(title || "").toUpperCase()}" to clipboard.`);
+        } catch (e) {
+            logSession("WARN", `Failed to copy section "${title}": ${e instanceof Error ? e.message : String(e)}`);
+        }
+    }, [activeSpace?.genieConfig.assistantProfile, props.settings.assistantProfile, insightsGeneratedAtMap, activeSpaceKey]);
     // Cycle 30 — invoked from the validation-failure banner inside a
     // section card. Looks up the title in the most recent runStage
     // registration's titles array and calls runStage(idx) to re-run JUST
@@ -3984,6 +4007,7 @@ function App(props: AppProps) {
                                                                     generatedAt: insightsGeneratedAtMap[space.key],
                                                                 }),
                                                                 onRetrySection: retrySection,
+                                                                onCopySection: copySection,
                                                             })
                                                         ) : (
                                                             <div className="gn-insights-compare-empty">
@@ -4044,6 +4068,7 @@ function App(props: AppProps) {
                                                         generatedAt: insightsGeneratedAtMap[activeSpaceKey],
                                                     }),
                                                     onRetrySection: retrySection,
+                                                    onCopySection: copySection,
                                                 })}
                                                 {/* Wave 35 Phase 3 — Custom SQL section cards.
                                                     Rendered alongside the AI Insights output.
@@ -7131,10 +7156,73 @@ function inlineFormat(text: string, sectionTitle?: string, metricRules?: InlineM
 function renderInsightsProvenance(options?: InsightsRenderOptions): React.ReactNode {
     if (!options?.showProvenanceFooter) return null;
     return (
-        <footer className="gn-insights-provenance">
+        <>
             <span>AI-generated</span>
             <span>Source: {options.sourceLabel || "default"}</span>
             <span>{options.generatedAt ? formatRelativeTime(options.generatedAt) : "just now"}</span>
+        </>
+    );
+}
+
+/**
+ * Cycle 32 — per-section footer with provenance text on the left and a
+ * compact action cluster on the right (📋 Copy + </> View SQL when
+ * available). Renders even when showProvenanceFooter is OFF so the
+ * actions are always reachable. Replaces the cycle-20 header pill for
+ * View SQL — viewers get a single, predictable action surface per card.
+ */
+function InsightsSectionFooter(props: {
+    title: string;
+    body: string;
+    sql?: string;
+    canShowSql: boolean;
+    showingSql: boolean;
+    onToggleSql: () => void;
+    onCopy: () => void;
+    showProvenanceFooter: boolean;
+    sourceLabel?: string;
+    generatedAt?: number;
+}): React.ReactElement | null {
+    const sqlAvailable = props.canShowSql && !!props.sql;
+    if (!props.showProvenanceFooter && !sqlAvailable) {
+        // Nothing to render: provenance is off AND no SQL action available.
+        // Copy alone is not worth a dedicated footer — keep cards clean.
+        return null;
+    }
+    return (
+        <footer className="gn-insights-provenance gn-insights-provenance--with-actions gn-export-skip">
+            <div className="gn-insights-provenance-text">
+                {props.showProvenanceFooter && (
+                    <>
+                        <span>AI-generated</span>
+                        <span>Source: {props.sourceLabel || "default"}</span>
+                        <span>{props.generatedAt ? formatRelativeTime(props.generatedAt) : "just now"}</span>
+                    </>
+                )}
+            </div>
+            <div className="gn-insights-provenance-actions">
+                <button
+                    type="button"
+                    className="gn-insights-provenance-action"
+                    onClick={props.onCopy}
+                    title={`Copy ${props.title || "section"} as markdown`}
+                    aria-label={`Copy ${props.title || "section"} as markdown`}
+                >
+                    <span aria-hidden="true">📋</span> Copy
+                </button>
+                {sqlAvailable && (
+                    <button
+                        type="button"
+                        className={`gn-insights-provenance-action${props.showingSql ? " gn-insights-provenance-action--active" : ""}`}
+                        onClick={props.onToggleSql}
+                        title={props.showingSql ? `Hide SQL for ${props.title || "section"}` : `View SQL for ${props.title || "section"}`}
+                        aria-expanded={props.showingSql}
+                        aria-label={props.showingSql ? `Hide SQL for ${props.title || "section"}` : `View SQL for ${props.title || "section"}`}
+                    >
+                        <span aria-hidden="true">&lt;/&gt;</span> {props.showingSql ? "Hide SQL" : "View SQL"}
+                    </button>
+                )}
+            </div>
         </footer>
     );
 }
@@ -7160,37 +7248,13 @@ function renderInsightsProvenance(options?: InsightsRenderOptions): React.ReactN
  * map 1:1 to Genie's per-stage SQL; preamble "INSIGHTS" sections fall
  * back to no SQL.
  */
-function InsightsSectionHeader(props: {
-    title: string;
-    sql?: string;
-    canShowSql: boolean;
-    showingSql: boolean;
-    onToggleSql: () => void;
-}): React.ReactElement {
-    // Cycle 26 — kebab ⋮ export menu removed alongside the global Export
-    // dropdown. The header now hosts only the section title + an optional
-    // `</> SQL` toggle (gated by canShowSql AND availability of stage SQL
-    // for the section's title). Authors who need to export a particular
-    // section should use the toolbar Copy 📋 button (full briefing) or
-    // Power BI's native data export at the report level.
-    const sqlAvailable = props.canShowSql && !!props.sql;
+function InsightsSectionHeader(props: { title: string }): React.ReactElement {
+    // Cycle 32 — header is title-only. The cycle-20 SQL toggle pill moved
+    // to the footer (InsightsSectionFooter) where it sits alongside the new
+    // 📋 Copy button. Single action surface per card, predictable position.
     return (
         <div className="gn-insights-section-head gn-export-skip">
             {props.title && <h3 className="gn-insights-section-title">{props.title}</h3>}
-            {sqlAvailable && (
-                <div className="gn-insights-section-actions">
-                    <button
-                        type="button"
-                        className={`gn-pill gn-pill--compact${props.showingSql ? " gn-pill--active" : ""}`}
-                        onClick={props.onToggleSql}
-                        title={props.showingSql ? "Hide SQL for this section" : "Show SQL for this section"}
-                        aria-expanded={props.showingSql}
-                        aria-label={props.showingSql ? `Hide SQL for ${props.title}` : `Show SQL for ${props.title}`}
-                    >
-                        <span aria-hidden="true">&lt;/&gt; </span>SQL
-                    </button>
-                </div>
-            )}
         </div>
     );
 }
@@ -7263,21 +7327,15 @@ function renderInsightsSections(content: string, options?: InsightsRenderOptions
                         data-section={upperTitle}
                         style={{ animationDelay: `${i * 140}ms` }}
                     >
-                        <InsightsSectionHeader
-                            title={s.title}
-                            sql={sectionSql}
-                            canShowSql={options?.canShowSql ?? false}
-                            showingSql={showingSql}
-                            onToggleSql={() => options?.onToggleSectionSql?.(s.title)}
-                        />
+                        <InsightsSectionHeader title={s.title} />
                         <div className="gn-insights-section-body">{renderSectionBody(s.body, s.title, options)}</div>
                         {/* Cycle 20 — inline SQL panel for this section. Rendered
-                            below the body when the viewer expands "Show SQL".
+                            below the body when the viewer expands "View SQL"
+                            from the footer (cycle 32 moved the toggle there).
                             Uses the same syntax-highlighted <pre> chrome as the
                             Chat tab's SQL view. The panel is part of the export
-                            opt-out class so a per-section PNG screenshot doesn't
-                            include the SQL block (the kebab menu offers PNG of
-                            the rendered content; SQL is a peek-not-export). */}
+                            opt-out class so a section PNG capture would not
+                            include the SQL block. */}
                         {showingSql && sectionSql && (
                             <div className="gn-insights-section-sql gn-export-skip">
                                 <pre
@@ -7286,7 +7344,22 @@ function renderInsightsSections(content: string, options?: InsightsRenderOptions
                                 />
                             </div>
                         )}
-                        {renderInsightsProvenance(options)}
+                        {/* Cycle 32 — section footer (provenance + per-section
+                            actions on the right). Replaces the bare provenance
+                            footer call; the actions cluster lives here so the
+                            cards are scannable for "where do I copy / inspect SQL". */}
+                        <InsightsSectionFooter
+                            title={s.title}
+                            body={s.body}
+                            sql={sectionSql}
+                            canShowSql={options?.canShowSql ?? false}
+                            showingSql={showingSql}
+                            onToggleSql={() => options?.onToggleSectionSql?.(s.title)}
+                            onCopy={() => options?.onCopySection?.(s.title, s.body)}
+                            showProvenanceFooter={!!options?.showProvenanceFooter}
+                            sourceLabel={options?.sourceLabel}
+                            generatedAt={options?.generatedAt}
+                        />
                     </section>
                 );
             })}
