@@ -2628,7 +2628,7 @@ function App(props: AppProps) {
             durationMs: 0
         }));
 
-        const runStage = async (index: number, promptOverride?: string): Promise<void> => {
+        const runStage = async (index: number, promptOverride?: string, retryAttempt: number = 0): Promise<void> => {
             // Honor user-initiated stop. Check BEFORE each stage so we
             // never start a new upstream call after the user pressed Stop.
             // Throws a sentinel error that the runInsights catch detects
@@ -2914,35 +2914,48 @@ function App(props: AppProps) {
             stageTraces[index].rawMarkdown = response.content ?? "";
             stageTraces[index].durationMs = Date.now() - stageStartMs;
             stageTraces[index].status = (contentParts[index].trim() ? "ok" : "empty");
-            // Cycle 23 — per-stage format-compliance auto-retry. After the
-            // stage completes, run a shape-only validator (no semantic check)
-            // against the parsed body. If it fails AND we are NOT already
-            // running a retry attempt (promptOverride undefined), fire ONE
-            // retry with a stronger directive that includes the failed output
-            // so the model can fix its own mistake. If the retry also fails
-            // we accept the second output and mark the trace as
-            // `retried: true`. Custom author-defined sections are not
-            // validated (no contract to check against).
-            if (!promptOverride && stageTraces[index].status === "ok") {
+            // Cycle 23 (rev'd cycle 44) — per-stage format-compliance
+            // auto-retry. The validator runs on EVERY attempt now (was:
+            // first attempt only) so we know whether the retry succeeded
+            // or still failed. The retry budget is configurable via
+            // Setup → Operations → "AI Insights validation retries"
+            // (default 1, max 3). Each retry adds ~10-25s on the failed
+            // stage. 0 disables auto-retry — the inline cycle 30/43
+            // banner + manual ↻ retry button still appear.
+            if (stageTraces[index].status === "ok") {
                 const validation = validateStageOutput(titles[index] || "", contentParts[index]);
                 if (!validation.ok) {
-                    const failedBody = contentParts[index];
-                    logSession(
-                        "WARN",
-                        `AI Insights stage ${index + 1} (${titles[index]}) failed format validation: ${validation.reason || "unknown"} — auto-retrying once with stronger directive.`
-                    );
-                    (stageTraces[index] as { retried?: boolean; retryReason?: string }).retried = true;
-                    (stageTraces[index] as { retried?: boolean; retryReason?: string }).retryReason = validation.reason;
-                    const retryPrompt = buildRetryPrompt(
-                        prompts[index],
-                        titles[index] || "",
-                        failedBody,
-                        validation
-                    );
-                    // Reset the slot so the retry call re-fills it cleanly,
-                    // and re-enter runStage in retry mode.
-                    contentParts[index] = "";
-                    return runStage(index, retryPrompt);
+                    const maxRetries = Math.max(0, Math.min(3, props.settings.insightsValidationRetryCount ?? 1));
+                    if (retryAttempt < maxRetries) {
+                        const failedBody = contentParts[index];
+                        logSession(
+                            "WARN",
+                            `AI Insights stage ${index + 1} (${titles[index]}) failed format validation (attempt ${retryAttempt + 1}/${maxRetries + 1}): ${validation.reason || "unknown"} — auto-retrying with stronger directive.`
+                        );
+                        (stageTraces[index] as { retried?: boolean; retryReason?: string }).retried = true;
+                        (stageTraces[index] as { retried?: boolean; retryReason?: string }).retryReason = validation.reason;
+                        const retryPrompt = buildRetryPrompt(
+                            prompts[index],
+                            titles[index] || "",
+                            failedBody,
+                            validation
+                        );
+                        // Reset the slot so the retry call re-fills it cleanly,
+                        // and re-enter runStage in retry mode (incrementing
+                        // retryAttempt so the budget eventually exhausts).
+                        contentParts[index] = "";
+                        return runStage(index, retryPrompt, retryAttempt + 1);
+                    } else if (retryAttempt > 0) {
+                        // Exhausted retry budget. Accept the result but log
+                        // for diagnostics + mark the trace so the inline
+                        // banner can flag it.
+                        logSession(
+                            "WARN",
+                            `AI Insights stage ${index + 1} (${titles[index]}) still failed validation after ${retryAttempt} ${retryAttempt === 1 ? "retry" : "retries"}: ${validation.reason || "unknown"}. Inline banner will surface for manual retry.`
+                        );
+                        (stageTraces[index] as { retried?: boolean; retryReason?: string }).retried = true;
+                        (stageTraces[index] as { retried?: boolean; retryReason?: string }).retryReason = validation.reason;
+                    }
                 }
             }
             const assembled = joinParts();
@@ -3921,6 +3934,32 @@ function App(props: AppProps) {
                         the toolbar (see the gn-adjust-menu wrapper in header
                         row 2). The pane stays slim and the suggestions remain
                         one click away. */}
+                    {/* Cycle 44 (C) — connector-compatibility warning. Opt-in
+                        via Setup → Operations → "Show connector compatibility
+                        warnings" (default OFF). Surfaces inline when settings
+                        configured for one connector aren't honored by the
+                        active backend. Today: Custom SQL sections require
+                        Databricks Genie (proxy or direct). On Azure OpenAI /
+                        Bedrock, those sections no-op. The warning gives
+                        authors the heads-up so they don't wonder why a
+                        configured Custom SQL section returns nothing. */}
+                    {props.settings.showConnectorCompatibilityWarnings && (() => {
+                        const isDatabricks = props.settings.connectionMode === "proxy" || props.settings.connectionMode === "direct";
+                        if (isDatabricks) return null;
+                        let hasSqlSections = false;
+                        try {
+                            const customs = parseCustomSections(props.settings.insightsCustomSections || "");
+                            hasSqlSections = customs.some(c => c.kind === "sql");
+                        } catch { /* ignore parse errors */ }
+                        if (!hasSqlSections) return null;
+                        return (
+                            <div className="gn-insights-incomplete gn-insights-incomplete--with-action" role="status" aria-live="polite" style={{ marginBottom: 8 }}>
+                                <span className="gn-insights-incomplete-text">
+                                    ℹ <strong>Connector compatibility:</strong> you have <strong>Custom SQL sections</strong> configured but the active backend is <strong>{props.settings.connectionMode}</strong>. SQL sections require Databricks Genie (Proxy or Direct mode) to execute. They&apos;ll be skipped or treated as text on this backend. Switch the connection mode in Setup → Section B, or convert the SQL sections to AI sections.
+                                </span>
+                            </div>
+                        );
+                    })()}
                     {!insightsResult && !insightsBusy ? (
                         <div className="gn-insights-placeholder">
                             <span className="gn-insights-icon">✨</span>

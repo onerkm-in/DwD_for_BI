@@ -83,6 +83,8 @@ export interface GenieVisualSettings {
     darkMode: boolean;
     showSql: boolean;
     showTrace: boolean;
+    insightsValidationRetryCount: number;
+    showConnectorCompatibilityWarnings: boolean;
     showGuidedFilters: boolean;
     allowReportActions: boolean;
     devMode: boolean;
@@ -1087,6 +1089,40 @@ class DeveloperGroup extends FormattingSettingsGroup {
         value: false
     });
 
+    // Cycle 44 (B) — configurable per-stage validation retry count.
+    // The cycle 23 validator detects when an AI Insights stage doesn't
+    // follow its format contract (RECOMMENDED ACTIONS as prose, RISKS
+    // as a single bullet, etc.) and triggers automatic retries with a
+    // stronger directive. Default 1 = single retry (cycle 23 default).
+    // Raise to 2 or 3 for higher reliability at the cost of additional
+    // latency on failed stages (~10-25s per retry). 0 disables auto-retry
+    // entirely (the inline banner + manual ↻ retry button still work).
+    insightsValidationRetryCount = new formattingSettings.ItemDropdown({
+        name: "insightsValidationRetryCount",
+        displayName: "AI Insights validation retries",
+        description: "Number of times to auto-retry an AI Insights stage when its output doesn't match the format contract (e.g., RECOMMENDED ACTIONS came back as prose instead of numbered actions). Default 1 = single retry (existing behaviour). Raise for more reliability; each retry adds ~10-25s on failed stages. 0 disables auto-retry — the inline warning banner + manual ↻ retry button still appear.",
+        items: [
+            { value: "0", displayName: "0 — disable auto-retry (manual only)" },
+            { value: "1", displayName: "1 — single retry (default)" },
+            { value: "2", displayName: "2 — two retries" },
+            { value: "3", displayName: "3 — three retries (max)" }
+        ],
+        value: { value: "1", displayName: "1 — single retry (default)" }
+    });
+
+    // Cycle 44 (C, opt-in) — connector-compatibility warnings. When ON,
+    // the visual surfaces inline warnings when settings are configured
+    // for one connector but the active mode doesn't support them
+    // (e.g., Custom SQL sections require Databricks Genie via proxy or
+    // direct; they no-op on Azure OpenAI / Bedrock paths). Default OFF
+    // so existing setups aren't bothered.
+    showConnectorCompatibilityWarnings = new formattingSettings.ToggleSwitch({
+        name: "showConnectorCompatibilityWarnings",
+        displayName: "Show connector compatibility warnings",
+        description: "When ON, the visual surfaces warnings when settings are configured for one connector but the active backend doesn't support them. Example: Custom SQL sections require Databricks Genie; they no-op on Azure OpenAI / Bedrock paths. Default OFF.",
+        value: false
+    });
+
     showGuidedFilters = new formattingSettings.ToggleSwitch({
         name: "showGuidedFilters",
         displayName: "Show Guided Filter Bar",
@@ -1105,6 +1141,8 @@ class DeveloperGroup extends FormattingSettingsGroup {
         this.devMode,
         this.showSql,
         this.showTrace,
+        this.insightsValidationRetryCount,
+        this.showConnectorCompatibilityWarnings,
         this.showGuidedFilters,
         this.allowReportActions
     ];
@@ -1499,6 +1537,8 @@ export function toGenieVisualSettings(model: VisualFormattingSettingsModel): Gen
         darkMode:              g.appearance.darkMode.value,
         showSql:               g.developer.showSql.value,
         showTrace:             g.developer.showTrace.value,
+        insightsValidationRetryCount: Math.max(0, Math.min(3, parseInt(String(g.developer.insightsValidationRetryCount.value?.value ?? "1"), 10) || 1)),
+        showConnectorCompatibilityWarnings: g.developer.showConnectorCompatibilityWarnings.value,
         showGuidedFilters:     g.developer.showGuidedFilters.value,
         allowReportActions:    g.developer.allowReportActions.value,
         devMode:               g.developer.devMode.value,
