@@ -1368,28 +1368,27 @@ app.get('/admin/query-history', async (req, res) => {
     const sinceMinutes = Math.max(1, parseInt(String(req.query.sinceMinutes || '60'), 10) || 60);
     const startTimeMs = Date.now() - (sinceMinutes * 60 * 1000);
     try {
-        // Databricks SQL Statement History API. Filters by start_time_ms
-        // so we only fetch the recent window the user wants.
-        const body = {
-            filter_by: {
-                query_start_time_range: { start_time_ms: startTimeMs }
-            },
-            max_results: maxResults,
-            include_metrics: false
-        };
+        // Cycle 42 — simplified URL. The earlier `filter_by` JSON-in-query
+        // string broke against some Databricks workspaces (returns 502
+        // because the API can't parse the encoded JSON object). Now we
+        // fetch the most recent maxResults queries (Databricks returns
+        // them most-recent-first by default) and filter by timestamp
+        // client-side in the proxy. Cleaner, more compatible.
         const data = await databricksRequest(
             profile,
             'GET',
-            `/api/2.0/sql/history/queries?${new URLSearchParams({
-                max_results: String(maxResults),
-                filter_by: JSON.stringify(body.filter_by)
-            })}`,
+            `/api/2.0/sql/history/queries?max_results=${maxResults}`,
             null,
             req.headers['x-request-id']
         );
         // Normalise to a slim, copy-friendly shape. Truncate query_text only
         // when it's absurdly large (1MB+ kills the visual's render).
-        const raw = Array.isArray(data?.res) ? data.res : (Array.isArray(data?.queries) ? data.queries : []);
+        const allRaw = Array.isArray(data?.res) ? data.res : (Array.isArray(data?.queries) ? data.queries : []);
+        // Client-side time filter — drop anything older than sinceMinutes.
+        const raw = allRaw.filter(q => {
+            const ts = q.query_start_time_ms || q.execution_start_time_ms || 0;
+            return ts >= startTimeMs;
+        });
         const queries = raw.map(q => ({
             statement_id: q.query_id || q.statement_id || null,
             query_text: typeof q.query_text === 'string'
@@ -1416,11 +1415,20 @@ app.get('/admin/query-history', async (req, res) => {
         });
     } catch (err) {
         console.warn('[admin/query-history]', err.message);
-        // Sanitise the error body — never propagate Databricks raw error
-        // text to the client (PII / token leak risk per Wave 30 cycle 4).
-        const friendly = err.message && err.message.length < 200
-            ? err.message
-            : 'Query history fetch failed. Check proxy logs.';
+        // Cycle 42 — propagate more of the Databricks error so the visual
+        // can show actionable detail. Token redaction (Wave 30 cycle 4)
+        // already runs INSIDE databricksRequest's response parser before
+        // the error is thrown, so what we see here is already sanitised
+        // (no raw Bearer/dapi/Authorization values). Cap at 600 chars
+        // — enough to convey 'permission denied' / 'bad request' detail
+        // without leaking giant stack traces. Also extract the HTTP
+        // status code from the message if present (databricksRequest
+        // formats errors as 'Databricks 401: <body>').
+        const raw = err.message || 'Unexpected proxy error';
+        const m = raw.match(/Databricks\s+(\d{3})\s*:\s*(.*)/i);
+        const friendly = m
+            ? `Databricks ${m[1]}: ${m[2].slice(0, 500)}`
+            : raw.slice(0, 600);
         res.status(502).json({ error: friendly });
     }
 });

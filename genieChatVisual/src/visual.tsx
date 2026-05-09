@@ -1123,19 +1123,38 @@ function App(props: AppProps) {
     // (e.g., custom JSON sections — they have their own retry semantics
     // via the global Refresh button).
     const retrySection = useCallback((title: string) => {
-        const reg = runStageRef.current;
-        if (!reg) return;
         const upper = (title || "").trim().toUpperCase();
         if (!upper) return;
-        const idx = reg.titles.findIndex(t => (t || "").trim().toUpperCase() === upper);
-        if (idx < 0) return;
+        const reg = runStageRef.current;
+        const idx = reg ? reg.titles.findIndex(t => (t || "").trim().toUpperCase() === upper) : -1;
+        if (reg && idx >= 0) {
+            try {
+                void reg.run(idx);
+                logSession("INFO", `Per-section retry triggered for "${upper}" (stage ${idx + 1}).`);
+                return;
+            } catch (e) {
+                logSession("WARN", `Per-section retry failed for "${upper}": ${e instanceof Error ? e.message : String(e)} — falling back to full refresh.`);
+            }
+        }
+        // Cycle 42 — full-refresh fallback when per-stage retry isn't
+        // possible (cache-loaded, custom JSON section, runStage closure
+        // not yet registered). Uses the same delegate the toolbar ↻
+        // button does so the existing useEffect re-fires the pipeline.
+        // The actual cache-clear + state-reset happens via a setter
+        // ref populated below (avoids a TS forward-reference error
+        // since computeInsightsCacheKey isn't declared yet at this
+        // point in the component body).
         try {
-            void reg.run(idx);
-            logSession("INFO", `Per-section retry triggered for "${upper}" (stage ${idx + 1}).`);
+            triggerFullInsightsRefreshRef.current?.();
+            logSession("INFO", `Per-section retry for "${upper}" — full pipeline refresh (no stage closure available).`);
         } catch (e) {
-            logSession("WARN", `Per-section retry failed for "${upper}": ${e instanceof Error ? e.message : String(e)}`);
+            logSession("WARN", `Per-section retry full-refresh fallback failed: ${e instanceof Error ? e.message : String(e)}`);
         }
     }, []);
+    // Cycle 42 — populated below once computeInsightsCacheKey is in
+    // scope. The retrySection callback (above) calls it via .current
+    // so the forward reference doesn't break TS.
+    const triggerFullInsightsRefreshRef = useRef<(() => void) | null>(null);
     const toggleSectionSql = useCallback((title: string) => {
         const upper = (title || "").trim().toUpperCase();
         if (!upper) return;
@@ -1651,6 +1670,15 @@ function App(props: AppProps) {
             schemaHash
         });
     }, [activeSpaces, roleMode, selectedFilters, insightsActivePromptId, insightsCustomPrompt, props.settings.insightsPrompt, props.settings.insightsDomain, props.settings.insightsCustomSections, props.settings.insightsAuthoringMode, props.settings.insightsDomainGuidance, props.settings.metricDirectionRules, props.settings.insightsMetricDirections, props.settings.domainGuidance, props.settings.genieFields, props.settings.sendContextToGenie, props.settings.host, props.settings.apiBaseUrl, props.settings.runtimeForbiddenColumns, props.settings.runtimeMandatoryRowFilter, props.settings.runtimeReadOnlyEnforced, props.settings.sqlCtePreamble, props.settings.sqlForbiddenTables, props.settings.sqlRlsHintEnabled, kbFlags, props.context.measures, props.context.dimensions]);
+    // Cycle 42 — populate the full-refresh delegate the retrySection
+    // callback (declared earlier in the body) calls via .current. Now
+    // that computeInsightsCacheKey is in scope we can wire the actual
+    // cache-clear + state-reset.
+    triggerFullInsightsRefreshRef.current = () => {
+        clearInsightsCache(computeInsightsCacheKey(activeSpaceKey));
+        insightsFiredRef.current[activeSpaceKey] = false;
+        setSpaceInsightsResult(activeSpaceKey, null);
+    };
     const sessionLogRef = useRef<string[]>([]);
     const [sessionLogVersion, setSessionLogVersion] = useState(0);
     const logSession = useCallback((level: "INFO" | "ERROR" | "WARN", message: string) => {
@@ -4933,22 +4961,42 @@ function App(props: AppProps) {
                                                         <div className="gn-genie-query-actions">
                                                             <button
                                                                 type="button"
-                                                                className="gn-pill gn-pill--compact"
-                                                                onClick={() => {
-                                                                    // Cycle 41 — formatted plain text.
+                                                                className={`gn-pill gn-pill--compact${copiedFlash[`gq-sql:${i}`] ? " gn-pill--copied" : ""}`}
+                                                                onClick={async () => {
+                                                                    // Cycle 42 — robust copy. See the per-section
+                                                                    // SQL copy handler above for why the synchronous
+                                                                    // try/catch around clipboard API doesn't catch
+                                                                    // promise rejection.
                                                                     const text = formatSqlForCopy(q.query_text || "");
+                                                                    let ok = false;
                                                                     try {
-                                                                        void navigator.clipboard.writeText(text);
-                                                                    } catch { /* sandbox */ }
+                                                                        if (navigator?.clipboard?.writeText) {
+                                                                            await navigator.clipboard.writeText(text);
+                                                                            ok = true;
+                                                                        }
+                                                                    } catch { /* fall through */ }
+                                                                    if (!ok) {
+                                                                        try {
+                                                                            const ta = document.createElement("textarea");
+                                                                            ta.value = text;
+                                                                            ta.style.position = "fixed";
+                                                                            ta.style.opacity = "0";
+                                                                            document.body.appendChild(ta);
+                                                                            ta.select();
+                                                                            ok = document.execCommand("copy");
+                                                                            document.body.removeChild(ta);
+                                                                        } catch { ok = false; }
+                                                                    }
+                                                                    if (ok) flashCopy(`gq-sql:${i}`, text);
                                                                 }}
                                                                 title="Copy formatted SQL"
                                                             >
-                                                                📋 Copy SQL
+                                                                {copiedFlash[`gq-sql:${i}`] ? "✓ Copied!" : "📋 Copy SQL"}
                                                             </button>
                                                             <button
                                                                 type="button"
-                                                                className="gn-pill gn-pill--compact"
-                                                                onClick={() => {
+                                                                className={`gn-pill gn-pill--compact${copiedFlash[`gq-md:${i}`] ? " gn-pill--copied" : ""}`}
+                                                                onClick={async () => {
                                                                     const formattedSql = formatSqlForCopy(q.query_text || "");
                                                                     const md =
                                                                         `### Genie query @ ${q.executed_at_ms ? new Date(q.executed_at_ms).toISOString() : "?"}\n` +
@@ -4957,7 +5005,26 @@ function App(props: AppProps) {
                                                                         `- rows: ${q.rows_produced ?? "?"}\n` +
                                                                         (q.error_message ? `- error: ${q.error_message}\n` : "") +
                                                                         `\n\`\`\`sql\n${formattedSql}\n\`\`\`\n`;
-                                                                    try { void navigator.clipboard.writeText(md); } catch { /* sandbox */ }
+                                                                    let ok = false;
+                                                                    try {
+                                                                        if (navigator?.clipboard?.writeText) {
+                                                                            await navigator.clipboard.writeText(md);
+                                                                            ok = true;
+                                                                        }
+                                                                    } catch { /* fall through */ }
+                                                                    if (!ok) {
+                                                                        try {
+                                                                            const ta = document.createElement("textarea");
+                                                                            ta.value = md;
+                                                                            ta.style.position = "fixed";
+                                                                            ta.style.opacity = "0";
+                                                                            document.body.appendChild(ta);
+                                                                            ta.select();
+                                                                            ok = document.execCommand("copy");
+                                                                            document.body.removeChild(ta);
+                                                                        } catch { ok = false; }
+                                                                    }
+                                                                    if (ok) flashCopy(`gq-md:${i}`, md);
                                                                 }}
                                                                 title="Copy as markdown (with metadata) — useful for bug reports"
                                                             >
@@ -7702,18 +7769,24 @@ function renderInsightsSections(content: string, options?: InsightsRenderOptions
                                         <button
                                             type="button"
                                             className="gn-insights-section-sql-copy"
-                                            onClick={() => {
-                                                // Cycle 41 — copy the FORMATTED (pretty-printed) SQL,
-                                                // not the raw one-line blob. formatSqlForCopy uses
-                                                // the inline pretty-printer (always works in PBI
-                                                // Desktop sandbox) or sql-formatter when the chunk
-                                                // has loaded. Plain text (text/plain) — pastes
-                                                // cleanly into Databricks SQL Editor / Notepad / etc.
+                                            onClick={async (e) => {
+                                                // Cycle 42 — robust copy. The synchronous try/catch
+                                                // around navigator.clipboard.writeText could NOT
+                                                // catch promise rejection, so when WebView2 blocked
+                                                // the clipboard API the fallback never fired.
+                                                // Properly await + fall back to execCommand. Quick
+                                                // visual flash on the button itself by toggling
+                                                // its dataset attribute — no App-scope dependency.
                                                 const text = formatSqlForCopy(sectionSql);
+                                                const btn = e.currentTarget;
+                                                let ok = false;
                                                 try {
-                                                    void navigator.clipboard.writeText(text);
-                                                } catch {
-                                                    // Legacy fallback for sandboxed hosts.
+                                                    if (navigator?.clipboard?.writeText) {
+                                                        await navigator.clipboard.writeText(text);
+                                                        ok = true;
+                                                    }
+                                                } catch { /* fall through */ }
+                                                if (!ok) {
                                                     try {
                                                         const ta = document.createElement("textarea");
                                                         ta.value = text;
@@ -7721,9 +7794,13 @@ function renderInsightsSections(content: string, options?: InsightsRenderOptions
                                                         ta.style.opacity = "0";
                                                         document.body.appendChild(ta);
                                                         ta.select();
-                                                        document.execCommand("copy");
+                                                        ok = document.execCommand("copy");
                                                         document.body.removeChild(ta);
-                                                    } catch { /* best-effort */ }
+                                                    } catch { ok = false; }
+                                                }
+                                                if (btn) {
+                                                    btn.setAttribute("data-flash", ok ? "ok" : "fail");
+                                                    setTimeout(() => btn.removeAttribute("data-flash"), 1500);
                                                 }
                                             }}
                                             title={`Copy formatted SQL for ${s.title || "section"}`}
@@ -7771,7 +7848,14 @@ function renderInsightsSections(content: string, options?: InsightsRenderOptions
                             onToggleSql={() => options?.onToggleSectionSql?.(s.title)}
                             onCopy={() => options?.onCopySection?.(s.title, s.body)}
                             onRetry={options?.onRetrySection ? () => options.onRetrySection?.(s.title) : undefined}
-                            canRetry={!!options?.retriableTitles?.has(upperTitle)}
+                            // Cycle 42 — always show the ↻ retry icon. The
+                            // retry callback (cycle 30 + 42) handles the
+                            // no-stage-match case by falling back to a full
+                            // pipeline refresh, so the click is never a no-op.
+                            // Previous canRetry gate was hiding the icon for
+                            // cache-loaded sections (runStageRef empty) +
+                            // custom JSON sections (not in titles array).
+                            canRetry={!!options?.onRetrySection}
                             showProvenanceFooter={!!options?.showProvenanceFooter}
                             sourceLabel={options?.sourceLabel}
                             generatedAt={options?.generatedAt}
