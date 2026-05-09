@@ -232,6 +232,11 @@ interface InsightsRenderOptions {
     onSectionExport?: (title: string, body: string, kind: "md" | "csv" | "excel" | "png", node: HTMLElement | null) => void;
     spaceId?: string;
     spaceLabel?: string;
+    /** Cycle 30 — per-section retry. Called from the validation-failure
+     *  banner inside a section body when the viewer clicks the inline
+     *  refresh icon. Re-runs JUST that stage without reloading the rest
+     *  of the pipeline. Argument is the UPPER-CASED section title. */
+    onRetrySection?: (title: string) => void;
 }
 
 interface ParsedSessionLogEntry {
@@ -987,6 +992,28 @@ function App(props: AppProps) {
     // (different stage traces, different SQL).
     const [openSqlSectionTitles, setOpenSqlSectionTitles] = useState<Set<string>>(new Set());
     useEffect(() => { setOpenSqlSectionTitles(new Set()); }, [activeSpaceKey]);
+    // Cycle 30 — invoked from the validation-failure banner inside a
+    // section card. Looks up the title in the most recent runStage
+    // registration's titles array and calls runStage(idx) to re-run JUST
+    // that one stage. Other stages keep their content; the assembled
+    // viewmodel updates as soon as the new response lands. No-ops gracefully
+    // if no run has fired yet OR the title isn't in the current pipeline
+    // (e.g., custom JSON sections — they have their own retry semantics
+    // via the global Refresh button).
+    const retrySection = useCallback((title: string) => {
+        const reg = runStageRef.current;
+        if (!reg) return;
+        const upper = (title || "").trim().toUpperCase();
+        if (!upper) return;
+        const idx = reg.titles.findIndex(t => (t || "").trim().toUpperCase() === upper);
+        if (idx < 0) return;
+        try {
+            void reg.run(idx);
+            logSession("INFO", `Per-section retry triggered for "${upper}" (stage ${idx + 1}).`);
+        } catch (e) {
+            logSession("WARN", `Per-section retry failed for "${upper}": ${e instanceof Error ? e.message : String(e)}`);
+        }
+    }, []);
     const toggleSectionSql = useCallback((title: string) => {
         const upper = (title || "").trim().toUpperCase();
         if (!upper) return;
@@ -1435,6 +1462,19 @@ function App(props: AppProps) {
     const insightsAnyError = stageStatuses.some(s => s === "error");
 
     const insightsFiredRef = useRef<Record<string, boolean>>({});
+    // Cycle 30 — per-section retry hook. The validation banner inside a
+    // section card needs to be able to re-run JUST that stage without
+    // reloading the entire pipeline. We store the most recent runStage
+    // closure (per active space) in a ref each time runInsights fires;
+    // the section renderer calls the ref via the onRetrySection callback
+    // wired through InsightsRenderOptions. The titles array stored
+    // alongside lets us map a section's UPPER-CASED title back to its
+    // stage index.
+    const runStageRef = useRef<{
+        spaceKey: string;
+        run: (index: number) => Promise<void>;
+        titles: string[];
+    } | null>(null);
     const computeInsightsCacheKey = useCallback((spaceKey: SpaceKey): string => {
         const space = activeSpaces.find(s => s.key === spaceKey);
         // Runtime Adjust box takes precedence; fall back to the settings-level
@@ -2799,6 +2839,13 @@ function App(props: AppProps) {
             }
         };
 
+        // Cycle 30 — register this run's runStage closure + titles array
+        // in the per-component ref. The validation-failure banner inside
+        // a section card uses this to re-run JUST the failing stage when
+        // the user clicks the inline refresh icon, without reloading the
+        // entire pipeline.
+        runStageRef.current = { spaceKey, run: runStage, titles: [...titles] };
+
         (async () => {
             try {
                 if (prompts.length <= 1) {
@@ -3936,6 +3983,7 @@ function App(props: AppProps) {
                                                                     sourceLabel: space.genieConfig.assistantProfile || props.settings.assistantProfile || "default",
                                                                     generatedAt: insightsGeneratedAtMap[space.key],
                                                                 }),
+                                                                onRetrySection: retrySection,
                                                             })
                                                         ) : (
                                                             <div className="gn-insights-compare-empty">
@@ -3995,6 +4043,7 @@ function App(props: AppProps) {
                                                         sourceLabel: activeSpace?.genieConfig.assistantProfile || props.settings.assistantProfile || "default",
                                                         generatedAt: insightsGeneratedAtMap[activeSpaceKey],
                                                     }),
+                                                    onRetrySection: retrySection,
                                                 })}
                                                 {/* Wave 35 Phase 3 — Custom SQL section cards.
                                                     Rendered alongside the AI Insights output.
@@ -7474,8 +7523,26 @@ function renderSectionBody(body: string, sectionTitle?: string, options?: Insigh
         if (looksLikeDataDump) {
             return (
                 <>
-                    <div className="gn-insights-incomplete" role="status" aria-live="polite">
-                        ℹ Section returned a data summary instead of imperative actions. Click <strong>Refresh</strong> to retry — actions should start with verbs like "Reallocate", "Audit", "Pilot", "Investigate".
+                    <div className="gn-insights-incomplete gn-insights-incomplete--with-action" role="status" aria-live="polite">
+                        <span className="gn-insights-incomplete-text">
+                            ℹ Section returned a data summary instead of imperative actions — actions should start with verbs like "Reallocate", "Audit", "Pilot", "Investigate".
+                        </span>
+                        {/* Cycle 30 — inline refresh icon. Re-runs JUST this stage
+                            via the runStage closure registered by the latest
+                            runInsights, so the rest of the briefing stays as-is.
+                            Falls back to disabled when no retry handler is wired
+                            (e.g., custom JSON sections rendered via this banner). */}
+                        {options?.onRetrySection ? (
+                            <button
+                                type="button"
+                                className="gn-insights-incomplete-retry"
+                                onClick={() => options.onRetrySection?.(sectionTitle || "")}
+                                title="Retry just this section"
+                                aria-label="Retry just this section"
+                            >
+                                <span aria-hidden="true">↻</span> Retry
+                            </button>
+                        ) : null}
                     </div>
                     <div className="gn-msg-body">{renderNarrative(trimmedBody, sectionTitle, metricRules)}</div>
                 </>
@@ -7486,8 +7553,21 @@ function renderSectionBody(body: string, sectionTitle?: string, options?: Insigh
     if (hasOnlyAssumption) {
         return (
             <>
-                <div className="gn-insights-incomplete" role="status" aria-live="polite">
-                    ℹ Section returned an assumption note but no analysis body. Click <strong>Refresh</strong> to retry — the AI sometimes truncates after the assumption line on first run.
+                <div className="gn-insights-incomplete gn-insights-incomplete--with-action" role="status" aria-live="polite">
+                    <span className="gn-insights-incomplete-text">
+                        ℹ Section returned an assumption note but no analysis body — the AI sometimes truncates after the assumption line on first run.
+                    </span>
+                    {options?.onRetrySection ? (
+                        <button
+                            type="button"
+                            className="gn-insights-incomplete-retry"
+                            onClick={() => options.onRetrySection?.(sectionTitle || "")}
+                            title="Retry just this section"
+                            aria-label="Retry just this section"
+                        >
+                            <span aria-hidden="true">↻</span> Retry
+                        </button>
+                    ) : null}
                 </div>
                 <div className="gn-msg-body">{renderNarrative(trimmedBody, sectionTitle, metricRules)}</div>
             </>

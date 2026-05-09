@@ -2332,6 +2332,42 @@
 
     strong { font-weight: 600; }
 }
+/* Cycle 30 — variant of the validation banner that hosts an inline retry
+   button on the right. Flex row aligns the explanatory text with the
+   ↻ Retry button so the banner stays one line tall on wide cards and
+   wraps cleanly on narrow ones. */
+.gn-insights-incomplete--with-action {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    .gn-insights-incomplete-text {
+        flex: 1 1 auto;
+    }
+    .gn-insights-incomplete-retry {
+        flex: 0 0 auto;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 3px 10px;
+        border: 1px solid @gn-warning;
+        border-radius: @gn-radius-pill;
+        background: transparent;
+        color: @gn-warning;
+        font-size: 11.5px;
+        font-weight: 600;
+        line-height: 1.4;
+        cursor: pointer;
+        transition: background 120ms ease, transform 120ms ease;
+        &:hover:not(:disabled) {
+            background: rgba(217, 145, 0, 0.18);
+            transform: scale(1.03);
+        }
+        &:focus-visible {
+            outline: 2px solid @gn-warning;
+            outline-offset: 1px;
+        }
+    }
+}
 
 .gn-breadcrumbs-partial {
     font-size: 12px;
