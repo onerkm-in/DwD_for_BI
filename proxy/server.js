@@ -1433,6 +1433,63 @@ app.get('/admin/query-history', async (req, res) => {
     }
 });
 
+// Cycle 45 (Option 2) — server-side AI Insights stage validator endpoint.
+// Visual / any other client posts {title, body} — proxy returns
+// {ok, reason?, retryDirective?} from proxy/lib/insightsValidator.js.
+// Same shape-only checks as visual-side (insightsStageValidator.ts) so
+// validation rules have one canonical source: the JS module.
+//
+// Why server-side: lets you tune validation rules WITHOUT re-deploying
+// the .pbiviz. Just edit insightsValidator.js + restart proxy. Visual
+// can call this endpoint as the rule authority instead of (or alongside)
+// its local validator.
+//
+// No auth required — purely shape-checking, no secrets touched. Light
+// rate limiting via the existing per-IP middleware applies.
+const insightsValidator = require('./lib/insightsValidator');
+app.post('/assistant/validate', (req, res) => {
+    try {
+        const { title, body } = req.body || {};
+        if (typeof title !== 'string' || typeof body !== 'string') {
+            return res.status(400).json({ error: 'Body must be { title: string, body: string }' });
+        }
+        const result = insightsValidator.validateStageOutput(title, body);
+        res.json({
+            ...result,
+            // Cycle 45 — echo title back so client can route the response
+            // when multiple validations are in flight. Trace-friendly.
+            title: String(title || '').trim().toUpperCase(),
+            validatedAt: Date.now(),
+            validatorVersion: 'cycle45',
+        });
+    } catch (err) {
+        console.warn('[assistant/validate]', err.message);
+        res.status(500).json({ error: 'Validator internal error' });
+    }
+});
+
+// Cycle 45 (Option 2 cont.) — composite multi-section validator. Posts
+// the WHOLE assembled markdown ({content}); proxy splits into sections
+// + validates each. Returns aggregated diagnostics. Useful for clients
+// that have a composite response and want a single round-trip.
+app.post('/assistant/validate-composite', (req, res) => {
+    try {
+        const { content } = req.body || {};
+        if (typeof content !== 'string') {
+            return res.status(400).json({ error: 'Body must be { content: string }' });
+        }
+        const result = insightsValidator.validateCompositeResponse(content);
+        res.json({
+            ...result,
+            validatedAt: Date.now(),
+            validatorVersion: 'cycle45',
+        });
+    } catch (err) {
+        console.warn('[assistant/validate-composite]', err.message);
+        res.status(500).json({ error: 'Validator internal error' });
+    }
+});
+
 app.get('/assistant/capabilities', (req, res) => {
     const resolved = resolveProfile({}, req.query, req.headers, req);
     if (!resolved) return res.status(404).json({ error: 'No matching profile configured. Check config.json.' });
@@ -1754,6 +1811,135 @@ function normalizeGenieResponse(data) {
     return data;
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Cycle 45 (Option 3) — server-side AI Insights validation helper.
+//
+// Called from the Genie-message-poll route below, AFTER
+// normalizeGenieResponse has set `data.content` from attachments.
+//
+// Behavior:
+//   1. Bail early if status !== COMPLETED, content is empty, or content
+//      has no `## SECTION` headings (means it's a Chat-style answer,
+//      not multi-section AI Insights).
+//   2. Bail early if env var GENIE_POLL_VALIDATE_RETRIES = 0 (default).
+//   3. Run validateCompositeResponse on the content. If any section
+//      fails AND retry budget remains, send a follow-up message in the
+//      SAME Genie conversation with a stronger directive that includes
+//      the failed section as evidence.
+//   4. Wait for the retry message to complete (poll Databricks).
+//   5. If the retry's content fails fewer sections than the original,
+//      replace `data.content` with the retry. Annotate
+//      `data.validationDiagnostics` with attempt count + failure reasons
+//      so the visual can surface the diagnostic inline.
+//   6. Mutates `data` in place. Always non-throwing — validation
+//      failures are logged but never break the original poll response.
+//
+// Coordination with visual-side cycle 44 B:
+//   When visual sees data.validationDiagnostics with retried=true, it
+//   should treat the response as "already retried server-side" and not
+//   double-retry from the visual's own budget. (Visual-side coordination
+//   is a small follow-up — for cycle 45 we just emit the diagnostic.)
+// ─────────────────────────────────────────────────────────────────────────────
+async function maybeValidateGeniePollResponse({ data, actualProfile, targetSpaceId, conversationId, requestId }) {
+    // 1. Cheap eligibility checks first.
+    if (!data || (data.status || '').toUpperCase() !== 'COMPLETED') return;
+    const content = data.content;
+    if (!content || typeof content !== 'string' || !/^#{1,3}\s/m.test(content)) return;
+
+    // 2. Opt-in via env var.
+    const retryBudget = Math.max(0, Math.min(3, parseInt(process.env.GENIE_POLL_VALIDATE_RETRIES || '0', 10) || 0));
+    if (retryBudget === 0) return;
+
+    let validator;
+    try { validator = require('./lib/insightsValidator'); }
+    catch (e) { console.warn(`[poll-validate] validator load failed: ${e.message}`); return; }
+
+    const composite = validator.validateCompositeResponse(content);
+    if (composite.ok) {
+        // Pass-through. Annotate so visual knows server-side validation ran cleanly.
+        data.validationDiagnostics = { ok: true, attempts: 1, source: 'genie-poll' };
+        return;
+    }
+
+    // 3. Validation failed + budget allows. Retry once via follow-up message.
+    const firstFail = composite.firstFailure;
+    console.log(`[poll-validate] conv=${conversationId} validation FAILED for "${firstFail.title}" (${firstFail.validation.reason}); sending refinement`);
+    const retryDirective = validator.buildRetryPrompt(
+        '(your previous response on this conversation)',
+        firstFail.title,
+        firstFail.body,
+        firstFail.validation
+    );
+
+    let retryContent = null;
+    try {
+        // Send refinement as a new message in the same conversation. Genie
+        // treats it as a follow-up turn with conversation memory intact.
+        const refinementBody = { content: retryDirective };
+        const refinementStart = await databricksRequest(
+            actualProfile, 'POST',
+            `/api/2.0/genie/spaces/${targetSpaceId}/conversations/${conversationId}/messages`,
+            refinementBody, requestId
+        );
+        const refMsgId = refinementStart?.message_id || refinementStart?.id;
+        if (!refMsgId) throw new Error('Refinement start returned no message_id');
+
+        // Synchronously poll for refinement completion (cap at 90s so we
+        // don't hang the original visual poll forever).
+        const POLL_DEADLINE_MS = 90 * 1000;
+        const POLL_INTERVAL_MS = 2000;
+        const startedAt = Date.now();
+        while (Date.now() - startedAt < POLL_DEADLINE_MS) {
+            const refData = await databricksRequest(
+                actualProfile, 'GET',
+                `/api/2.0/genie/spaces/${targetSpaceId}/conversations/${conversationId}/messages/${refMsgId}`,
+                null, requestId
+            );
+            const refStatus = (refData.status || '').toUpperCase();
+            if (refStatus === 'COMPLETED') {
+                normalizeGenieResponse(refData);
+                retryContent = refData.content || '';
+                break;
+            }
+            if (refStatus === 'FAILED' || refStatus === 'CANCELLED') break;
+            await new Promise(r => setTimeout(r, POLL_INTERVAL_MS));
+        }
+    } catch (e) {
+        console.warn(`[poll-validate] refinement call failed: ${e.message}`);
+    }
+
+    // 4. Pick the better attempt.
+    if (retryContent && retryContent.trim()) {
+        const retryComposite = validator.validateCompositeResponse(retryContent);
+        if (retryComposite.failureCount < composite.failureCount) {
+            data.content = retryContent;
+            data.validationDiagnostics = {
+                ok: retryComposite.ok,
+                failureCount: retryComposite.failureCount,
+                attempts: 2,
+                retried: true,
+                source: 'genie-poll',
+                originalFailureReason: firstFail.validation.reason,
+            };
+            console.log(`[poll-validate] retry IMPROVED — failures ${composite.failureCount} → ${retryComposite.failureCount}`);
+            return;
+        }
+    }
+
+    // 5. Retry didn't improve. Keep original; emit diagnostic so visual
+    //    can surface inline banner + offer manual retry.
+    data.validationDiagnostics = {
+        ok: false,
+        failureCount: composite.failureCount,
+        attempts: 2,
+        retried: true,
+        retriedNoImprovement: true,
+        source: 'genie-poll',
+        firstFailureReason: firstFail.validation.reason,
+        firstFailureTitle: firstFail.title,
+    };
+}
+
 // ── Poll message status ───────────────────────────────────────────────────────
 // The visual sends ?assistantProfile and ?spaceId as query params (see genie.ts)
 // so this works even after a proxy restart clears the in-memory map.
@@ -1778,6 +1964,42 @@ app.get('/assistant/conversations/:conversationId/messages/:messageId', async (r
         );
         await enrichQueryResults(actualProfile, targetSpaceId, conversationId, messageId, data);
         normalizeGenieResponse(data);
+
+        // ─────────────────────────────────────────────────────────────
+        // Cycle 45 (Option 3) — server-side AI Insights validation
+        // on Genie poll completion.
+        //
+        // What it does:
+        //   When status === COMPLETED + content has section headings,
+        //   run the same insightsValidator (proxy/lib/insightsValidator.js)
+        //   the visual + orchestrator use. If validation fails AND
+        //   server-side retry is enabled, send a follow-up message in
+        //   the SAME Genie conversation with a stronger directive,
+        //   then return the better of the two attempts.
+        //
+        // Default behavior:
+        //   Off (env var GENIE_POLL_VALIDATE_RETRIES = 0). Existing
+        //   visual-side validator (cycle 23 + 44 B) continues to handle
+        //   format compliance. Set the env var to 1-3 to enable
+        //   server-side enforcement on top.
+        //
+        // Why opt-in:
+        //   Adds 10-25s latency on the visual's poll when a retry
+        //   fires. Visual is waiting for this poll to return — extra
+        //   server time = visual perceived latency. Default off
+        //   preserves current behaviour.
+        //
+        // Coordination with visual-side retries (cycle 44 B):
+        //   Server-side retry happens BEFORE the response leaves the
+        //   proxy. Visual sees the better attempt. If the server
+        //   retried, we annotate `validationDiagnostics` so the visual
+        //   knows + can decide whether to also retry per its budget
+        //   (avoids double-retry of an already-retried response).
+        // ─────────────────────────────────────────────────────────────
+        await maybeValidateGeniePollResponse({
+            data, actualProfile, targetSpaceId, conversationId, requestId: req.headers['x-request-id'],
+        });
+
         auditLog(req, {
             profileName: resolved.name,
             spaceId: targetSpaceId,

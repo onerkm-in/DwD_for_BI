@@ -171,6 +171,69 @@ async function orchestrateGroundedAnswer({
         narrative = `SQL ran successfully but the narrative pass failed: ${err.message}. The data is shown below.`;
     }
 
+    // Cycle 45 (Option 1) — server-side narrative validation + retry.
+    // Opt-in via env var ORCHESTRATOR_VALIDATE_RETRIES (default 0 = off
+    // so existing behavior is preserved). When enabled, splits the
+    // narrative into sections + validates each. If any section fails,
+    // re-call the LLM ONCE with a stronger directive that includes the
+    // failed body so the model can fix itself. Returns the better
+    // attempt; logs validation diagnostics so the visual can surface
+    // them inline.
+    const orchestratorRetryBudget = Math.max(0, Math.min(3, parseInt(process.env.ORCHESTRATOR_VALIDATE_RETRIES || '0', 10) || 0));
+    let validationDiagnostics = null;
+    if (orchestratorRetryBudget > 0 && narrative && /^#{1,3}\s/m.test(narrative)) {
+        try {
+            const insightsValidator = require('./insightsValidator');
+            const composite = insightsValidator.validateCompositeResponse(narrative);
+            validationDiagnostics = {
+                ok: composite.ok,
+                failureCount: composite.failureCount,
+                attempts: 1,
+            };
+            if (!composite.ok && composite.firstFailure) {
+                const firstFail = composite.firstFailure;
+                console.log(`[orchestrator] validation FAILED for "${firstFail.title}" (${firstFail.validation.reason}) — retrying narrative pass`);
+                const retryDirective = insightsValidator.buildRetryPrompt(
+                    narrativePrompt,
+                    firstFail.title,
+                    firstFail.body,
+                    firstFail.validation
+                );
+                const retryMessages = [
+                    { role: 'system', content: NARRATIVE_SYSTEM_PROMPT },
+                    { role: 'user', content: retryDirective },
+                ];
+                try {
+                    const retryNarrative = await callLlm(retryMessages);
+                    if (retryNarrative && retryNarrative.trim()) {
+                        // Re-validate the retry; pick the better of the two
+                        // (retry usually wins because we steered with the
+                        // failed body as evidence).
+                        const retryComposite = insightsValidator.validateCompositeResponse(retryNarrative);
+                        if (retryComposite.failureCount < composite.failureCount) {
+                            narrative = retryNarrative;
+                            validationDiagnostics = {
+                                ok: retryComposite.ok,
+                                failureCount: retryComposite.failureCount,
+                                attempts: 2,
+                                retried: true,
+                            };
+                        } else {
+                            validationDiagnostics.attempts = 2;
+                            validationDiagnostics.retriedNoImprovement = true;
+                        }
+                    }
+                } catch (retryErr) {
+                    console.warn(`[orchestrator] retry call failed: ${retryErr.message}`);
+                    validationDiagnostics.retryError = retryErr.message;
+                }
+            }
+        } catch (vErr) {
+            console.warn(`[orchestrator] validator load/run failed: ${vErr.message}`);
+            validationDiagnostics = { error: vErr.message };
+        }
+    }
+
     // Step 7: Genie-shape response.
     return {
         conversation_id: convId,
@@ -186,6 +249,9 @@ async function orchestrateGroundedAnswer({
         execution_time_ms: execResult.executionTimeMs,
         truncated: execResult.truncated,
         rows_returned: execResult.rowsReturned,
+        // Cycle 45 — validation diagnostics (null when retry budget = 0
+        // OR narrative isn't multi-section). Visual can surface inline.
+        ...(validationDiagnostics ? { validationDiagnostics } : {}),
     };
 }
 
