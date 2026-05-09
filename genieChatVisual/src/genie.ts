@@ -123,6 +123,15 @@ export interface GenieMessage {
     status: string;
     content?: string;
     sqlQuery?: string;
+    /**
+     * Cycle 47.8 — when a Genie response carries multiple SQL queries
+     * (multiple `attachments[i].query.query` entries — common when an
+     * answer requires combining several queries), this array holds them
+     * all in the order Genie returned them. `sqlQuery` continues to
+     * point at the first one for backward-compatible callers; the SQL
+     * view tabs across `sqlQueries` when length > 1.
+     */
+    sqlQueries?: string[];
     queryResult?: { columns: string[]; rows: any[][] };
     error?: string;
     trace?: string[];
@@ -557,15 +566,26 @@ export class GenieClient implements SingleSpaceBackend, SupervisorBackend, Backe
     // pulls the first non-empty query attachment and lifts both onto
     // the message object before we hand it back to the caller.
     private hydrateGenieFields(res: any): void {
-        if (!res || res.sqlQuery) return; // already populated (proxy did it for us)
+        if (!res) return;
+        // Already fully populated (proxy did it for us, including the
+        // multi-query array). Nothing to do.
+        if (res.sqlQuery && Array.isArray(res.sqlQueries) && res.sqlQueries.length > 0) return;
         const attachments = Array.isArray(res?.attachments) ? res.attachments : [];
+        // Cycle 47.8 — collect ALL non-empty SQL attachments so the SQL
+        // view can tab across them. Pre-cycle behaviour kept only the
+        // first; a Genie response with multiple queries silently dropped
+        // the rest. `sqlQuery` still holds the first for legacy callers
+        // (insightsCache, copy-icon fallback, etc.).
+        const collectedSql: string[] = [];
         for (const att of attachments) {
             const q = att?.query;
             if (!q) continue;
             const sql = (typeof q.query === "string" && q.query.trim())
                 ? q.query.trim()
                 : (typeof q.text === "string" && q.text.trim() ? q.text.trim() : "");
-            if (sql && !res.sqlQuery) res.sqlQuery = sql;
+            if (sql) collectedSql.push(sql);
+            // queryResult — keep the first complete table only (UI doesn't
+            // tab data tables this cycle; that's a separate UX decision).
             const result = q.result;
             if (result && !res.queryResult) {
                 const cols = Array.isArray(result.columns) ? result.columns : [];
@@ -577,7 +597,12 @@ export class GenieClient implements SingleSpaceBackend, SupervisorBackend, Backe
                     };
                 }
             }
-            if (res.sqlQuery && res.queryResult) break; // first complete attachment wins
+        }
+        if (collectedSql.length > 0) {
+            if (!res.sqlQuery) res.sqlQuery = collectedSql[0];
+            if (!Array.isArray(res.sqlQueries) || res.sqlQueries.length === 0) {
+                res.sqlQueries = collectedSql;
+            }
         }
     }
 

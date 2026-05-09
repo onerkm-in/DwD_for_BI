@@ -7742,6 +7742,50 @@
     }
 }
 
+/* Cycle 47.8 — SQL tab strip. Appears above the highlighted <pre> when a
+   single Genie response carried multiple SQL queries (multiple
+   attachments[i].query.query). One <button> per query, indexed "Query 1"…
+   "Query N" so the viewer can flip between them and see exactly what was
+   run. Sits to the left so it doesn't collide with the absolute-positioned
+   copy-SQL icon at top:4 right:6. Matches the existing toggle/pill look so
+   it doesn't feel like a foreign element. */
+.gn-sql-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin: 0 0 6px 0;
+    padding: 4px 6px 0 6px;
+    .gn-sql-tab {
+        appearance: none;
+        border: 1px solid var(--gn-border, rgba(0, 0, 0, 0.12));
+        border-radius: 4px;
+        background: var(--gn-bubble-bg, #ffffff);
+        color: var(--gn-text, #111);
+        font-size: 11px;
+        line-height: 1.2;
+        padding: 3px 8px;
+        cursor: pointer;
+        transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+        &:hover:not(:disabled) {
+            background: var(--gn-accent-soft, rgba(58, 119, 245, 0.10));
+            border-color: var(--gn-accent, #3a77f5);
+        }
+        &:focus-visible {
+            outline: 2px solid var(--gn-accent, #3a77f5);
+            outline-offset: 1px;
+        }
+    }
+    .gn-sql-tab--active {
+        background: var(--gn-accent, #1a6fd4);
+        color: #ffffff;
+        border-color: var(--gn-accent, #1a6fd4);
+        &:hover:not(:disabled) {
+            background: var(--gn-accent, #1a6fd4);
+            color: #ffffff;
+        }
+    }
+}
+
 /* Cycle 37 — empty state for the per-section SQL panel. Renders when
    the viewer toggles View SQL on a narrative stage that didn't produce
    SQL. Soft, italicized, smaller font — reads as an explanation rather

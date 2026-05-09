@@ -216,8 +216,10 @@ interface InsightsRenderOptions {
      *    kebab menu when the host (PBI Desktop) blocks lazy chunks.
      *  • `canShowSql`: gate the Show-SQL button (controlled by Setup →
      *    Operations → Show Generated SQL / Dev Mode / analyst role).
-     *  • `stageSqlByTitle`: lookup map (UPPER-CASED title → SQL) so each
-     *    section can render its own SQL inline.
+     *  • `stageSqlByTitle`: lookup map (UPPER-CASED title → SQL list)
+     *    so each section can render its own SQL inline. Cycle 47.8 —
+     *    value is an array; the renderer tabs across when length > 1
+     *    and shows a single `<pre>` when length === 1.
      *  • `openSqlSections`: set of UPPER-CASED titles whose SQL is
      *    currently expanded.
      *  • `onToggleSectionSql`: callback to flip a section's SQL panel.
@@ -226,7 +228,7 @@ interface InsightsRenderOptions {
      *    helpers stamp into the exported file. */
     lazyExportBlocked?: boolean;
     canShowSql?: boolean;
-    stageSqlByTitle?: Map<string, string>;
+    stageSqlByTitle?: Map<string, string[]>;
     openSqlSections?: Set<string>;
     onToggleSectionSql?: (title: string) => void;
     onSectionExport?: (title: string, body: string, kind: "md" | "csv" | "excel" | "png", node: HTMLElement | null) => void;
@@ -523,8 +525,18 @@ export interface InsightsStageTrace {
     /** Full assembled outgoing payload — system + user + KB + domainGuidance
      * + context + filters concatenation as built by `buildGenieRequest`. */
     prompt: string;
-    /** Genie-generated SQL for this stage's response, if any. */
+    /** Genie-generated SQL for this stage's response, if any. Holds
+     *  the FIRST SQL when the response carried multiple — see `sqls`
+     *  for the complete list. Kept singular for backward compatibility
+     *  with cached traces written before cycle 47.8. */
     sql: string | null;
+    /** Cycle 47.8 — full list of SQL queries Genie returned for this
+     *  stage. When a response has multiple `attachments[i].query.query`
+     *  entries (combining several queries to answer one question), all
+     *  of them land here in Genie's order. The per-section SQL panel
+     *  tabs across this when length > 1. Always at least `[sql]` if
+     *  `sql` is set; null otherwise. */
+    sqls?: string[] | null;
     /** Length of the markdown response in chars (handy for sanity checks). */
     responseLength: number;
     /** Raw markdown returned by Genie before client-side cleanup/stripping. */
@@ -1225,11 +1237,18 @@ function App(props: AppProps) {
     // Used by the SectionHeader to gate the Show SQL button + render the
     // inline SQL panel. Stable per-render: callers pass a fresh result so
     // memoization-by-reference would invalidate every render anyway.
-    const buildStageSqlMap = (stageTraces?: { title?: string; sql?: string }[]) => {
-        const map = new Map<string, string>();
+    const buildStageSqlMap = (stageTraces?: { title?: string; sql?: string | null; sqls?: string[] | null }[]) => {
+        const map = new Map<string, string[]>();
         if (!stageTraces) return map;
         for (const st of stageTraces) {
-            if (st.title && st.sql) map.set(st.title.toUpperCase(), st.sql);
+            if (!st.title) continue;
+            // Cycle 47.8 — prefer the multi-query array when present;
+            // fall back to the single-string `sql` for traces written
+            // before cycle 47.8 (cached entries from older runs).
+            const sqls = (Array.isArray(st.sqls) && st.sqls.length > 0)
+                ? st.sqls
+                : (st.sql ? [st.sql] : null);
+            if (sqls) map.set(st.title.toUpperCase(), sqls);
         }
         return map;
     };
@@ -2969,6 +2988,11 @@ function App(props: AppProps) {
             // `empty` if Genie returned blank/whitespace, otherwise `ok`. Error
             // path is handled in the outer catch block (see runInsights closure).
             stageTraces[index].sql = response.sqlQuery ?? null;
+            // Cycle 47.8 — capture the full multi-query array when Genie
+            // returned more than one SQL attachment for this stage.
+            stageTraces[index].sqls = (Array.isArray(response.sqlQueries) && response.sqlQueries.length > 0)
+                ? response.sqlQueries
+                : (response.sqlQuery ? [response.sqlQuery] : null);
             stageTraces[index].responseLength = (response.content ?? "").length;
             stageTraces[index].rawMarkdown = response.content ?? "";
             stageTraces[index].durationMs = Date.now() - stageStartMs;
@@ -6520,10 +6544,17 @@ function renderMessageBody(
     }
 
     if (view === "sql" && message.sqlQuery) {
+        // Cycle 47.8 — when the response carried multiple SQL queries
+        // (multiple attachments[i].query.query entries), tab across them
+        // via SqlTabs. Single-query responses still render exactly one
+        // `<pre>` — same shape and no extra chrome as before.
+        const queries = (Array.isArray(message.sqlQueries) && message.sqlQueries.length > 0)
+            ? message.sqlQueries
+            : [message.sqlQuery];
         return (
             <>
                 {toggles}
-                <pre className="gn-code" dangerouslySetInnerHTML={{ __html: highlightSql(message.sqlQuery) }} />
+                <SqlTabs queries={queries} />
             </>
         );
     }
@@ -7695,6 +7726,135 @@ function InsightsSectionFooter(props: {
 }
 
 /**
+ * Cycle 47.8 — SQL view that tabs across multiple queries when a single
+ * Genie response contained more than one. Used both by the chat-message
+ * SQL view (renderMessageBody) and by the per-section AI Insights SQL
+ * panel. When `queries.length === 1` it renders the same single `<pre>`
+ * the visual rendered before cycle 47.8 — no extra chrome, no behaviour
+ * change. When length > 1 the tab strip appears above the highlighted
+ * SQL, the active tab persists for the lifetime of this component
+ * instance, and the optional `onActiveSqlChange` callback fires so the
+ * Copy SQL icon (rendered outside this component) can grab the active
+ * tab's text instead of always copying tab #1.
+ */
+/**
+ * Cycle 47.8 — bundles the per-section SQL panel: a copy-SQL icon
+ * (icon-only button, top-right) plus the `<SqlTabs>` view. Owns the
+ * "active tab" state so the copy button always grabs the SQL the
+ * viewer is currently looking at, not just the first one. Behaviour
+ * for single-query responses is unchanged from the cycle-38 inline
+ * version — the tab strip only appears when there's something to tab
+ * across.
+ */
+interface SectionSqlPanelProps {
+    queries: string[];
+    sectionTitle: string;
+}
+const SectionSqlPanel: React.FC<SectionSqlPanelProps> = (props) => {
+    const [activeSql, setActiveSql] = React.useState<string>(props.queries[0] || "");
+    const onCopy = async (e: React.MouseEvent<HTMLButtonElement>) => {
+        // Cycle 42 — robust copy. The synchronous try/catch around
+        // navigator.clipboard.writeText could NOT catch promise rejection,
+        // so when WebView2 blocked the clipboard API the fallback never
+        // fired. Properly await + fall back to execCommand. Quick visual
+        // flash on the button itself by toggling its dataset attribute.
+        const text = formatSqlForCopy(activeSql);
+        const btn = e.currentTarget;
+        let ok = false;
+        try {
+            if (navigator?.clipboard?.writeText) {
+                await navigator.clipboard.writeText(text);
+                ok = true;
+            }
+        } catch { /* fall through */ }
+        if (!ok) {
+            try {
+                const ta = document.createElement("textarea");
+                ta.value = text;
+                ta.style.position = "fixed";
+                ta.style.opacity = "0";
+                document.body.appendChild(ta);
+                ta.select();
+                ok = document.execCommand("copy");
+                document.body.removeChild(ta);
+            } catch { ok = false; }
+        }
+        if (btn) {
+            btn.setAttribute("data-flash", ok ? "ok" : "fail");
+            setTimeout(() => btn.removeAttribute("data-flash"), 1500);
+        }
+    };
+    const isMulti = props.queries.length > 1;
+    return (
+        <>
+            <button
+                type="button"
+                className="gn-insights-section-sql-copy"
+                onClick={onCopy}
+                title={isMulti
+                    ? `Copy active query for ${props.sectionTitle || "section"}`
+                    : `Copy formatted SQL for ${props.sectionTitle || "section"}`}
+                aria-label={isMulti
+                    ? `Copy active query for ${props.sectionTitle || "section"}`
+                    : `Copy formatted SQL for ${props.sectionTitle || "section"}`}
+            >
+                <span aria-hidden="true">📋</span>
+            </button>
+            <SqlTabs queries={props.queries} onActiveSqlChange={setActiveSql} />
+        </>
+    );
+};
+
+interface SqlTabsProps {
+    queries: string[];
+    onActiveSqlChange?: (sql: string) => void;
+    /** Optional label override for the tabs (default: "Query 1", "Query 2", …). */
+    labelPrefix?: string;
+}
+const SqlTabs: React.FC<SqlTabsProps> = (props) => {
+    const list = props.queries.filter(s => typeof s === "string" && s.trim().length > 0);
+    const [activeIdx, setActiveIdx] = React.useState(0);
+    const safeIdx = list.length === 0 ? 0 : Math.min(activeIdx, list.length - 1);
+    const activeSql = list[safeIdx] || "";
+    React.useEffect(() => {
+        if (props.onActiveSqlChange) props.onActiveSqlChange(activeSql);
+    }, [activeSql, props.onActiveSqlChange]);
+    if (list.length === 0) return null;
+    if (list.length === 1) {
+        return (
+            <pre
+                className="gn-code"
+                dangerouslySetInnerHTML={{ __html: highlightSql(list[0]) }}
+            />
+        );
+    }
+    const prefix = props.labelPrefix || "Query";
+    return (
+        <>
+            <div className="gn-sql-tabs" role="tablist" aria-label="SQL queries">
+                {list.map((_q, i) => (
+                    <button
+                        key={i}
+                        type="button"
+                        role="tab"
+                        aria-selected={i === safeIdx}
+                        className={`gn-sql-tab${i === safeIdx ? " gn-sql-tab--active" : ""}`}
+                        onClick={() => setActiveIdx(i)}
+                        title={`Show ${prefix} ${i + 1} of ${list.length}`}
+                    >
+                        {prefix} {i + 1}
+                    </button>
+                ))}
+            </div>
+            <pre
+                className="gn-code"
+                dangerouslySetInnerHTML={{ __html: highlightSql(activeSql) }}
+            />
+        </>
+    );
+};
+
+/**
  * Renders the AI Insights narrative as a sequence of independent cards,
  * one per `## Heading` section. Each card fades in with a staggered delay
  * so the user perceives progressive loading even though all sections come
@@ -7830,7 +7990,11 @@ function renderInsightsSections(content: string, options?: InsightsRenderOptions
         <div className="gn-insights-sections">
             {filteredSections.map((s, i) => {
                 const upperTitle = (s.title || "").toUpperCase();
-                const sectionSql = options?.stageSqlByTitle?.get(upperTitle);
+                // Cycle 47.8 — stageSqlByTitle now carries an array. Empty
+                // array (no SQL was attached to this stage's response) is
+                // treated the same as missing — the empty-state card renders.
+                const sectionSqls = options?.stageSqlByTitle?.get(upperTitle);
+                const hasSectionSql = Array.isArray(sectionSqls) && sectionSqls.length > 0;
                 const showingSql = options?.openSqlSections?.has(upperTitle) === true;
                 return (
                     <section
@@ -7852,62 +8016,15 @@ function renderInsightsSections(content: string, options?: InsightsRenderOptions
                             same pattern the Trace pane already uses. */}
                         {showingSql && (
                             <div className="gn-insights-section-sql gn-export-skip">
-                                {sectionSql ? (
-                                    <>
-                                        {/* Cycle 38 — copy-SQL icon button (icon only).
-                                            Sits in the top-right of the SQL panel so the
-                                            viewer can grab the formatted SQL with one click
-                                            and paste it into Databricks SQL Editor. The
-                                            highlighted <pre> below uses the same
-                                            sql-formatter output, so the clipboard text is
-                                            also pretty-printed. */}
-                                        <button
-                                            type="button"
-                                            className="gn-insights-section-sql-copy"
-                                            onClick={async (e) => {
-                                                // Cycle 42 — robust copy. The synchronous try/catch
-                                                // around navigator.clipboard.writeText could NOT
-                                                // catch promise rejection, so when WebView2 blocked
-                                                // the clipboard API the fallback never fired.
-                                                // Properly await + fall back to execCommand. Quick
-                                                // visual flash on the button itself by toggling
-                                                // its dataset attribute — no App-scope dependency.
-                                                const text = formatSqlForCopy(sectionSql);
-                                                const btn = e.currentTarget;
-                                                let ok = false;
-                                                try {
-                                                    if (navigator?.clipboard?.writeText) {
-                                                        await navigator.clipboard.writeText(text);
-                                                        ok = true;
-                                                    }
-                                                } catch { /* fall through */ }
-                                                if (!ok) {
-                                                    try {
-                                                        const ta = document.createElement("textarea");
-                                                        ta.value = text;
-                                                        ta.style.position = "fixed";
-                                                        ta.style.opacity = "0";
-                                                        document.body.appendChild(ta);
-                                                        ta.select();
-                                                        ok = document.execCommand("copy");
-                                                        document.body.removeChild(ta);
-                                                    } catch { ok = false; }
-                                                }
-                                                if (btn) {
-                                                    btn.setAttribute("data-flash", ok ? "ok" : "fail");
-                                                    setTimeout(() => btn.removeAttribute("data-flash"), 1500);
-                                                }
-                                            }}
-                                            title={`Copy formatted SQL for ${s.title || "section"}`}
-                                            aria-label={`Copy formatted SQL for ${s.title || "section"}`}
-                                        >
-                                            <span aria-hidden="true">📋</span>
-                                        </button>
-                                        <pre
-                                            className="gn-code"
-                                            dangerouslySetInnerHTML={{ __html: highlightSql(sectionSql) }}
-                                        />
-                                    </>
+                                {hasSectionSql && sectionSqls ? (
+                                    /* Cycle 47.8 — copy-SQL icon + (tab strip
+                                       when multiple) + highlighted <pre> live
+                                       in <SectionSqlPanel>. The copy icon
+                                       grabs the ACTIVE tab's SQL, not just #1. */
+                                    <SectionSqlPanel
+                                        queries={sectionSqls}
+                                        sectionTitle={s.title || ""}
+                                    />
                                 ) : (
                                     <div className="gn-insights-section-sql-empty">
                                         {/* Cycle 38 — clearer empty-state copy. The previous
@@ -7937,7 +8054,7 @@ function renderInsightsSections(content: string, options?: InsightsRenderOptions
                         <InsightsSectionFooter
                             title={s.title}
                             body={s.body}
-                            sql={sectionSql}
+                            sql={sectionSqls?.[0]}
                             canShowSql={options?.canShowSql ?? false}
                             showingSql={showingSql}
                             onToggleSql={() => options?.onToggleSectionSql?.(s.title)}
