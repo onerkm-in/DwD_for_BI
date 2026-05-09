@@ -137,9 +137,19 @@ describe('Cycle 23 — insightsStageValidator', () => {
             expect(validateStageOutput('OPPORTUNITIES', body)).toEqual({ ok: true });
         });
 
-        it('DRIVERS passes a 2-item list', () => {
-            const body = '- Top driver: Technology revenue\n- Second driver: West region order volume';
+        it('DRIVERS passes a 2-item list with metric values', () => {
+            // Cycle 47.5 — DRIVERS now requires numeric metrics in at least
+            // half the items. Updated from non-numeric "Technology revenue"
+            // / "West region order volume" to actual contributor numbers.
+            const body = '- Top driver: Technology revenue $836K (52% of total)\n- Second driver: West region 1,611 orders';
             expect(validateStageOutput('DRIVERS', body)).toEqual({ ok: true });
+        });
+
+        it('DRIVERS fails when no items cite a numeric metric (cycle 47.5)', () => {
+            const body = '- Top driver: Technology revenue\n- Second driver: West region order volume';
+            const result = validateStageOutput('DRIVERS', body);
+            expect(result.ok).toBe(false);
+            expect(result.reason).toContain('drivers cite a metric');
         });
     });
 

@@ -79,6 +79,27 @@ function startsWithNounPhraseProse(body) {
     return NOUN_PHRASE_PROSE_STARTS.some(re => re.test(firstContentLine));
 }
 
+// ── Cycle 47.5 — semantic helpers (JS mirror of TS module) ────────────────
+const NUMERIC_TOKEN_RE = /[$€£¥]?\d[\d,]*(?:\.\d+)?(?:%|pp|K|M|B)?/gi;
+
+function countNumericTokens(text) {
+    const m = String(text || '').match(NUMERIC_TOKEN_RE);
+    return m ? m.length : 0;
+}
+
+function listItemBodies(body) {
+    const out = [];
+    const lines = String(body || '').split('\n');
+    for (const raw of lines) {
+        const line = raw.trim();
+        const numMatch = line.match(/^\d+\.\s+(.+)$/);
+        const bulMatch = line.match(/^[-*•]\s+(.+)$/);
+        if (numMatch) out.push(numMatch[1]);
+        else if (bulMatch) out.push(bulMatch[1]);
+    }
+    return out;
+}
+
 function validateRecommendedActions(body) {
     if (!body.trim()) return { ok: false, reason: 'empty body' };
     if (!isNumberedListBody(body)) {
@@ -121,6 +142,19 @@ function validateRecommendedActions(body) {
                 'Each item MUST begin with an imperative verb (Reallocate, Audit, Pilot, Investigate, etc.).',
         };
     }
+    // Cycle 47.5 — semantic check: each action should name a NUMERIC
+    // expected impact. Floor: at least one item must contain a number.
+    const items = listItemBodies(body);
+    const itemsWithMetric = items.filter(line => countNumericTokens(line) > 0).length;
+    if (items.length >= 2 && itemsWithMetric === 0) {
+        return {
+            ok: false,
+            reason: 'no actions cite a numeric target or impact',
+            retryDirective:
+                'SEMANTIC FAILURE: none of your numbered actions cite a NUMERIC target or expected impact ' +
+                '(e.g. `lift margin by 1pp`, `recover $50K`). Each action MUST include at least one specific metric value.',
+        };
+    }
     return { ok: true };
 }
 
@@ -134,16 +168,35 @@ function validateRisks(body) {
             retryDirective: 'STRUCTURAL FAILURE: RISKS body must be a list of EXACTLY 3 risks (numbered or bulleted).',
         };
     }
+    // Cycle 47.5 — semantic check: at least one risk should cite a numeric magnitude.
+    const items = listItemBodies(body);
+    const itemsWithMetric = items.filter(line => countNumericTokens(line) > 0).length;
+    if (items.length >= 2 && itemsWithMetric === 0) {
+        return {
+            ok: false,
+            reason: 'no risks cite a numeric magnitude',
+            retryDirective:
+                'SEMANTIC FAILURE: none of your risk bullets cite a numeric magnitude (e.g. `2.49% margin`, ' +
+                '`14.9pp gap`, `top 5 customers = 18% of sales`). Risks without numbers are unverifiable.',
+        };
+    }
     return { ok: true };
 }
 
 function validateTrends(body) {
     if (!body.trim()) return { ok: false, reason: 'empty body' };
-    if (!/\d/.test(body)) {
+    // Cycle 47.5 — upgraded from "any digit" to "≥2 numeric tokens".
+    // Year-over-year, deltas, growth comparisons all require contrasting
+    // at least two values. A single number is insufficient.
+    const numericCount = countNumericTokens(body);
+    if (numericCount < 2) {
         return {
             ok: false,
-            reason: 'no numeric references in body',
-            retryDirective: 'STRUCTURAL FAILURE: TRENDS must cite specific NUMBERS (totals, percentages, year-over-year deltas).',
+            reason: `expected ≥2 numeric tokens, got ${numericCount}`,
+            retryDirective:
+                'STRUCTURAL FAILURE: TRENDS must cite at least TWO specific numeric values (typically ' +
+                'a current value AND a prior value to show the trend). Rewrite citing ≥3 metric values ' +
+                'with year-over-year, period-over-period, or delta framing.',
         };
     }
     return { ok: true };
@@ -196,6 +249,19 @@ function validateDrivers(body) {
             ok: false,
             reason: `expected 2-3 driver items, got ${numItems}`,
             retryDirective: 'STRUCTURAL FAILURE: DRIVERS must be a list of 2-3 top contributors with metric values.',
+        };
+    }
+    // Cycle 47.5 — semantic check: drivers must be quantitative.
+    // Floor: at least HALF the items should cite a number.
+    const items = listItemBodies(body);
+    const itemsWithMetric = items.filter(line => countNumericTokens(line) > 0).length;
+    if (items.length >= 2 && itemsWithMetric * 2 < items.length) {
+        return {
+            ok: false,
+            reason: `only ${itemsWithMetric}/${items.length} drivers cite a metric value`,
+            retryDirective:
+                'SEMANTIC FAILURE: a top-contributors list must cite the actual metric values that make a ' +
+                'contributor a top contributor. Rewrite each driver as `**name**: contribution number`.',
         };
     }
     return { ok: true };

@@ -1302,6 +1302,17 @@ export function buildHybridInsightsStagePrompts(
         "",
         "## RISKS",
         `Top 3 risks or warning signs in the current ${domainLabel} data — declining metrics, concentration risk, anomalies in (${meas}). One bullet each, ≤20 words, lead with the risk in **bold**.`,
+        // Cycle 47.4 — worked example. Mirrors the cycle 46 pattern that
+        // moved RECOMMENDED ACTIONS from prose-leak failure mode to template
+        // compliance. RISKS suffered a milder version of the same issue
+        // (closing summaries, scope recaps, mixed-direction bullets). One
+        // canonical example sets the shape without bloating the prompt.
+        "WORKED EXAMPLE — ✓ CORRECT format (use this shape, NOT the headers/numbers verbatim — those come from the bound data):",
+        "## RISKS",
+        "- **Margin compression in Furniture**: 2.49% margin vs 17.40% in Technology — a 14.9pp gap dragging portfolio profit ($-2.1K Furniture loss).",
+        "- **Central region underperformance**: Central contributes 23% of orders but only 9% of profit; Furniture margin is most compressed there.",
+        "- **Customer concentration risk**: top 5 customers = 18% of total sales ($131K of $733K) — losing one would create a 3-4% revenue gap.",
+        "",
         // L9 — template-vs-data consistency. Live-test showed the model emit
         // a "Declining Sales or Profit YoY" bullet whose own evidence read
         // "Sales ▲ up …, Profit ▲ up …" (i.e. growth, not decline). The

@@ -120,6 +120,35 @@ function startsWithNounPhraseProse(body: string): boolean {
     return NOUN_PHRASE_PROSE_STARTS.some(re => re.test(firstContentLine));
 }
 
+// ── Cycle 47.5 — semantic helpers ───────────────────────────────────
+// Tokens like 12, 12%, 12.5%, 1pp, $1.2K, 1,234, 17.40, -4.70 — covers
+// the metric shapes our prompts produce. Currency prefix, commas, decimals,
+// optional % or pp suffix. Conservative: a bare year like "2017" still
+// counts as a number; we don't try to distinguish "metric-bearing" digits
+// from incidental ones, so the check stays a floor not a ceiling.
+const NUMERIC_TOKEN_RE = /[$€£¥]?\d[\d,]*(?:\.\d+)?(?:%|pp|K|M|B)?/gi;
+
+function countNumericTokens(text: string): number {
+    const m = text.match(NUMERIC_TOKEN_RE);
+    return m ? m.length : 0;
+}
+
+function listItemBodies(body: string): string[] {
+    // Pull the body text of each numbered or bulleted item (everything
+    // after the marker on that line). Used by the per-item semantic
+    // checks below.
+    const out: string[] = [];
+    const lines = body.split("\n");
+    for (const raw of lines) {
+        const line = raw.trim();
+        const numMatch = line.match(/^\d+\.\s+(.+)$/);
+        const bulMatch = line.match(/^[-*•]\s+(.+)$/);
+        if (numMatch) out.push(numMatch[1]);
+        else if (bulMatch) out.push(bulMatch[1]);
+    }
+    return out;
+}
+
 // ── Per-section validators ──────────────────────────────────────────
 
 function validateRecommendedActions(body: string): ValidationResult {
@@ -168,6 +197,26 @@ function validateRecommendedActions(body: string): ValidationResult {
                 "Each of the 3 items MUST begin with an imperative verb followed by a target and expected impact.",
         };
     }
+    // Cycle 47.5 — semantic check: each action should name an EXPECTED
+    // IMPACT, which the contract says is a metric ("lift margin by 1pp",
+    // "recover $50K", "defend 600-order base"). Live-test failure mode:
+    // the model emits imperative verbs but no metrics ("1. Reallocate
+    // budget to improve performance"). Floor: at least one item must
+    // contain a numeric token. Ceiling not enforced (the impact phrase
+    // sometimes shifts to "by Q4" / "this week" without numbers).
+    const items = listItemBodies(body);
+    const itemsWithMetric = items.filter(line => countNumericTokens(line) > 0).length;
+    if (items.length >= 2 && itemsWithMetric === 0) {
+        return {
+            ok: false,
+            reason: "no actions cite a numeric target or impact",
+            retryDirective:
+                "SEMANTIC FAILURE: none of your numbered actions cite a NUMERIC target or expected impact " +
+                "(e.g. `lift margin by 1pp`, `recover $50K`, `defend 600-order base`). The contract requires " +
+                "each action to name a target metric and an expected impact in concrete numbers from the bound data. " +
+                "Rewrite each action with at least one specific metric value.",
+        };
+    }
     return { ok: true };
 }
 
@@ -183,21 +232,42 @@ function validateRisks(body: string): ValidationResult {
                 "each ≤20 words, leading with the risk in bold (`**risk name**: …`). Rewrite as a 3-item list.",
         };
     }
+    // Cycle 47.5 — semantic check: at least one risk should cite a
+    // magnitude in numbers. Live-test failure mode: vague qualitative
+    // bullets ("**Customer concentration**: a few customers drive most
+    // sales") without the actual concentration percentage. Conservative
+    // floor — only fails if NONE of the risks have a number.
+    const items = listItemBodies(body);
+    const itemsWithMetric = items.filter(line => countNumericTokens(line) > 0).length;
+    if (items.length >= 2 && itemsWithMetric === 0) {
+        return {
+            ok: false,
+            reason: "no risks cite a numeric magnitude",
+            retryDirective:
+                "SEMANTIC FAILURE: none of your risk bullets cite a numeric magnitude (e.g. `2.49% margin`, " +
+                "`14.9pp gap`, `top 5 customers = 18% of sales`). Risks without numbers are unverifiable. " +
+                "Rewrite each risk to include the metric value that makes the risk concrete.",
+        };
+    }
     return { ok: true };
 }
 
 function validateTrends(body: string): ValidationResult {
     if (!body.trim()) return { ok: false, reason: "empty body" };
-    // Must reference at least one number / percentage / period to count
-    // as a TRENDS section (vs a generic non-quantitative statement).
-    const hasNumber = /\d/.test(body);
-    if (!hasNumber) {
+    // Cycle 47.5 — upgraded from "any digit" to "≥2 distinct numeric
+    // tokens". Year-over-year, deltas, growth comparisons all require
+    // contrasting at least two values. A single number is insufficient
+    // (could be a date, a count without context, etc.).
+    const numericCount = countNumericTokens(body);
+    if (numericCount < 2) {
         return {
             ok: false,
-            reason: "no numeric references in body",
+            reason: `expected ≥2 numeric tokens, got ${numericCount}`,
             retryDirective:
-                "STRUCTURAL FAILURE: TRENDS must cite specific NUMBERS (totals, percentages, year-over-year deltas) " +
-                "from the bound data. Your previous output had no numeric references. Rewrite citing ≥3 metric values.",
+                "STRUCTURAL FAILURE: TRENDS must cite at least TWO specific numeric values from the bound data " +
+                "(typically a current value AND a prior value to show the trend). Your previous output had " +
+                `${numericCount} numeric reference${numericCount === 1 ? "" : "s"}. Rewrite citing ≥3 metric values ` +
+                "with year-over-year, period-over-period, or delta framing.",
         };
     }
     return { ok: true };
@@ -263,6 +333,22 @@ function validateDrivers(body: string): ValidationResult {
             retryDirective:
                 "STRUCTURAL FAILURE: DRIVERS must be a list of 2-3 top contributors with metric values. " +
                 "Rewrite as a 2-3 item bullet or numbered list.",
+        };
+    }
+    // Cycle 47.5 — semantic check: drivers MUST be quantitative. The
+    // contract calls for "top contributors with metric values"; bullets
+    // like "**Region A**: leads sales" without numbers are insufficient.
+    // Floor: at least HALF the items should cite a number.
+    const items = listItemBodies(body);
+    const itemsWithMetric = items.filter(line => countNumericTokens(line) > 0).length;
+    if (items.length >= 2 && itemsWithMetric * 2 < items.length) {
+        return {
+            ok: false,
+            reason: `only ${itemsWithMetric}/${items.length} drivers cite a metric value`,
+            retryDirective:
+                "SEMANTIC FAILURE: a top-contributors list must cite the actual metric values that make a " +
+                "contributor a top contributor (sales amount, % of total, profit dollars, etc.). " +
+                "Most of your driver items had no numbers. Rewrite each driver as `**name**: contribution number`.",
         };
     }
     return { ok: true };
