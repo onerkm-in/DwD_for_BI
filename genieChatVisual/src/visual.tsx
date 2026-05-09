@@ -8127,12 +8127,23 @@ function renderSectionBody(body: string, sectionTitle?: string, options?: Insigh
             return IMPERATIVE_VERBS.test(stripped.split(/\s+/).slice(0, 5).join(" "));
         });
         const looksLikeDataDump = numberedItems.length > 0 && !hasImperative;
-        if (looksLikeDataDump) {
+        // Cycle 43 — also flag pure-prose RECOMMENDED ACTIONS (no list at
+        // all — just a paragraph or two of descriptive recap). The cycle
+        // 23 validator catches this and triggers ONE retry, but Genie
+        // sometimes still produces prose on the retry. Without this
+        // banner, the user has no visible indicator that the section
+        // didn't comply with its contract.
+        const trimmedBodyLength = trimmedBody.length;
+        const looksLikePureProse = numberedItems.length === 0 && trimmedBodyLength > 80;
+        if (looksLikeDataDump || looksLikePureProse) {
             return (
                 <>
                     <div className="gn-insights-incomplete gn-insights-incomplete--with-action" role="status" aria-live="polite">
                         <span className="gn-insights-incomplete-text">
-                            ℹ Section returned a data summary instead of imperative actions — actions should start with verbs like "Reallocate", "Audit", "Pilot", "Investigate".
+                            ℹ {looksLikePureProse
+                                ? "This section came back as descriptive prose instead of actionable items. The auto-validator caught it once and asked for a retry, but the model still produced narrative."
+                                : "Section returned a data summary instead of imperative actions."}
+                            {" "}Actions should be 3 numbered items each starting with verbs like "Reallocate", "Audit", "Pilot", "Investigate". Click ↻ to retry this stage.
                         </span>
                         {/* Cycle 30 — inline refresh icon. Re-runs JUST this stage
                             via the runStage closure registered by the latest
