@@ -1691,11 +1691,15 @@ export function buildFullContext(
 
     if (sendContextToGenie) {
         const selectedEntries = Object.entries(selectedFilters).filter(([, value]) => value && value !== ALL_FILTER_VALUE);
-        lines.push(truncateForPrompt(context.safeContextText, MAX_CONTEXT_CHARS), "", "[Guided Filters]");
-        if (selectedEntries.length === 0) {
-            lines.push("- None applied");
-        } else {
+        // Cycle 47.12 — drop the "[Guided Filters] - None applied" 2-line
+        // block when nothing is actually applied. The MANDATORY SCOPE block
+        // already documents the active dimensional scope; an empty Guided
+        // Filters section is pure noise repeated on every stage call.
+        if (selectedEntries.length > 0) {
+            lines.push(truncateForPrompt(context.safeContextText, MAX_CONTEXT_CHARS), "", "[Guided Filters]");
             selectedEntries.forEach(([key, value]) => lines.push(`- ${key}: ${value}`));
+        } else {
+            lines.push(truncateForPrompt(context.safeContextText, MAX_CONTEXT_CHARS));
         }
     } else {
         lines.push("[Power BI Context]", "- Sharing disabled in visual settings.");
