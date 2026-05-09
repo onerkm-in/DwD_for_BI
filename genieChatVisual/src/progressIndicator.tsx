@@ -66,10 +66,31 @@ export function ProgressIndicator(props: ProgressIndicatorProps) {
     }, [isComplete, isFailed, collapseEarly]);
 
     const total = steps.length;
-    const activeIdx = steps.findIndex(s => s.state === "active");
+    // Cycle 47.9 — cycle 47.1's 3-wide worker pool means multiple stages can
+    // be "active" simultaneously. The old `findIndex` returned only the FIRST
+    // active stage, so a 3-stages-running run displayed "Stage 1 of 7" while
+    // stages 1, 2, and 3 were all in flight. Now we collect every active
+    // index and render either a single "Stage N of M" (1 active), a range
+    // "Stages 1–3 of 7" (multiple contiguous), or a count "3 of 7 running"
+    // fallback (multiple non-contiguous — shouldn't happen with our worker
+    // pool but covered defensively). The marquee label still uses the
+    // first active step so we don't bloat the header.
+    const activeIndices: number[] = [];
+    for (let i = 0; i < steps.length; i++) {
+        if (steps[i].state === "active") activeIndices.push(i);
+    }
     const doneCount = steps.filter(s => s.state === "done" || s.state === "failed").length;
+    const activeIdx = activeIndices.length > 0 ? activeIndices[0] : -1;
     const stepNumber = activeIdx >= 0 ? activeIdx + 1 : (isComplete ? total : Math.max(1, doneCount + 1));
     const activeStep = activeIdx >= 0 ? steps[activeIdx] : (isComplete ? steps[steps.length - 1] : steps[0]);
+    const stepCounterLabel: string = (() => {
+        if (activeIndices.length <= 1) return `Stage ${stepNumber} of ${total}`;
+        const first = activeIndices[0];
+        const last = activeIndices[activeIndices.length - 1];
+        const isContiguous = (last - first + 1) === activeIndices.length;
+        if (isContiguous) return `Stages ${first + 1}–${last + 1} of ${total}`;
+        return `${activeIndices.length} of ${total} running`;
+    })();
 
     // Header keeps the semantic stage as the marquee, then shows live
     // streaming status beside it. This matters when the widget auto-collapses:
@@ -106,7 +127,7 @@ export function ProgressIndicator(props: ProgressIndicatorProps) {
                             Single-stage runs (custom insightsPrompt collapses the
                             5-stage pipeline to 1 call) showed "Step 1 of 1" which
                             adds no information; just show the elapsed time. */}
-                        {total > 1 && <span className="gn-progress-step-count">Stage {stepNumber} of {total}</span>}
+                        {total > 1 && <span className="gn-progress-step-count">{stepCounterLabel}</span>}
                         {total > 1 && <span className="gn-progress-meta-sep">|</span>}
                         <span className="gn-progress-elapsed" aria-label="elapsed time">{fmtElapsed(elapsedMs)}</span>
                         {/* Cycle 33 — LIVE pill removed. The active stage label

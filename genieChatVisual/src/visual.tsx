@@ -335,14 +335,15 @@ function executeSqlPreviewClient(args: {
 
 function describeInsightsBatchPlan(stageCount: number): string {
     if (stageCount <= 1) return "single call";
-    const batches: number[] = [1];
-    let remaining = stageCount - 1;
-    while (remaining > 0) {
-        const size = Math.min(2, remaining);
-        batches.push(size);
-        remaining -= size;
-    }
-    return `batch plan ${batches.join("-")}`;
+    // Cycle 47.1 — replaced cycle-39's pair-batching with a 3-wide
+    // concurrency-capped worker pool. Order of completion is now data-
+    // dependent (each worker grabs the next index as it finishes), so
+    // there's no longer a static "batch plan" to render. Report the
+    // pool size + total stages instead so the log is honest about the
+    // actual dispatch model.
+    const POOL_SIZE = 3;
+    const concurrency = Math.min(POOL_SIZE, stageCount);
+    return `concurrency-${concurrency} worker pool, ${stageCount} stages`;
 }
 
 function parseSessionLogEntry(line: string, index: number): ParsedSessionLogEntry {
@@ -4968,7 +4969,22 @@ function App(props: AppProps) {
                         </div>
                         <div className="gn-modal-body">
                             {devPanel === "diagnostics" && (
-                                <pre className="gn-dev-pre">{promptContextPreview}</pre>
+                                <>
+                                    {/* Cycle 47.10 — Copy button for the Diagnostics
+                                        panel, mirroring the session-log Copy. Sits in
+                                        the same actions row above the <pre> so the
+                                        user can grab the prompt context preview for
+                                        sharing with the team without screenshotting. */}
+                                    <div className="gn-dev-panel-actions">
+                                        <button
+                                            className={`gn-copy-log${copiedFlash["diag"] ? " gn-copy-log--copied" : ""}`}
+                                            onClick={() => flashCopy("diag", promptContextPreview)}
+                                        >
+                                            {copiedFlash["diag"] ? "✓ Copied!" : "Copy"}
+                                        </button>
+                                    </div>
+                                    <pre className="gn-dev-pre">{promptContextPreview}</pre>
+                                </>
                             )}
                             {devPanel === "session" && (
                                 <>
@@ -5029,6 +5045,41 @@ function App(props: AppProps) {
                                             disabled={genieQueriesLoading}
                                         >
                                             {genieQueriesLoading ? "Loading…" : "↻ Refresh"}
+                                        </button>
+                                        {/* Cycle 47.10 — Copy all queries. Mirrors the
+                                            session-log Copy button so the user can
+                                            share the full Genie SQL audit trail (with
+                                            timestamps + durations + status + the
+                                            pretty-printed SQL) for bug tracing without
+                                            having to copy each query individually. */}
+                                        <button
+                                            type="button"
+                                            className={`gn-copy-log${copiedFlash["genieQueries"] ? " gn-copy-log--copied" : ""}`}
+                                            onClick={() => {
+                                                if (genieQueries.length === 0) return;
+                                                const blocks = genieQueries.map(q => {
+                                                    const ts = q.executed_at_ms
+                                                        ? new Date(q.executed_at_ms).toISOString().replace("T", " ").slice(0, 19) + " UTC"
+                                                        : "(no timestamp)";
+                                                    const dur = q.duration_ms != null ? `${(q.duration_ms / 1000).toFixed(1)}s` : "-";
+                                                    const rows = q.rows_produced != null ? `${q.rows_produced.toLocaleString()} rows` : "-";
+                                                    const status = q.status || "-";
+                                                    const sid = q.statement_id || "-";
+                                                    const stype = q.statement_type || "-";
+                                                    const err = q.error_message ? `\nERROR: ${q.error_message}` : "";
+                                                    const sql = q.query_text ? formatSqlForCopy(q.query_text) : "(empty)";
+                                                    return [
+                                                        `[${ts}] ${status} (${dur}, ${rows}, ${stype})`,
+                                                        `statement_id: ${sid}${err}`,
+                                                        sql,
+                                                    ].join("\n");
+                                                });
+                                                flashCopy("genieQueries", blocks.join("\n\n────────────────────────────────────────\n\n"));
+                                            }}
+                                            disabled={genieQueries.length === 0 || genieQueriesLoading}
+                                            title={genieQueries.length === 0 ? "No queries to copy" : `Copy ${genieQueries.length} query/queries (timestamp, duration, status, SQL) to clipboard`}
+                                        >
+                                            {copiedFlash["genieQueries"] ? "✓ Copied!" : "Copy all"}
                                         </button>
                                         <span style={{ fontSize: 11, color: "var(--gn-text-muted)", marginLeft: "auto" }}>
                                             {genieQueriesLoading
