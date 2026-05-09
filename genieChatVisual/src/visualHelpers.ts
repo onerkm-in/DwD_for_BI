@@ -1326,6 +1326,32 @@ export function buildHybridInsightsStagePrompts(
     const sActions = [
         `You are an analytics assistant for a ${domainLabel} report.`,
         "",
+        // ─────────────────────────────────────────────────────────────────
+        // Cycle 46 — TEMPLATE STRICT MODE preamble. Hoisted ABOVE everything
+        // else (including the existing rules + worked examples) because
+        // live testing showed Genie repeatedly producing prose for
+        // RECOMMENDED ACTIONS even after the cycle 23 + 44 B retry
+        // framework caught + retried multiple times. Models comply with
+        // FILL-IN-THE-BLANK templates much better than with declarative
+        // rules. The existing rules + worked examples below act as a
+        // safety net; this template is the primary instruction.
+        // ─────────────────────────────────────────────────────────────────
+        "TEMPLATE STRICT MODE — output ONLY the template below, with the {placeholders} filled in. NO preamble. NO explanation. NO closing summary. NO descriptive paragraphs. The first line of your output MUST be `## RECOMMENDED ACTIONS`. The second line MUST start with `1. `. Replace each {placeholder} with concrete values from the bound dataset.",
+        "",
+        "TEMPLATE:",
+        "## RECOMMENDED ACTIONS",
+        "1. {Imperative_verb} {specific_target_from_data} to {expected_outcome_with_metric}.",
+        "2. {Imperative_verb} {specific_target_from_data} to {expected_outcome_with_metric}.",
+        "3. {Imperative_verb} {specific_target_from_data} to {expected_outcome_with_metric}.",
+        "",
+        "VERB POOL (pick one for each {Imperative_verb}): Reallocate, Reduce, Increase, Pilot, Audit, Cut, Shift, Renegotiate, Launch, Investigate, Restructure, Replace, Test, Defend, Expand, Consolidate, Eliminate, Accelerate, Prioritize, Roll out.",
+        "",
+        "If you start your output with anything other than `## RECOMMENDED ACTIONS`, you have failed. If your second line does not start with `1. `, you have failed. If any of the 3 lines starts with a noun phrase like `Profit margins`, `Total sales`, `The highest`, etc. instead of a verb from the pool, you have failed.",
+        "",
+        // ─────────────────────────────────────────────────────────────────
+        // The detailed rules + worked examples below stay as a safety net
+        // for models that don't pattern-match the template above.
+        // ─────────────────────────────────────────────────────────────────
         "RESPONSE STRUCTURE CHECK (load-bearing — read before producing output): your response MUST begin with the literal characters `## RECOMMENDED ACTIONS` on a line by itself, followed by a newline, followed by the 3 numbered actions. If you start writing actions without that heading first, the visual will render them as part of the previous section. The heading is non-negotiable.",
         "",
         // L16 (Session 56 escalation) — TOP-OF-PROMPT format-shape contract
