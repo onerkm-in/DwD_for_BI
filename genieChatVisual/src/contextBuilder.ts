@@ -171,12 +171,24 @@ export function buildContext(
     // Build human-readable context string
     const lines: string[] = ["[Power BI Context]"];
 
-    for (const [dim, vals] of Object.entries(summary.dimensions)) {
-        const display = vals
-            .slice(0, 5)
-            .map(v => String(v))
-            .join(", ");
-        lines.push(`- ${dim}: ${display}${vals.length > 5 ? ` (+${vals.length - 5} more)` : ""}`);
+    // Cycle 47.11 — duplication fix. `buildMandatoryScope` (called below
+    // for the prefixed ACTIVE FILTERS block) already lists every bound
+    // dimension with its values. Repeating them here meant every Genie
+    // stage prompt carried the same `region: A, B, C` / `category: ...`
+    // lines TWICE (once under "## ACTIVE FILTERS", again under "[Power
+    // BI Context]"). Pure prompt-budget waste. When the mandatory-scope
+    // block will cover the dimensions, skip them here and let the
+    // bound-measures line carry the [Power BI Context] block alone.
+    const dimensionsCount = Object.keys(summary.dimensions).length;
+    const willEmitMandatoryScope = dimensionsCount > 0;
+    if (!willEmitMandatoryScope) {
+        for (const [dim, vals] of Object.entries(summary.dimensions)) {
+            const display = vals
+                .slice(0, 5)
+                .map(v => String(v))
+                .join(", ");
+            lines.push(`- ${dim}: ${display}${vals.length > 5 ? ` (+${vals.length - 5} more)` : ""}`);
+        }
     }
 
     if (opts.includeAggregatedMeasures) {
@@ -207,7 +219,12 @@ export function buildContext(
         }
     }
 
-    if (lines.length === 1) {
+    // Cycle 47.11 — only emit the "(No selection)" fallback when there
+    // is genuinely nothing scoped. If `willEmitMandatoryScope` is true,
+    // the prefixed ACTIVE FILTERS block carries the dimension list above
+    // even though the [Power BI Context] body is now sparse — the user
+    // DID make a selection, just one we already documented.
+    if (lines.length === 1 && !willEmitMandatoryScope) {
         lines.push("(No selection - answering across full dataset)");
     }
 

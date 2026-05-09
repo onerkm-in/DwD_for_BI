@@ -410,8 +410,12 @@ describe('buildContext — contextText', () => {
     });
 
     it('truncates long dimension lists with +N more', () => {
+        // Cycle 47.11 — dimensions are now listed only in MANDATORY SCOPE
+        // (no longer duplicated in the [Power BI Context] body). The
+        // mandatory-scope cap is 10 values per dimension; bump test data
+        // above that so truncation still triggers.
         const dv = makeDataView([
-            makeCategory('Tag', '[T].[Tag]', ['A', 'B', 'C', 'D', 'E', 'F', 'G'])
+            makeCategory('Tag', '[T].[Tag]', ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L'])
         ]);
         const result = buildContext(dv, null);
         expect(result.contextText).toContain('(+2 more)');
