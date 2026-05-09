@@ -7203,7 +7203,15 @@ function InsightsSectionFooter(props: {
     sourceLabel?: string;
     generatedAt?: number;
 }): React.ReactElement | null {
-    const sqlAvailable = props.canShowSql && !!props.sql;
+    // Cycle 37 — drop the !!props.sql check. The </> View SQL icon now
+    // appears for EVERY section the moment canShowSql is on, regardless
+    // of whether the stage actually produced SQL. This is more discoverable:
+    // narrative-only stages (RISKS / OPPORTUNITIES / RECOMMENDED ACTIONS)
+    // used to hide the icon entirely, which left authors wondering whether
+    // the feature was wired up at all. Now they get a consistent affordance,
+    // and the expanded panel renders "(no SQL produced for this stage)"
+    // for narrative stages — same pattern the Trace pane uses.
+    const sqlAvailable = props.canShowSql;
     // Cycle 34 — footer always renders now that we have per-section
     // actions (Copy + Retry + optional View SQL). The earlier early-return
     // when provenance was off + SQL unavailable hid the retry button too.
@@ -7371,16 +7379,27 @@ function renderInsightsSections(content: string, options?: InsightsRenderOptions
                         {/* Cycle 20 — inline SQL panel for this section. Rendered
                             below the body when the viewer expands "View SQL"
                             from the footer (cycle 32 moved the toggle there).
-                            Uses the same syntax-highlighted <pre> chrome as the
-                            Chat tab's SQL view. The panel is part of the export
-                            opt-out class so a section PNG capture would not
-                            include the SQL block. */}
-                        {showingSql && sectionSql && (
+                            Cycle 37 — render the panel even when no SQL was
+                            produced (narrative-only stages like RISKS /
+                            OPPORTUNITIES / RECOMMENDED ACTIONS take other
+                            stages' output as context and don't query the
+                            warehouse). The empty state explicitly says so,
+                            same pattern the Trace pane already uses. */}
+                        {showingSql && (
                             <div className="gn-insights-section-sql gn-export-skip">
-                                <pre
-                                    className="gn-code"
-                                    dangerouslySetInnerHTML={{ __html: highlightSql(sectionSql) }}
-                                />
+                                {sectionSql ? (
+                                    <pre
+                                        className="gn-code"
+                                        dangerouslySetInnerHTML={{ __html: highlightSql(sectionSql) }}
+                                    />
+                                ) : (
+                                    <div className="gn-insights-section-sql-empty">
+                                        No SQL produced for this stage. Narrative stages
+                                        (RISKS, OPPORTUNITIES, RECOMMENDED ACTIONS) consume
+                                        other stages' output as context and don&apos;t query
+                                        the warehouse directly.
+                                    </div>
+                                )}
                             </div>
                         )}
                         {/* Cycle 32 — section footer (provenance + per-section

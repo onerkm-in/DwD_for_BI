@@ -546,6 +546,41 @@ export class GenieClient implements SingleSpaceBackend, SupervisorBackend, Backe
         return (this.config.host || "").replace(/\/$/, "");
     }
 
+    // Cycle 37 — Databricks Genie returns the SQL it generated inside
+    // attachments[i].query.query for any data-bound stage. Neither the
+    // proxy nor the previous visual code lifted it onto the top-level
+    // `sqlQuery` field that visual.tsx expects. Result: per-section
+    // View SQL was never populated for Genie mode (only for OpenAI /
+    // Bedrock orchestrator paths which do set sqlQuery server-side).
+    // Same applies to queryResult (columns + rows live at
+    // attachments[i].query.result.{columns,data_table}). This helper
+    // pulls the first non-empty query attachment and lifts both onto
+    // the message object before we hand it back to the caller.
+    private hydrateGenieFields(res: any): void {
+        if (!res || res.sqlQuery) return; // already populated (proxy did it for us)
+        const attachments = Array.isArray(res?.attachments) ? res.attachments : [];
+        for (const att of attachments) {
+            const q = att?.query;
+            if (!q) continue;
+            const sql = (typeof q.query === "string" && q.query.trim())
+                ? q.query.trim()
+                : (typeof q.text === "string" && q.text.trim() ? q.text.trim() : "");
+            if (sql && !res.sqlQuery) res.sqlQuery = sql;
+            const result = q.result;
+            if (result && !res.queryResult) {
+                const cols = Array.isArray(result.columns) ? result.columns : [];
+                const rows = Array.isArray(result.data_table) ? result.data_table : [];
+                if (cols.length > 0) {
+                    res.queryResult = {
+                        columns: cols.map((c: any) => typeof c === "string" ? c : (c?.name ?? "")),
+                        rows
+                    };
+                }
+            }
+            if (res.sqlQuery && res.queryResult) break; // first complete attachment wins
+        }
+    }
+
     // BUG-003 client-side mirror — Databricks Genie poll returns the user's
     // question in `data.content` and the AI answer inside attachments[].text.
     // The proxy normalises this server-side; in Direct mode we have to do
@@ -1157,6 +1192,7 @@ export class GenieClient implements SingleSpaceBackend, SupervisorBackend, Backe
                         await this.enrichDirectQueryResults(spaceId, conversationId, messageId, res);
                     }
                     res.content = this.extractAnswerText(res);
+                    this.hydrateGenieFields(res); // cycle 37 — lift sqlQuery + queryResult from attachments
                     return res as GenieMessage;
                 }
 
@@ -1174,6 +1210,7 @@ export class GenieClient implements SingleSpaceBackend, SupervisorBackend, Backe
             if (onProgress) onProgress(res.status);
 
             if (res.status === "COMPLETED" || res.status === "FAILED" || res.status === "CANCELLED") {
+                this.hydrateGenieFields(res); // cycle 37 — lift sqlQuery + queryResult from attachments
                 return res;
             }
 

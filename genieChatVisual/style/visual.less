@@ -7583,6 +7583,21 @@
     font-style: italic;
     line-height: 1.3;
 }
+/* Cycle 37 — empty state for the per-section SQL panel. Renders when
+   the viewer toggles View SQL on a narrative stage that didn't produce
+   SQL. Soft, italicized, smaller font — reads as an explanation rather
+   than an error. */
+.gn-insights-section-sql-empty {
+    padding: 8px 10px;
+    font-size: 11.5px;
+    font-style: italic;
+    color: @gn-text-muted;
+    line-height: 1.5;
+    background: @gn-surface;
+    border: 1px solid @gn-border-subtle;
+    border-radius: 4px;
+}
+
 /* Cycle 32 — variant of the per-section provenance footer that splits
    provenance text on the left and per-section action buttons (📋 Copy,
    </> View SQL) on the right. Used by InsightsSectionFooter. */
