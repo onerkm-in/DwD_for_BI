@@ -8802,7 +8802,6 @@
 .gn-progress-live-label {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
     margin-left: 2px;
     padding: 1px 6px;
     border: 1px solid rgba(26, 111, 212, 0.28);
@@ -8814,14 +8813,7 @@
     line-height: 1.4;
     text-transform: uppercase;
     letter-spacing: 0.02em;
-
-    &::before {
-        content: "";
-        width: 5px;
-        height: 5px;
-        border-radius: 50%;
-        background: currentColor;
-    }
+    /* Cycle 29 — leading dot icon removed; LIVE label is text-only. */
 }
 
 .gn-progress-bar {
