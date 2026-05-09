@@ -2370,17 +2370,66 @@ export function detectNumericColumns(columns: string[], rows: any[][]): Set<numb
     return result;
 }
 
+/**
+ * Cycle 41 — always-works inline SQL pretty-printer. The sql-formatter
+ * package (Wave 25 lazy chunk) is sandbox-blocked inside PBI Desktop's
+ * iframe (same constraint as html2canvas / xlsx), so highlightSql was
+ * shipping un-prettified SQL to ~all PBI Desktop users. This inline
+ * formatter splits at the major SQL clause boundaries, indents nested
+ * subqueries, and never depends on a lazy chunk. Fast, deterministic,
+ * works everywhere. When sql-formatter DOES load (Service / Web), we
+ * still prefer its richer output.
+ *
+ * Heuristic: tokenize, then re-emit with a newline before each major
+ * clause keyword AND track parenthesis depth for indentation. Not as
+ * good as a real SQL parser, but turns one-line SQL into readable
+ * blocks for human + Databricks SQL Editor consumption.
+ */
+export function formatSqlInline(sql: string): string {
+    if (!sql || typeof sql !== "string") return sql || "";
+    // Already multi-line + indented? leave alone.
+    const lineCount = (sql.match(/\n/g) || []).length;
+    if (lineCount > 5 && /\n\s{2,}/.test(sql)) return sql;
+    // Major clause keywords that should each start a new line.
+    const CLAUSE_RE = /\b(SELECT|FROM|WHERE|GROUP BY|ORDER BY|HAVING|LIMIT|OFFSET|UNION ALL|UNION|INTERSECT|EXCEPT|LEFT JOIN|RIGHT JOIN|INNER JOIN|FULL JOIN|CROSS JOIN|JOIN|ON|WITH|AND|OR)\b/gi;
+    // Collapse whitespace first so we have a clean canvas.
+    let out = sql.replace(/\s+/g, " ").trim();
+    // Newline before each clause keyword (but only if not already at line start).
+    out = out.replace(CLAUSE_RE, m => `\n${m.toUpperCase()}`);
+    // Newline + indent after `(` and before `)` for subqueries / CTEs.
+    out = out.replace(/\(\s*/g, "(\n  ").replace(/\s*\)/g, "\n)");
+    // Indent continuation lines based on paren depth.
+    const lines = out.split("\n").map(l => l.trim()).filter(Boolean);
+    let depth = 0;
+    const formatted: string[] = [];
+    for (const line of lines) {
+        const opens = (line.match(/\(/g) || []).length;
+        const closes = (line.match(/\)/g) || []).length;
+        // Closing-paren-first lines dedent before printing.
+        const startsWithClose = /^\)/.test(line);
+        const indent = "  ".repeat(Math.max(0, depth - (startsWithClose ? 1 : 0)));
+        formatted.push(indent + line);
+        depth += opens - closes;
+        if (depth < 0) depth = 0;
+    }
+    return formatted.join("\n");
+}
+
 export function highlightSql(sql: string): string {
-    // Wave 25: lazy-load formatter on first call. If not yet loaded,
-    // skip the prettify pass and just do regex-highlighting on raw SQL.
+    // Wave 25 / Cycle 41 — always start with the inline pretty-printer
+    // so PBI Desktop users (where the sql-formatter chunk is sandbox-
+    // blocked) still get readable, line-broken SQL. When sql-formatter
+    // DOES load (Service / Web), prefer its richer output.
     ensureSqlFormatterLoaded();
-    let formatted: string = sql;
+    let formatted: string;
     if (formatSqlImpl) {
         try {
             formatted = formatSqlImpl(sql, { language: "spark", tabWidth: 2, keywordCase: "upper" });
         } catch {
-            formatted = sql;
+            formatted = formatSqlInline(sql);
         }
+    } else {
+        formatted = formatSqlInline(sql);
     }
     const escaped = formatted.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     return escaped
@@ -2388,4 +2437,17 @@ export function highlightSql(sql: string): string {
         .replace(SQL_STRINGS, '<span class="gn-sql-string">$&</span>')
         .replace(SQL_FUNCTIONS, '<span class="gn-sql-fn">$&</span>')
         .replace(SQL_KEYWORDS, '<span class="gn-sql-kw">$&</span>');
+}
+
+/** Cycle 41 — formatted SQL for clipboard writes. Same logic as
+ *  highlightSql but returns plain text (no HTML escaping / span tags),
+ *  ready to paste into Databricks SQL Editor or a bug report. */
+export function formatSqlForCopy(sql: string): string {
+    ensureSqlFormatterLoaded();
+    if (formatSqlImpl) {
+        try {
+            return formatSqlImpl(sql, { language: "spark", tabWidth: 2, keywordCase: "upper" });
+        } catch { /* fall through */ }
+    }
+    return formatSqlInline(sql);
 }

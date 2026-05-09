@@ -174,7 +174,7 @@ import {
 } from "./insightsExporters";
 // Wave 27 cycle 3 — subscription to sql-formatter lazy-load completion so
 // "View SQL" panels re-render with prettified SQL when the chunk lands.
-import { subscribeSqlFormatter } from "./visualHelpers";
+import { subscribeSqlFormatter, formatSqlForCopy } from "./visualHelpers";
 import { createBackend } from "./backend/BackendFactory";
 import type { AnyBackend } from "./backend/BackendAdapter";
 // Wave 38 Phase 1 — Setup tab access allowlist (UX gate, not authorization).
@@ -1049,14 +1049,39 @@ function App(props: AppProps) {
             xhr.timeout = 30000;
             const result = await new Promise<{ ok: boolean; queries?: any[]; error?: string }>((resolve) => {
                 xhr.onload = () => {
-                    try {
-                        const body = JSON.parse(xhr.responseText || "{}");
-                        if (xhr.status >= 200 && xhr.status < 300) resolve({ ok: true, queries: body.queries || [] });
-                        else resolve({ ok: false, error: body.error || `HTTP ${xhr.status}` });
-                    } catch (e) { resolve({ ok: false, error: "Parse error" }); }
+                    // Cycle 41 — distinguish error classes so we can give an
+                    // actionable message instead of a bare "Parse error".
+                    // 404 with HTML body is the "proxy hasn't been restarted
+                    // since cycle 40 added this route" case — by far the
+                    // most common failure mode right after deploy.
+                    if (xhr.status === 404) {
+                        resolve({
+                            ok: false,
+                            error: "Proxy doesn't know this endpoint. Restart the proxy (cd proxy && node server.js) to pick up the cycle-40 /admin/query-history route."
+                        });
+                        return;
+                    }
+                    if (xhr.status === 401) {
+                        resolve({ ok: false, error: "Proxy rejected the request (shared-key gate). Set X-Genie-Key in Setup → Connection if your proxy has PROXY_SHARED_KEY configured." });
+                        return;
+                    }
+                    let body: any = null;
+                    try { body = JSON.parse(xhr.responseText || "{}"); } catch { /* fallthrough */ }
+                    if (xhr.status >= 200 && xhr.status < 300) {
+                        if (body && Array.isArray(body.queries)) {
+                            resolve({ ok: true, queries: body.queries });
+                        } else {
+                            resolve({ ok: false, error: "Unexpected response shape (expected { queries: [...] })" });
+                        }
+                    } else if (body && body.error) {
+                        resolve({ ok: false, error: `HTTP ${xhr.status}: ${body.error}` });
+                    } else {
+                        // Non-JSON body (HTML error page from upstream).
+                        resolve({ ok: false, error: `HTTP ${xhr.status} from proxy (non-JSON response — check proxy logs)` });
+                    }
                 };
-                xhr.onerror = () => resolve({ ok: false, error: "Network error" });
-                xhr.ontimeout = () => resolve({ ok: false, error: "Request timed out (30s)" });
+                xhr.onerror = () => resolve({ ok: false, error: "Network error reaching proxy. Is it running on 127.0.0.1:8787?" });
+                xhr.ontimeout = () => resolve({ ok: false, error: "Request timed out (30s). Databricks SQL History API may be slow." });
                 xhr.send();
             });
             if (result.ok) {
@@ -4910,11 +4935,13 @@ function App(props: AppProps) {
                                                                 type="button"
                                                                 className="gn-pill gn-pill--compact"
                                                                 onClick={() => {
+                                                                    // Cycle 41 — formatted plain text.
+                                                                    const text = formatSqlForCopy(q.query_text || "");
                                                                     try {
-                                                                        void navigator.clipboard.writeText(q.query_text || "");
+                                                                        void navigator.clipboard.writeText(text);
                                                                     } catch { /* sandbox */ }
                                                                 }}
-                                                                title="Copy SQL"
+                                                                title="Copy formatted SQL"
                                                             >
                                                                 📋 Copy SQL
                                                             </button>
@@ -4922,13 +4949,14 @@ function App(props: AppProps) {
                                                                 type="button"
                                                                 className="gn-pill gn-pill--compact"
                                                                 onClick={() => {
+                                                                    const formattedSql = formatSqlForCopy(q.query_text || "");
                                                                     const md =
                                                                         `### Genie query @ ${q.executed_at_ms ? new Date(q.executed_at_ms).toISOString() : "?"}\n` +
                                                                         `- status: ${q.status}\n` +
                                                                         `- duration: ${q.duration_ms != null ? `${(q.duration_ms / 1000).toFixed(2)}s` : "?"}\n` +
                                                                         `- rows: ${q.rows_produced ?? "?"}\n` +
                                                                         (q.error_message ? `- error: ${q.error_message}\n` : "") +
-                                                                        `\n\`\`\`sql\n${q.query_text || ""}\n\`\`\`\n`;
+                                                                        `\n\`\`\`sql\n${formattedSql}\n\`\`\`\n`;
                                                                     try { void navigator.clipboard.writeText(md); } catch { /* sandbox */ }
                                                                 }}
                                                                 title="Copy as markdown (with metadata) — useful for bug reports"
@@ -4937,7 +4965,7 @@ function App(props: AppProps) {
                                                             </button>
                                                         </div>
                                                         <pre className="gn-code gn-genie-query-sql">
-                                                            {q.query_text || "(empty)"}
+                                                            {q.query_text ? formatSqlForCopy(q.query_text) : "(empty)"}
                                                         </pre>
                                                     </div>
                                                 </details>
@@ -7675,13 +7703,20 @@ function renderInsightsSections(content: string, options?: InsightsRenderOptions
                                             type="button"
                                             className="gn-insights-section-sql-copy"
                                             onClick={() => {
+                                                // Cycle 41 — copy the FORMATTED (pretty-printed) SQL,
+                                                // not the raw one-line blob. formatSqlForCopy uses
+                                                // the inline pretty-printer (always works in PBI
+                                                // Desktop sandbox) or sql-formatter when the chunk
+                                                // has loaded. Plain text (text/plain) — pastes
+                                                // cleanly into Databricks SQL Editor / Notepad / etc.
+                                                const text = formatSqlForCopy(sectionSql);
                                                 try {
-                                                    void navigator.clipboard.writeText(sectionSql);
+                                                    void navigator.clipboard.writeText(text);
                                                 } catch {
                                                     // Legacy fallback for sandboxed hosts.
                                                     try {
                                                         const ta = document.createElement("textarea");
-                                                        ta.value = sectionSql;
+                                                        ta.value = text;
                                                         ta.style.position = "fixed";
                                                         ta.style.opacity = "0";
                                                         document.body.appendChild(ta);
@@ -7691,8 +7726,8 @@ function renderInsightsSections(content: string, options?: InsightsRenderOptions
                                                     } catch { /* best-effort */ }
                                                 }
                                             }}
-                                            title={`Copy SQL for ${s.title || "section"}`}
-                                            aria-label={`Copy SQL for ${s.title || "section"}`}
+                                            title={`Copy formatted SQL for ${s.title || "section"}`}
+                                            aria-label={`Copy formatted SQL for ${s.title || "section"}`}
                                         >
                                             <span aria-hidden="true">📋</span>
                                         </button>
