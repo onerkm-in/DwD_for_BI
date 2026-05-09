@@ -180,7 +180,12 @@ const ENV_PROFILE_FIELDS = {
     SPACES: 'spaces',
     TYPE: 'type',
     SUGGESTED_QUESTIONS: 'suggestedQuestions',
-    SUGGESTEDQUESTIONS: 'suggestedQuestions'
+    SUGGESTEDQUESTIONS: 'suggestedQuestions',
+    // Cycle 47.6 — Foundation Model serving endpoint name. Lets a
+    // deployment set the endpoint without committing config.json (e.g.
+    // Databricks Apps where every config field comes from env vars).
+    FOUNDATION_MODEL_ENDPOINT: 'foundationModelEndpoint',
+    FOUNDATIONMODELENDPOINT: 'foundationModelEndpoint'
 };
 
 function loadEnvProfiles(env = process.env) {
@@ -1135,6 +1140,9 @@ app.use('/supervisor', rateLimitMiddleware);
 app.use('/confidence', rateLimitMiddleware);
 app.use('/openai', rateLimitMiddleware);
 app.use('/bedrock', rateLimitMiddleware);
+// Cycle 47.6 — Foundation Model serving endpoint (Mosaic AI Model Serving).
+// Same cost posture as the other LLM paths: rate-limit + sharedKey-gate.
+app.use('/foundation', rateLimitMiddleware);
 // Wave 28 — /feedback and /history are write-heavy paths (append to log
 // file + Databricks SQL row insert). Without rate-limit, a runaway
 // client could spam them and bloat disk / poison the history table.
@@ -1176,6 +1184,7 @@ app.use('/supervisor', sharedKeyMiddleware);
 app.use('/confidence', sharedKeyMiddleware);
 app.use('/openai', sharedKeyMiddleware);
 app.use('/bedrock', sharedKeyMiddleware);
+app.use('/foundation', sharedKeyMiddleware);
 // Wave 41 PREP — /insights/* is the AI-assisted introspection family. Today
 // it hosts /insights/suggest-metric-rules; future cycles will fold in the
 // existing suggest-config call once the visual stops piggy-backing on the
@@ -2998,6 +3007,165 @@ if (process.env.NODE_ENV !== 'test') {
     setInterval(pruneSessionMaps, 60 * 60 * 1000).unref();
 }
 
+// ── Foundation Model serving endpoint (Cycle 47.6 + 47.7) ─────────────────────
+// A direct path to a Databricks Mosaic AI foundation-model serving endpoint
+// (Llama 3.1 405B, Claude Sonnet 4.7, etc. depending on what your workspace
+// has provisioned). OpenAI-compatible chat-completions schema + optional
+// JSON-schema structured output.
+//
+// Why this exists: Genie's Agent Mode (Deep Research) is UI-only during
+// public preview. For sections that need real reasoning + format guarantees
+// (RECOMMENDED ACTIONS, RISKS, OPPORTUNITIES) the foundation-model path
+// gives us a stronger reasoning model under our own system prompt + the
+// option of structured output to eliminate format retries entirely.
+//
+// Profile shape (in config.json profiles section):
+//   "foundation_llama": {
+//       "type": "foundation-model",
+//       "host": "https://dbc-xxx...",
+//       "token": "dapi...",                                     // or authMode: "oauth-m2m"
+//       "foundationModelEndpoint": "databricks-meta-llama-3-1-405b-instruct"
+//   }
+//
+// Endpoint:
+//   POST /foundation/section
+//   Body: {
+//     profile?: string,                 // profile name; auto-selects first foundation-model profile if omitted
+//     systemPrompt?: string,            // optional; sensible default applied per sectionTitle
+//     userPrompt: string,               // the prompt + bound-data context
+//     sectionTitle?: string,            // "RECOMMENDED ACTIONS" | "RISKS" | "OPPORTUNITIES" — drives default schema + renderer
+//     responseFormat?: object,          // explicit OpenAI response_format (overrides preset)
+//     useStructuredOutput?: boolean,    // when true + sectionTitle is a preset, sends structured-output schema
+//     temperature?: number, maxTokens?: number, extra?: object
+//   }
+//   Response: { content, rawContent, parsedJson, endpoint, profile }
+
+const {
+    callFoundationModel,
+    RESPONSE_SCHEMAS: FOUNDATION_RESPONSE_SCHEMAS,
+    SECTION_RENDERERS: FOUNDATION_SECTION_RENDERERS,
+} = require('./lib/foundationModelClient');
+
+function isFoundationModelProfile(profile) {
+    return profile && (profile.type === 'foundation-model' || profile.type === 'foundation') && !!profile.foundationModelEndpoint;
+}
+
+function resolveFoundationModelProfile(body, headers) {
+    const explicitName = body?.profile || headers?.['x-foundation-profile'] || headers?.['x-assistant-profile'];
+    if (explicitName) {
+        const p = profileRegistry.get(explicitName);
+        if (p && isFoundationModelProfile(p)) return { name: explicitName, profile: p };
+        return null;
+    }
+    // Auto-select the first configured foundation-model profile.
+    for (const [name, profile] of profileRegistry.entries()) {
+        if (isFoundationModelProfile(profile)) return { name, profile };
+    }
+    return null;
+}
+
+function defaultSystemPromptForSection(sectionTitle) {
+    const upper = String(sectionTitle || '').trim().toUpperCase();
+    const baseHeader = 'You are an analytics formatting assistant. Take the data the user provides and produce ONLY the requested structured output. Do not add preamble, explanation, or closing summary. Use the exact data values verbatim.';
+    if (upper === 'RECOMMENDED ACTIONS') {
+        return baseHeader + ' Each action MUST start with an imperative verb (Reallocate, Reduce, Increase, Pilot, Audit, Cut, Shift, Renegotiate, Launch, Investigate, Restructure, Replace, Test, Defend, Expand, Consolidate, Eliminate, Accelerate, Prioritize, Roll out), name a specific target from the data, and cite an expected impact in concrete numbers.';
+    }
+    if (upper === 'RISKS') {
+        return baseHeader + ' Each risk MUST cite a numeric magnitude (percentage, gap in pp, dollar value, count). No vague qualitative bullets.';
+    }
+    if (upper === 'OPPORTUNITIES') {
+        return baseHeader + ' Each opportunity MUST cite the supporting data evidence and a "why now" rationale.';
+    }
+    return baseHeader;
+}
+
+app.get('/foundation/health', (_req, res) => {
+    const resolved = resolveFoundationModelProfile({}, {});
+    const configured = profileRegistry.entries()
+        .filter(([, p]) => isFoundationModelProfile(p))
+        .map(([n, p]) => ({ profile: n, endpoint: p.foundationModelEndpoint, host: p.host }));
+    res.json({
+        ok: configured.length > 0,
+        configuredProfiles: configured,
+        defaultProfile: resolved?.name || null,
+        sectionPresets: Object.keys(FOUNDATION_RESPONSE_SCHEMAS),
+    });
+});
+
+app.post('/foundation/section', async (req, res) => {
+    const resolved = resolveFoundationModelProfile(req.body, req.headers);
+    if (!resolved) {
+        return res.status(400).json({
+            error: 'No foundation-model profile configured. Add one with type "foundation-model" + foundationModelEndpoint to proxy/config.json.',
+        });
+    }
+    const {
+        userPrompt,
+        sectionTitle,
+        systemPrompt,
+        responseFormat,
+        useStructuredOutput,
+        temperature,
+        maxTokens,
+        extra,
+    } = req.body || {};
+
+    if (!userPrompt || typeof userPrompt !== 'string' || !userPrompt.trim()) {
+        return res.status(400).json({ error: 'userPrompt is required.' });
+    }
+
+    const upperTitle = String(sectionTitle || '').trim().toUpperCase();
+    const presetKey = upperTitle === 'RECOMMENDED ACTIONS' ? 'recommendedActions'
+        : upperTitle === 'RISKS' ? 'risks'
+        : upperTitle === 'OPPORTUNITIES' ? 'opportunities'
+        : null;
+
+    const effectiveResponseFormat = responseFormat
+        || (useStructuredOutput && presetKey ? FOUNDATION_RESPONSE_SCHEMAS[presetKey] : null);
+    const effectiveSystemPrompt = (typeof systemPrompt === 'string' && systemPrompt.trim())
+        ? systemPrompt
+        : defaultSystemPromptForSection(sectionTitle);
+
+    const messages = [
+        { role: 'system', content: effectiveSystemPrompt },
+        { role: 'user', content: userPrompt },
+    ];
+
+    try {
+        const result = await callFoundationModel(databricksRequest, resolved.profile, {
+            messages,
+            temperature: typeof temperature === 'number' ? temperature : 0.2,
+            maxTokens: typeof maxTokens === 'number' ? maxTokens : 2048,
+            responseFormat: effectiveResponseFormat,
+            extra,
+            requestId: req.requestId,
+        });
+
+        // When structured output succeeded AND we have a renderer for this
+        // section title, format the parsed JSON as markdown so visual
+        // callers can paste the response directly into a section card.
+        let renderedContent = result.content;
+        if (result.parsedJson && upperTitle && FOUNDATION_SECTION_RENDERERS[upperTitle]) {
+            const renderer = FOUNDATION_SECTION_RENDERERS[upperTitle];
+            const md = renderer(result.parsedJson);
+            if (md && md.trim()) renderedContent = md;
+        }
+
+        console.log(`[foundation/section] profile=${resolved.name} endpoint=${resolved.profile.foundationModelEndpoint} title=${upperTitle || '-'} structured=${!!effectiveResponseFormat}`);
+        res.json({
+            content: renderedContent,
+            rawContent: result.content,
+            parsedJson: result.parsedJson || null,
+            endpoint: resolved.profile.foundationModelEndpoint,
+            profile: resolved.name,
+            structured: !!effectiveResponseFormat,
+        });
+    } catch (err) {
+        console.error('[foundation/section]', err.message);
+        res.status(500).json({ error: err.message });
+    }
+});
+
 // ── Supervisor Agent (Databricks Mosaic AI serving endpoint) ──────────────────
 // The supervisor is a Mosaic AI Agent registered as a Databricks serving endpoint.
 // It receives a plain chat message and internally decides which Genie spaces to
@@ -4123,4 +4291,8 @@ module.exports = {
     // legacy-fields → engine inference logic can be exercised without
     // standing up the whole route stack.
     resolveEngine,
+    // Cycle 47.6 — exported so foundation-route tests can patch in
+    // foundationModelEndpoint on env-loaded profiles (env var convention
+    // doesn't currently include that field).
+    profileRegistry,
 };

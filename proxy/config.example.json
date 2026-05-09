@@ -33,6 +33,14 @@
             "warehouseId": "YOUR_SQL_WAREHOUSE_ID",
             "schemaContext": "TABLE main.superstore.fct_orders (order_id STRING, order_date DATE, region STRING, segment STRING, category STRING, sales DOUBLE, profit DOUBLE, quantity INT)\nTABLE main.superstore.dim_customers (customer_id STRING, customer_name STRING, segment STRING)"
         },
+        "_foundation_model_example": {
+            "_doc": "Cycle 47.6 — Foundation Model serving endpoint (Mosaic AI Model Serving). OpenAI-compatible chat-completions schema with optional JSON-schema structured output. Use for sections that need real reasoning + format guarantees (RECOMMENDED ACTIONS, RISKS, OPPORTUNITIES) where Genie Chat alone struggles. Genie Agent Mode (Deep Research) is UI-only during public preview, so this is the workaround that stays inside Databricks: Genie pulls the data, foundation model formats reasoning under your own system prompt.",
+            "type": "foundation-model",
+            "host": "https://adb-WORKSPACE_ID.REGION.azuredatabricks.net",
+            "token": "dapi_PAT_OR_USE_AUTHMODE_OAUTH_M2M",
+            "foundationModelEndpoint": "databricks-meta-llama-3-1-405b-instruct",
+            "displayName": "Foundation Model — Llama 3.1 405B"
+        },
         "sales": {
             "host": "https://adb-ANOTHER_WORKSPACE.REGION.azuredatabricks.net",
             "token": "dapi_ANOTHER_TOKEN",
