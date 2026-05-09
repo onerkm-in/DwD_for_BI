@@ -1329,6 +1329,102 @@ app.get('/admin/health-summary', (req, res) => {
 });
 
 // ── Capabilities (visual connection test) ─────────────────────────────────────
+// Cycle 40 — query history audit endpoint. Proxies the Databricks SQL
+// History API so the visual's "Query Audit" panel (Setup → Developer
+// Tools) can show recent SQL Genie ran on the user's behalf — copy-
+// pasteable for bug fixing / tracing. Same shared-key gate as
+// /admin/health-summary so it's author-only when a key is configured.
+//
+// Query params:
+//   profile=<assistantProfile>  (default: first configured profile)
+//   maxResults=<n>              (default 50, max 100)
+//   sinceMinutes=<n>            (default 60 = last hour)
+//
+// Returns:
+//   { queries: [{ statement_id, query_text, status, duration_ms,
+//                 executed_at_ms, error_message, user_name }], ...meta }
+app.get('/admin/query-history', async (req, res) => {
+    // Shared-key gate (constant-time, mirrors /admin/health-summary).
+    const c = cfg();
+    const expected = process.env.PROXY_SHARED_KEY || c.sharedKey;
+    if (expected) {
+        const provided = req.headers['x-genie-key'];
+        let ok = false;
+        try {
+            const cryptoMod = require('crypto');
+            const a = Buffer.from(String(provided || ''), 'utf8');
+            const b = Buffer.from(String(expected), 'utf8');
+            ok = a.length === b.length && cryptoMod.timingSafeEqual(a, b);
+        } catch { ok = false; }
+        if (!ok) return res.status(401).json({ error: 'Unauthorized' });
+    }
+    const profileName = String(req.query.profile || '').trim()
+        || (Object.keys(c.profiles || {})[0]);
+    const profile = (c.profiles || {})[profileName];
+    if (!profile) {
+        return res.status(400).json({ error: `Unknown profile "${profileName}"` });
+    }
+    const maxResults = Math.min(100, Math.max(1, parseInt(String(req.query.maxResults || '50'), 10) || 50));
+    const sinceMinutes = Math.max(1, parseInt(String(req.query.sinceMinutes || '60'), 10) || 60);
+    const startTimeMs = Date.now() - (sinceMinutes * 60 * 1000);
+    try {
+        // Databricks SQL Statement History API. Filters by start_time_ms
+        // so we only fetch the recent window the user wants.
+        const body = {
+            filter_by: {
+                query_start_time_range: { start_time_ms: startTimeMs }
+            },
+            max_results: maxResults,
+            include_metrics: false
+        };
+        const data = await databricksRequest(
+            profile,
+            'GET',
+            `/api/2.0/sql/history/queries?${new URLSearchParams({
+                max_results: String(maxResults),
+                filter_by: JSON.stringify(body.filter_by)
+            })}`,
+            null,
+            req.headers['x-request-id']
+        );
+        // Normalise to a slim, copy-friendly shape. Truncate query_text only
+        // when it's absurdly large (1MB+ kills the visual's render).
+        const raw = Array.isArray(data?.res) ? data.res : (Array.isArray(data?.queries) ? data.queries : []);
+        const queries = raw.map(q => ({
+            statement_id: q.query_id || q.statement_id || null,
+            query_text: typeof q.query_text === 'string'
+                ? (q.query_text.length > 200000 ? q.query_text.slice(0, 200000) + '\n-- [truncated]' : q.query_text)
+                : '',
+            status: q.status || q.state || 'UNKNOWN',
+            duration_ms: q.duration || q.execution_time_ms || null,
+            executed_at_ms: q.query_start_time_ms || q.execution_start_time_ms || null,
+            error_message: q.error_message || q.error || null,
+            user_name: q.user_name || q.executed_as_user_name || null,
+            warehouse_id: q.warehouse_id || q.endpoint_id || null,
+            statement_type: q.statement_type || null,
+            rows_produced: q.rows_produced || q.row_count || null
+        }));
+        res.json({
+            ok: true,
+            profileName,
+            sinceMinutes,
+            maxResults,
+            count: queries.length,
+            queries,
+            // Echo whether more results exist so the panel can show a hint.
+            hasMore: !!(data?.has_next_page || data?.next_page_token)
+        });
+    } catch (err) {
+        console.warn('[admin/query-history]', err.message);
+        // Sanitise the error body — never propagate Databricks raw error
+        // text to the client (PII / token leak risk per Wave 30 cycle 4).
+        const friendly = err.message && err.message.length < 200
+            ? err.message
+            : 'Query history fetch failed. Check proxy logs.';
+        res.status(502).json({ error: friendly });
+    }
+});
+
 app.get('/assistant/capabilities', (req, res) => {
     const resolved = resolveProfile({}, req.query, req.headers, req);
     if (!resolved) return res.status(404).json({ error: 'No matching profile configured. Check config.json.' });

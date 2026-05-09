@@ -892,7 +892,27 @@ function App(props: AppProps) {
     const [home, setHome] = useState<AssistantHomePayload>(() => buildLocalHomeModel(props.context, roleMode));
     const [question, setQuestion] = useState("");
     const [busy, setBusy] = useState(false);
-    const [devPanel, setDevPanel] = useState<"" | "diagnostics" | "session" | "setup">("");
+    const [devPanel, setDevPanel] = useState<"" | "diagnostics" | "session" | "setup" | "genieQueries">("");
+    // Cycle 40 — Genie Query Audit panel state. Fetched on-demand from
+    // proxy /admin/query-history. Genie-mode only (connectionMode = proxy
+    // or direct). Gives the author / dev a copy-pasteable list of recent
+    // SQL Genie ran on this workspace — useful for bug-tracing "did
+    // Genie generate the SQL I expected?" without leaving PBI Desktop.
+    const [genieQueries, setGenieQueries] = useState<Array<{
+        statement_id: string | null;
+        query_text: string;
+        status: string;
+        duration_ms: number | null;
+        executed_at_ms: number | null;
+        error_message: string | null;
+        user_name: string | null;
+        warehouse_id: string | null;
+        statement_type: string | null;
+        rows_produced: number | null;
+    }>>([]);
+    const [genieQueriesLoading, setGenieQueriesLoading] = useState(false);
+    const [genieQueriesError, setGenieQueriesError] = useState<string>("");
+    const [genieQueriesSinceMin, setGenieQueriesSinceMin] = useState<number>(60);
     const [showDevModal, setShowDevModal] = useState(false);
 
     // Wave 11 a11y — modal Esc + focus management + return-focus.
@@ -1011,6 +1031,46 @@ function App(props: AppProps) {
     // (different stage traces, different SQL).
     const [openSqlSectionTitles, setOpenSqlSectionTitles] = useState<Set<string>>(new Set());
     useEffect(() => { setOpenSqlSectionTitles(new Set()); }, [activeSpaceKey]);
+    // Cycle 40 — fetch Genie query history from the proxy. XHR (PBI
+    // Desktop sandbox blocks fetch — the same constraint the rest of
+    // genie.ts works around). Genie-mode only; the panel button is
+    // gated, but we also no-op gracefully if called from other modes.
+    const fetchGenieQueries = useCallback(async (sinceMinutes: number) => {
+        const apiBase = props.settings.apiBaseUrl?.replace(/\/$/, "") || "http://127.0.0.1:8787";
+        const profile = props.settings.assistantProfile || "default";
+        setGenieQueriesLoading(true);
+        setGenieQueriesError("");
+        try {
+            const url = `${apiBase}/admin/query-history?profile=${encodeURIComponent(profile)}&maxResults=50&sinceMinutes=${sinceMinutes}`;
+            const xhr = new XMLHttpRequest();
+            xhr.open("GET", url, true);
+            xhr.setRequestHeader("Content-Type", "application/json");
+            if (props.settings.proxyKey) xhr.setRequestHeader("X-Genie-Key", props.settings.proxyKey);
+            xhr.timeout = 30000;
+            const result = await new Promise<{ ok: boolean; queries?: any[]; error?: string }>((resolve) => {
+                xhr.onload = () => {
+                    try {
+                        const body = JSON.parse(xhr.responseText || "{}");
+                        if (xhr.status >= 200 && xhr.status < 300) resolve({ ok: true, queries: body.queries || [] });
+                        else resolve({ ok: false, error: body.error || `HTTP ${xhr.status}` });
+                    } catch (e) { resolve({ ok: false, error: "Parse error" }); }
+                };
+                xhr.onerror = () => resolve({ ok: false, error: "Network error" });
+                xhr.ontimeout = () => resolve({ ok: false, error: "Request timed out (30s)" });
+                xhr.send();
+            });
+            if (result.ok) {
+                setGenieQueries(result.queries || []);
+                logSession("INFO", `Fetched ${result.queries?.length ?? 0} Genie queries from last ${sinceMinutes}min.`);
+            } else {
+                setGenieQueriesError(result.error || "Unknown error");
+                setGenieQueries([]);
+                logSession("WARN", `Genie query history fetch failed: ${result.error}`);
+            }
+        } finally {
+            setGenieQueriesLoading(false);
+        }
+    }, [props.settings.apiBaseUrl, props.settings.assistantProfile, props.settings.proxyKey]);
     // Cycle 32 — copy a single section's markdown to the clipboard,
     // decorated with a `## Title` heading + provenance line. Wired from
     // the 📋 Copy button in the section footer (cycle 32). Falls back to
@@ -4701,6 +4761,26 @@ function App(props: AppProps) {
                                 <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M2 2h12v1H2V2zm0 3h12v1H2V5zm0 3h9v1H2V8zm0 3h10v1H2v-1z"/></svg>
                                 Session Log ({sessionLogRef.current.length})
                             </button>
+                            {/* Cycle 40 — Genie Query Audit panel button.
+                                Genie-mode only (proxy or direct). Hidden for
+                                Azure OpenAI / Bedrock / Gateway because those
+                                don't have Databricks SQL history. */}
+                            {(props.settings.connectionMode === "proxy" || props.settings.connectionMode === "direct") && (
+                                <button
+                                    className={`gn-dev-btn${devPanel === "genieQueries" ? " gn-dev-btn--active" : ""}`}
+                                    onClick={() => {
+                                        const next = devPanel === "genieQueries" ? "" : "genieQueries";
+                                        setDevPanel(next);
+                                        if (next === "genieQueries" && genieQueries.length === 0 && !genieQueriesLoading) {
+                                            void fetchGenieQueries(genieQueriesSinceMin);
+                                        }
+                                    }}
+                                    title="Recent SQL Genie ran on this workspace — copy-pasteable for bug tracing"
+                                >
+                                    <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M2 3h12v2H2V3zm0 4h12v1H2V7zm0 3h12v1H2v-1zm0 3h8v1H2v-1z"/></svg>
+                                    Genie Queries
+                                </button>
+                            )}
                             {/* Wave 38 Phase 1 — Setup tab gated by layered allowlist + showSetupAccess. */}
                             {setupAccessGranted && (
                                 <button
@@ -4743,6 +4823,126 @@ function App(props: AppProps) {
                                         </div>
                                     ) : (
                                         <div className="gn-session-empty">No entries yet.</div>
+                                    )}
+                                </>
+                            )}
+                            {/* Cycle 40 — Genie Query Audit panel. Genie-mode
+                                only (proxy or direct). Lists recent SQL Genie
+                                ran on the workspace, copy-pasteable for bug
+                                tracing. */}
+                            {devPanel === "genieQueries" && (
+                                <>
+                                    <div className="gn-dev-panel-actions" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                                        <label style={{ fontSize: 12, color: "var(--gn-text-muted)" }}>
+                                            Last
+                                            <select
+                                                value={genieQueriesSinceMin}
+                                                onChange={e => {
+                                                    const n = parseInt(e.target.value, 10);
+                                                    setGenieQueriesSinceMin(n);
+                                                    void fetchGenieQueries(n);
+                                                }}
+                                                style={{ marginLeft: 4, marginRight: 4 }}
+                                            >
+                                                <option value={15}>15 minutes</option>
+                                                <option value={60}>1 hour</option>
+                                                <option value={240}>4 hours</option>
+                                                <option value={1440}>24 hours</option>
+                                            </select>
+                                        </label>
+                                        <button
+                                            type="button"
+                                            className="gn-pill gn-pill--compact"
+                                            onClick={() => void fetchGenieQueries(genieQueriesSinceMin)}
+                                            disabled={genieQueriesLoading}
+                                        >
+                                            {genieQueriesLoading ? "Loading…" : "↻ Refresh"}
+                                        </button>
+                                        <span style={{ fontSize: 11, color: "var(--gn-text-muted)", marginLeft: "auto" }}>
+                                            {genieQueriesLoading
+                                                ? ""
+                                                : genieQueriesError
+                                                    ? `⚠ ${genieQueriesError}`
+                                                    : `${genieQueries.length} ${genieQueries.length === 1 ? "query" : "queries"}`}
+                                        </span>
+                                    </div>
+                                    {!genieQueriesLoading && !genieQueriesError && genieQueries.length === 0 && (
+                                        <div className="gn-session-empty">
+                                            No queries in the selected window. Run an Insights or Chat
+                                            request and click Refresh.
+                                        </div>
+                                    )}
+                                    {genieQueries.length > 0 && (
+                                        <div className="gn-genie-queries-list">
+                                            {genieQueries.map((q, i) => (
+                                                <details key={`${q.statement_id || i}`} className="gn-genie-query-row">
+                                                    <summary>
+                                                        <span className={`gn-genie-query-status gn-genie-query-status--${(q.status || "").toLowerCase()}`}>
+                                                            {q.status || "?"}
+                                                        </span>
+                                                        <span className="gn-genie-query-time">
+                                                            {q.executed_at_ms
+                                                                ? new Date(q.executed_at_ms).toLocaleTimeString()
+                                                                : "—"}
+                                                        </span>
+                                                        <span className="gn-genie-query-dur">
+                                                            {q.duration_ms != null ? `${(q.duration_ms / 1000).toFixed(2)}s` : "—"}
+                                                        </span>
+                                                        <span className="gn-genie-query-preview">
+                                                            {(q.query_text || "").slice(0, 120).replace(/\s+/g, " ")}
+                                                            {q.query_text && q.query_text.length > 120 ? "…" : ""}
+                                                        </span>
+                                                    </summary>
+                                                    <div className="gn-genie-query-body">
+                                                        {q.error_message && (
+                                                            <div className="gn-genie-query-error">
+                                                                <strong>Error:</strong> {q.error_message}
+                                                            </div>
+                                                        )}
+                                                        <div className="gn-genie-query-meta">
+                                                            {q.statement_type && <span>type: <strong>{q.statement_type}</strong></span>}
+                                                            {q.rows_produced != null && <span>rows: <strong>{q.rows_produced}</strong></span>}
+                                                            {q.warehouse_id && <span>warehouse: <strong>{q.warehouse_id.slice(0, 12)}…</strong></span>}
+                                                            {q.user_name && <span>user: <strong>{q.user_name}</strong></span>}
+                                                        </div>
+                                                        <div className="gn-genie-query-actions">
+                                                            <button
+                                                                type="button"
+                                                                className="gn-pill gn-pill--compact"
+                                                                onClick={() => {
+                                                                    try {
+                                                                        void navigator.clipboard.writeText(q.query_text || "");
+                                                                    } catch { /* sandbox */ }
+                                                                }}
+                                                                title="Copy SQL"
+                                                            >
+                                                                📋 Copy SQL
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                className="gn-pill gn-pill--compact"
+                                                                onClick={() => {
+                                                                    const md =
+                                                                        `### Genie query @ ${q.executed_at_ms ? new Date(q.executed_at_ms).toISOString() : "?"}\n` +
+                                                                        `- status: ${q.status}\n` +
+                                                                        `- duration: ${q.duration_ms != null ? `${(q.duration_ms / 1000).toFixed(2)}s` : "?"}\n` +
+                                                                        `- rows: ${q.rows_produced ?? "?"}\n` +
+                                                                        (q.error_message ? `- error: ${q.error_message}\n` : "") +
+                                                                        `\n\`\`\`sql\n${q.query_text || ""}\n\`\`\`\n`;
+                                                                    try { void navigator.clipboard.writeText(md); } catch { /* sandbox */ }
+                                                                }}
+                                                                title="Copy as markdown (with metadata) — useful for bug reports"
+                                                            >
+                                                                📋 Copy as MD
+                                                            </button>
+                                                        </div>
+                                                        <pre className="gn-code gn-genie-query-sql">
+                                                            {q.query_text || "(empty)"}
+                                                        </pre>
+                                                    </div>
+                                                </details>
+                                            ))}
+                                        </div>
                                     )}
                                 </>
                             )}
