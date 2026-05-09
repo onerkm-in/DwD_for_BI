@@ -3573,6 +3573,21 @@ export function SetupStep5(props: SetupStep5Props) {
                                     onApplyMetricRulesText={text => setField("metricDirectionRules", text)}
                                     onApplyMetricRulesJson={json => setField("insightsMetricDirections", json)}
                                 />
+                                {/* Cycle 31 — universal-stage hide/show + override editor.
+                                    Originally only rendered in Preset mode, but the
+                                    insightsShow{Headline,Trends,Risks,Actions} settings
+                                    + insightsXxxOverride strings ARE honoured by the
+                                    pipeline in AI-assisted mode too (the same hybrid
+                                    pipeline runs, the AI just auto-fills the Domain +
+                                    custom sections). Without this editor, AI-assisted
+                                    authors had no way to drop stages they didn't want
+                                    (e.g., a viewer-facing run that should skip RISKS).
+                                    Now visible in both modes. */}
+                                <UniversalStagesEditor
+                                    draft={draft}
+                                    setField={setField}
+                                    setBool={setBool}
+                                />
                                 <HybridPreview
                                     domain={draft.insightsDomain || ""}
                                     customSectionsJson={draft.insightsCustomSections || "[]"}
