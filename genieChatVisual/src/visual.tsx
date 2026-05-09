@@ -248,6 +248,14 @@ interface InsightsRenderOptions {
      *  (HEADLINE / TRENDS / RISKS / etc.) appear; author-defined custom
      *  JSON sections do NOT (their retry semantics are full-pipeline). */
     retriableTitles?: Set<string>;
+    /** Cycle 39 — stage planning info for placeholder cards. When a
+     *  pipeline is mid-flight, sections that have not yet emitted content
+     *  are shown as skeleton cards using these titles + statuses. As each
+     *  stage completes, its skeleton flips to the real rendered content.
+     *  Lets the viewer see the SHAPE of the briefing while it's still
+     *  filling in — perceived speed win. */
+    pendingStageTitles?: string[];
+    stageStatuses?: string[];
 }
 
 interface ParsedSessionLogEntry {
@@ -2892,21 +2900,26 @@ function App(props: AppProps) {
                     // Single-stage path (override prompts, chips) — no batching needed.
                     await runStage(0);
                 } else {
-                    // Stage 0 first, then the remaining stages in pairs:
-                    //   Stage 0 (HEADLINE + KPI SNAPSHOT) fires alone first — one cold-start,
-                    //   first visible content as soon as it lands (~15-20s).
-                    //   Remaining stages fire in pairs with 2s inter-batch pause to stay
-                    //   well under the 5 req/min/workspace rate limit.
+                    // Cycle 39 — fire stages 0 and 1 IN PARALLEL as the first
+                    // batch (was: stage 0 alone, 2s pause, then pairs). Saves
+                    // one full-stage roundtrip on the critical path (~10-15s
+                    // perceived speedup on cold runs). Workspace rate limit is
+                    // 5 req/min — two concurrent + a 2s pause before the next
+                    // pair stays comfortably under that.
                     const INTER_BATCH_DELAY_MS = 2000;
-                    await runStage(0);
-                    // Wave 30 cycle 5 — surface the inter-batch pause so the
-                    // UI doesn't read "Pulling the data" while nothing is
-                    // in flight. Author sees what's happening between stages.
-                    setSpaceInsightsResult(spaceKey, prev => prev
-                        ? { ...prev, currentStatus: "Pacing requests to stay under the workspace rate limit (about 2s pause)" }
-                        : prev);
-                    await new Promise(r => setTimeout(r, INTER_BATCH_DELAY_MS));
-                    for (let b = 1; b < prompts.length; b += 2) {
+                    const firstBatch: Promise<void>[] = [runStage(0)];
+                    if (prompts.length > 1) firstBatch.push(runStage(1));
+                    await Promise.all(firstBatch);
+                    if (prompts.length > 2) {
+                        // Wave 30 cycle 5 — surface the inter-batch pause so the
+                        // UI doesn't read "Pulling the data" while nothing is
+                        // in flight.
+                        setSpaceInsightsResult(spaceKey, prev => prev
+                            ? { ...prev, currentStatus: "Pacing requests to stay under the workspace rate limit (about 2s pause)" }
+                            : prev);
+                        await new Promise(r => setTimeout(r, INTER_BATCH_DELAY_MS));
+                    }
+                    for (let b = 2; b < prompts.length; b += 2) {
                         const batch = [runStage(b)];
                         if (b + 1 < prompts.length) batch.push(runStage(b + 1));
                         await Promise.all(batch);
@@ -3807,9 +3820,24 @@ function App(props: AppProps) {
                         // has settled (busy=false AND all stages reached a terminal
                         // state) yet content is still empty, show a soft-fail
                         // message so the user is never stuck on a blank panel
-                        // with no retry path. Copy + layout from
-                        // _TempTestingImages/Generated_ChatGPT/A_ui-copy/empty-state-copy.md (variant 1).
-                        (!insightsBusy && stageStatuses.length > 0 && stageStatuses.every(s => s === "done" || s === "error")) ? (
+                        // with no retry path.
+                        // Cycle 39 — when the pipeline IS running and titles are
+                        // known, render the placeholder grid via
+                        // renderInsightsSections (it handles empty content +
+                        // pendingStageTitles by emitting skeleton cards). The
+                        // viewer sees the SHAPE of the briefing immediately
+                        // instead of a blank panel for ~10-20s.
+                        (insightsBusy && pendingStageTitles.length > 0) ? (
+                            <div className="gn-msg gn-msg--assistant">
+                                <div className="gn-bubble">
+                                    {renderInsightsSections("", {
+                                        pendingStageTitles,
+                                        stageStatuses,
+                                        visibleSectionTitles: currentVisibleTitles,
+                                    })}
+                                </div>
+                            </div>
+                        ) : (!insightsBusy && stageStatuses.length > 0 && stageStatuses.every(s => s === "done" || s === "error")) ? (
                             <div className="gn-insights-empty">
                                 <div className="gn-insights-empty-card">
                                     <div className="gn-insights-empty-icon" aria-hidden="true">
@@ -4026,6 +4054,8 @@ function App(props: AppProps) {
                                                                 onRetrySection: retrySection,
                                                                 onCopySection: copySection,
                                                                 retriableTitles: new Set((runStageRef.current?.titles ?? []).map(t => (t || "").trim().toUpperCase())),
+                                                                pendingStageTitles,
+                                                                stageStatuses,
                                                             })
                                                         ) : (
                                                             <div className="gn-insights-compare-empty">
@@ -7306,9 +7336,54 @@ function InsightsSectionHeader(props: { title: string }): React.ReactElement {
     );
 }
 
+// Cycle 39 — placeholder card shown for stages whose content hasn't
+// streamed in yet. Same chrome as a real section card (so the SHAPE of
+// the briefing is visible immediately) with a shimmer-bar body. As each
+// stage completes, its placeholder is replaced by the rendered content.
+function InsightsSectionPlaceholder(props: { title: string; status?: string }): React.ReactElement {
+    const upperTitle = (props.title || "").trim().toUpperCase();
+    return (
+        <section
+            className="gn-insights-section gn-insights-section--placeholder"
+            data-section={upperTitle}
+            aria-busy="true"
+            aria-label={`${upperTitle} stage in progress`}
+        >
+            <div className="gn-insights-section-head gn-export-skip">
+                {upperTitle && <h3 className="gn-insights-section-title">{upperTitle}</h3>}
+            </div>
+            <div className="gn-insights-section-body">
+                <div className="gn-insights-skeleton-line" style={{ width: "92%" }} />
+                <div className="gn-insights-skeleton-line" style={{ width: "78%" }} />
+                <div className="gn-insights-skeleton-line" style={{ width: "85%" }} />
+            </div>
+        </section>
+    );
+}
+
 function renderInsightsSections(content: string, options?: InsightsRenderOptions): React.ReactNode {
     const text = content.trim();
-    if (!text) return <div className="gn-msg-body">{renderNarrative("No response returned.")}</div>;
+    // Cycle 39 — when content is empty BUT a pipeline is in flight with
+    // known titles, render the placeholder grid so the user sees the
+    // SHAPE of the briefing immediately. Without this, the bubble would
+    // sit blank for ~10-20s waiting for the first stage to land.
+    if (!text) {
+        const planned = options?.pendingStageTitles;
+        if (planned && planned.length > 0) {
+            return (
+                <div className="gn-insights-sections">
+                    {planned.map((t, i) => (
+                        <InsightsSectionPlaceholder
+                            key={`placeholder-${i}-${t}`}
+                            title={t}
+                            status={options?.stageStatuses?.[i]}
+                        />
+                    ))}
+                </div>
+            );
+        }
+        return <div className="gn-msg-body">{renderNarrative("No response returned.")}</div>;
+    }
 
     // R2 fix — accept `# `, `## `, and `### ` as section delimiters. Authors
     // routinely override the default skeleton via the Adjust box (e.g. SWOT
@@ -7469,6 +7544,40 @@ function renderInsightsSections(content: string, options?: InsightsRenderOptions
                     </section>
                 );
             })}
+            {/* Cycle 39 — append placeholder cards for stages that are
+                planned but not yet rendered. Iterate the pipeline's
+                pendingStageTitles in order; for each title not present in
+                the rendered set AND whose status is "pending" or "running"
+                (or unset, meaning planned but not yet started), drop a
+                skeleton card. This keeps the SHAPE of the briefing
+                visible to the viewer while later stages are still in
+                flight. Each placeholder is keyed by stage index + title
+                so React's reconciler swaps them cleanly when the real
+                content arrives. */}
+            {(() => {
+                const planned = options?.pendingStageTitles;
+                if (!planned || planned.length === 0) return null;
+                const renderedTitles = new Set(filteredSections.map(s => (s.title || "").trim().toUpperCase()));
+                const statuses = options?.stageStatuses ?? [];
+                const pending: { title: string; index: number }[] = [];
+                planned.forEach((t, i) => {
+                    const upper = (t || "").trim().toUpperCase();
+                    if (!upper) return;
+                    if (renderedTitles.has(upper)) return;
+                    const status = statuses[i] ?? "pending";
+                    if (status === "done" || status === "error") return;
+                    if (visibilityFilter && !visibilityFilter.has(upper)) return;
+                    pending.push({ title: upper, index: i });
+                });
+                if (pending.length === 0) return null;
+                return pending.map(p => (
+                    <InsightsSectionPlaceholder
+                        key={`pending-${p.index}-${p.title}`}
+                        title={p.title}
+                        status={statuses[p.index]}
+                    />
+                ));
+            })()}
         </div>
     );
 }

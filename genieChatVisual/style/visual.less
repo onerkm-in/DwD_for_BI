@@ -7583,6 +7583,35 @@
     font-style: italic;
     line-height: 1.3;
 }
+/* Cycle 39 — placeholder section card shown for stages whose content
+   hasn't streamed in yet. Same chrome as a real .gn-insights-section so
+   the SHAPE of the briefing is visible immediately. Body shows three
+   shimmering bars that pulse while the pipeline fills in. */
+.gn-insights-section--placeholder {
+    /* Inherit border, padding, radius from .gn-insights-section. Just
+       gently desaturate the title + raise the body bar opacity. */
+    .gn-insights-section-title {
+        opacity: 0.55;
+    }
+}
+.gn-insights-skeleton-line {
+    height: 11px;
+    margin: 8px 0;
+    border-radius: 4px;
+    background: linear-gradient(
+        90deg,
+        var(--gn-border-subtle, rgba(0, 0, 0, 0.06)) 0%,
+        var(--gn-accent-soft, rgba(58, 119, 245, 0.10)) 50%,
+        var(--gn-border-subtle, rgba(0, 0, 0, 0.06)) 100%
+    );
+    background-size: 200% 100%;
+    animation: gn-skeleton-shimmer 1.5s ease-in-out infinite;
+}
+@keyframes gn-skeleton-shimmer {
+    0%   { background-position: 200% 0; }
+    100% { background-position: -200% 0; }
+}
+
 /* Cycle 38 — copy-SQL button anchored top-right of the inline SQL panel.
    Icon-only; tooltip + aria-label spell out the action. The parent
    .gn-insights-section-sql is set to position:relative below so this
