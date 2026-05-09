@@ -7201,25 +7201,28 @@ function InsightsSectionFooter(props: {
                 )}
             </div>
             <div className="gn-insights-provenance-actions">
+                {/* Cycle 33 — icon-only buttons. Title text moved entirely
+                    to the tooltip + aria-label; visible glyph is the icon
+                    alone so the footer cluster stays compact. */}
                 <button
                     type="button"
-                    className="gn-insights-provenance-action"
+                    className="gn-insights-provenance-action gn-insights-provenance-action--icon"
                     onClick={props.onCopy}
                     title={`Copy ${props.title || "section"} as markdown`}
                     aria-label={`Copy ${props.title || "section"} as markdown`}
                 >
-                    <span aria-hidden="true">📋</span> Copy
+                    <span aria-hidden="true">📋</span>
                 </button>
                 {sqlAvailable && (
                     <button
                         type="button"
-                        className={`gn-insights-provenance-action${props.showingSql ? " gn-insights-provenance-action--active" : ""}`}
+                        className={`gn-insights-provenance-action gn-insights-provenance-action--icon${props.showingSql ? " gn-insights-provenance-action--active" : ""}`}
                         onClick={props.onToggleSql}
                         title={props.showingSql ? `Hide SQL for ${props.title || "section"}` : `View SQL for ${props.title || "section"}`}
                         aria-expanded={props.showingSql}
                         aria-label={props.showingSql ? `Hide SQL for ${props.title || "section"}` : `View SQL for ${props.title || "section"}`}
                     >
-                        <span aria-hidden="true">&lt;/&gt;</span> {props.showingSql ? "Hide SQL" : "View SQL"}
+                        <span aria-hidden="true">&lt;/&gt;</span>
                     </button>
                 )}
             </div>

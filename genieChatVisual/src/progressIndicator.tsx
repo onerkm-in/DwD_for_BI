@@ -104,7 +104,9 @@ export function ProgressIndicator(props: ProgressIndicatorProps) {
                         {total > 1 && <span className="gn-progress-step-count">Stage {stepNumber} of {total}</span>}
                         {total > 1 && <span className="gn-progress-meta-sep">|</span>}
                         <span className="gn-progress-elapsed" aria-label="elapsed time">{fmtElapsed(elapsedMs)}</span>
-                        {!isComplete && <span className="gn-progress-live-label">Live</span>}
+                        {/* Cycle 33 — LIVE pill removed. The active stage label
+                            + elapsed timer already convey "in progress"; the
+                            extra pill was redundant noise. */}
                     </span>
                 </div>
                 {total > 0 && (
