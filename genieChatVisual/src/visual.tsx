@@ -7388,16 +7388,59 @@ function renderInsightsSections(content: string, options?: InsightsRenderOptions
                         {showingSql && (
                             <div className="gn-insights-section-sql gn-export-skip">
                                 {sectionSql ? (
-                                    <pre
-                                        className="gn-code"
-                                        dangerouslySetInnerHTML={{ __html: highlightSql(sectionSql) }}
-                                    />
+                                    <>
+                                        {/* Cycle 38 — copy-SQL icon button (icon only).
+                                            Sits in the top-right of the SQL panel so the
+                                            viewer can grab the formatted SQL with one click
+                                            and paste it into Databricks SQL Editor. The
+                                            highlighted <pre> below uses the same
+                                            sql-formatter output, so the clipboard text is
+                                            also pretty-printed. */}
+                                        <button
+                                            type="button"
+                                            className="gn-insights-section-sql-copy"
+                                            onClick={() => {
+                                                try {
+                                                    void navigator.clipboard.writeText(sectionSql);
+                                                } catch {
+                                                    // Legacy fallback for sandboxed hosts.
+                                                    try {
+                                                        const ta = document.createElement("textarea");
+                                                        ta.value = sectionSql;
+                                                        ta.style.position = "fixed";
+                                                        ta.style.opacity = "0";
+                                                        document.body.appendChild(ta);
+                                                        ta.select();
+                                                        document.execCommand("copy");
+                                                        document.body.removeChild(ta);
+                                                    } catch { /* best-effort */ }
+                                                }
+                                            }}
+                                            title={`Copy SQL for ${s.title || "section"}`}
+                                            aria-label={`Copy SQL for ${s.title || "section"}`}
+                                        >
+                                            <span aria-hidden="true">📋</span>
+                                        </button>
+                                        <pre
+                                            className="gn-code"
+                                            dangerouslySetInnerHTML={{ __html: highlightSql(sectionSql) }}
+                                        />
+                                    </>
                                 ) : (
                                     <div className="gn-insights-section-sql-empty">
-                                        No SQL produced for this stage. Narrative stages
-                                        (RISKS, OPPORTUNITIES, RECOMMENDED ACTIONS) consume
-                                        other stages' output as context and don&apos;t query
-                                        the warehouse directly.
+                                        {/* Cycle 38 — clearer empty-state copy. The previous
+                                            message implied only RISKS / OPPORTUNITIES /
+                                            RECOMMENDED ACTIONS lacked SQL, but in practice
+                                            ANY stage that's a follow-up turn in the same Genie
+                                            conversation can reuse the prior stage's query
+                                            result instead of generating a new SQL — which
+                                            includes HEADLINE when it lands after KPI SNAPSHOT.
+                                            Genie-side optimisation, not a bug. */}
+                                        No SQL was attached to this stage&apos;s response.
+                                        The AI typically reused data from an earlier stage&apos;s
+                                        query (Genie conversation memory) instead of
+                                        generating a new warehouse query — saves a roundtrip
+                                        when the answer can be synthesised from context.
                                     </div>
                                 )}
                             </div>
