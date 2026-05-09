@@ -7742,6 +7742,25 @@
     }
 }
 
+/* Cycle 47.13 — "Reused from <title>" note for sections whose SQL was
+   borrowed from a prior stage's response. Sits above the SqlTabs strip
+   (or the single <pre>) so the viewer sees the provenance before they
+   read the SQL. Subdued styling — informational, not a warning. */
+.gn-sql-reused-note {
+    font-size: 11px;
+    line-height: 1.45;
+    color: var(--gn-text-muted, #5a5a5a);
+    background: var(--gn-info-soft, rgba(58, 119, 245, 0.06));
+    border: 1px solid var(--gn-border, rgba(0, 0, 0, 0.10));
+    border-radius: 4px;
+    padding: 6px 10px;
+    margin: 4px 6px 8px 6px;
+    strong {
+        color: var(--gn-text, #111);
+        font-weight: 600;
+    }
+}
+
 /* Cycle 47.8 — SQL tab strip. Appears above the highlighted <pre> when a
    single Genie response carried multiple SQL queries (multiple
    attachments[i].query.query). One <button> per query, indexed "Query 1"…

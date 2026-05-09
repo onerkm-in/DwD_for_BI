@@ -216,10 +216,14 @@ interface InsightsRenderOptions {
      *    kebab menu when the host (PBI Desktop) blocks lazy chunks.
      *  • `canShowSql`: gate the Show-SQL button (controlled by Setup →
      *    Operations → Show Generated SQL / Dev Mode / analyst role).
-     *  • `stageSqlByTitle`: lookup map (UPPER-CASED title → SQL list)
-     *    so each section can render its own SQL inline. Cycle 47.8 —
-     *    value is an array; the renderer tabs across when length > 1
-     *    and shows a single `<pre>` when length === 1.
+     *  • `stageSqlByTitle`: lookup map (UPPER-CASED title → { sqls,
+     *    reusedFromTitle? }) so each section can render its own SQL
+     *    inline. Cycle 47.8 — sqls is an array; the renderer tabs across
+     *    when length > 1 and shows a single `<pre>` when length === 1.
+     *    Cycle 47.13 — reusedFromTitle is set when this stage borrowed
+     *    SQL from an earlier stage's response (Genie conversation memory
+     *    case). The SectionSqlPanel surfaces it as a "Reused from <title>"
+     *    note so provenance is honest.
      *  • `openSqlSections`: set of UPPER-CASED titles whose SQL is
      *    currently expanded.
      *  • `onToggleSectionSql`: callback to flip a section's SQL panel.
@@ -228,7 +232,7 @@ interface InsightsRenderOptions {
      *    helpers stamp into the exported file. */
     lazyExportBlocked?: boolean;
     canShowSql?: boolean;
-    stageSqlByTitle?: Map<string, string[]>;
+    stageSqlByTitle?: Map<string, { sqls: string[]; reusedFromTitle?: string | null }>;
     openSqlSections?: Set<string>;
     onToggleSectionSql?: (title: string) => void;
     onSectionExport?: (title: string, body: string, kind: "md" | "csv" | "excel" | "png", node: HTMLElement | null) => void;
@@ -538,6 +542,13 @@ export interface InsightsStageTrace {
      *  tabs across this when length > 1. Always at least `[sql]` if
      *  `sql` is set; null otherwise. */
     sqls?: string[] | null;
+    /** Cycle 47.13 — when Genie synthesized this stage's answer from a
+     *  prior stage's query result (no new SQL emitted on the follow-up
+     *  message), this carries the title of the stage whose SQL we're
+     *  reusing. The per-section SQL panel surfaces this as a "Reused
+     *  from <title>" note so the viewer knows the SQL belongs to an
+     *  earlier section, not this one. Null when SQL is original. */
+    sqlReusedFromTitle?: string | null;
     /** Length of the markdown response in chars (handy for sanity checks). */
     responseLength: number;
     /** Raw markdown returned by Genie before client-side cleanup/stripping. */
@@ -1238,8 +1249,8 @@ function App(props: AppProps) {
     // Used by the SectionHeader to gate the Show SQL button + render the
     // inline SQL panel. Stable per-render: callers pass a fresh result so
     // memoization-by-reference would invalidate every render anyway.
-    const buildStageSqlMap = (stageTraces?: { title?: string; sql?: string | null; sqls?: string[] | null }[]) => {
-        const map = new Map<string, string[]>();
+    const buildStageSqlMap = (stageTraces?: { title?: string; sql?: string | null; sqls?: string[] | null; sqlReusedFromTitle?: string | null }[]) => {
+        const map = new Map<string, { sqls: string[]; reusedFromTitle?: string | null }>();
         if (!stageTraces) return map;
         for (const st of stageTraces) {
             if (!st.title) continue;
@@ -1249,7 +1260,12 @@ function App(props: AppProps) {
             const sqls = (Array.isArray(st.sqls) && st.sqls.length > 0)
                 ? st.sqls
                 : (st.sql ? [st.sql] : null);
-            if (sqls) map.set(st.title.toUpperCase(), sqls);
+            if (sqls) {
+                map.set(st.title.toUpperCase(), {
+                    sqls,
+                    reusedFromTitle: st.sqlReusedFromTitle ?? null,
+                });
+            }
         }
         return map;
     };
@@ -2636,6 +2652,19 @@ function App(props: AppProps) {
         const joinParts = () => contentParts.filter(Boolean).join("\n\n");
         let lastResponse: GenieMessage | null = null;
 
+        // Cycle 47.13 — rolling cache of "most recent SQL seen in this
+        // Insights run." Cycle 47.2's conversation reuse means stages may
+        // synthesize their answer from a PRIOR stage's query result via
+        // Genie's conversation memory; on those follow-up messages Genie
+        // typically does NOT re-echo SQL even though the warehouse may
+        // have run a query. Without this cache the per-section SQL panel
+        // for those stages was empty, even though the SQL was visible in
+        // the cycle 40 audit panel. Fallback below stamps the most recent
+        // SQL onto the empty stage with `sqlReusedFromTitle` set so the
+        // SectionSqlPanel can show "Reused from <title>" — honest about
+        // provenance, useful for debugging.
+        let lastSqlSeenInRun: { sqls: string[]; sourceTitle: string } | null = null;
+
         // IDEA-039 Phase 1 — pre-allocate one trace slot per stage. Slots are
         // filled as stages run; the array is attached to the insights
         // viewmodel after every state update so the trace pane sees a
@@ -2988,12 +3017,31 @@ function App(props: AppProps) {
             // IDEA-039 Phase 1 — fill the trace slot for this stage. Status is
             // `empty` if Genie returned blank/whitespace, otherwise `ok`. Error
             // path is handled in the outer catch block (see runInsights closure).
-            stageTraces[index].sql = response.sqlQuery ?? null;
             // Cycle 47.8 — capture the full multi-query array when Genie
             // returned more than one SQL attachment for this stage.
-            stageTraces[index].sqls = (Array.isArray(response.sqlQueries) && response.sqlQueries.length > 0)
+            // Cycle 47.13 — when Genie didn't echo SQL on this follow-up
+            // message (typical when the answer was synthesized from a
+            // prior stage's result via conversation memory), fall back to
+            // the rolling lastSqlSeenInRun cache so the SQL panel isn't
+            // empty for sections that visibly carry quantitative data.
+            const responseSqls: string[] | null = (Array.isArray(response.sqlQueries) && response.sqlQueries.length > 0)
                 ? response.sqlQueries
                 : (response.sqlQuery ? [response.sqlQuery] : null);
+            const ownTitle = titles[index] || `Stage ${index + 1}`;
+            if (responseSqls && responseSqls.length > 0) {
+                stageTraces[index].sql = responseSqls[0];
+                stageTraces[index].sqls = responseSqls;
+                stageTraces[index].sqlReusedFromTitle = null;
+                lastSqlSeenInRun = { sqls: responseSqls, sourceTitle: ownTitle };
+            } else if (lastSqlSeenInRun) {
+                stageTraces[index].sql = lastSqlSeenInRun.sqls[0];
+                stageTraces[index].sqls = lastSqlSeenInRun.sqls;
+                stageTraces[index].sqlReusedFromTitle = lastSqlSeenInRun.sourceTitle;
+            } else {
+                stageTraces[index].sql = null;
+                stageTraces[index].sqls = null;
+                stageTraces[index].sqlReusedFromTitle = null;
+            }
             stageTraces[index].responseLength = (response.content ?? "").length;
             stageTraces[index].rawMarkdown = response.content ?? "";
             stageTraces[index].durationMs = Date.now() - stageStartMs;
@@ -7800,6 +7848,11 @@ function InsightsSectionFooter(props: {
 interface SectionSqlPanelProps {
     queries: string[];
     sectionTitle: string;
+    /** Cycle 47.13 — when set, this section's SQL is borrowed from a
+     *  prior stage (Genie reused conversation memory instead of running
+     *  fresh SQL). Surface the source title in a small note so the
+     *  viewer doesn't think THIS section produced these queries. */
+    reusedFromTitle?: string | null;
 }
 const SectionSqlPanel: React.FC<SectionSqlPanelProps> = (props) => {
     const [activeSql, setActiveSql] = React.useState<string>(props.queries[0] || "");
@@ -7851,6 +7904,11 @@ const SectionSqlPanel: React.FC<SectionSqlPanelProps> = (props) => {
             >
                 <span aria-hidden="true">📋</span>
             </button>
+            {props.reusedFromTitle && (
+                <div className="gn-sql-reused-note" role="note">
+                    Reused from <strong>{props.reusedFromTitle}</strong> — Genie synthesized this section&apos;s answer from a prior stage&apos;s query result instead of running fresh SQL.
+                </div>
+            )}
             <SqlTabs queries={props.queries} onActiveSqlChange={setActiveSql} />
         </>
     );
@@ -8041,10 +8099,12 @@ function renderInsightsSections(content: string, options?: InsightsRenderOptions
         <div className="gn-insights-sections">
             {filteredSections.map((s, i) => {
                 const upperTitle = (s.title || "").toUpperCase();
-                // Cycle 47.8 — stageSqlByTitle now carries an array. Empty
-                // array (no SQL was attached to this stage's response) is
-                // treated the same as missing — the empty-state card renders.
-                const sectionSqls = options?.stageSqlByTitle?.get(upperTitle);
+                // Cycle 47.8 — stageSqlByTitle now carries an array.
+                // Cycle 47.13 — value is { sqls, reusedFromTitle? }; an
+                // empty/missing entry still renders the empty-state card.
+                const sectionSqlEntry = options?.stageSqlByTitle?.get(upperTitle);
+                const sectionSqls = sectionSqlEntry?.sqls;
+                const sectionSqlReusedFrom = sectionSqlEntry?.reusedFromTitle ?? null;
                 const hasSectionSql = Array.isArray(sectionSqls) && sectionSqls.length > 0;
                 const showingSql = options?.openSqlSections?.has(upperTitle) === true;
                 return (
@@ -8071,10 +8131,14 @@ function renderInsightsSections(content: string, options?: InsightsRenderOptions
                                     /* Cycle 47.8 — copy-SQL icon + (tab strip
                                        when multiple) + highlighted <pre> live
                                        in <SectionSqlPanel>. The copy icon
-                                       grabs the ACTIVE tab's SQL, not just #1. */
+                                       grabs the ACTIVE tab's SQL, not just #1.
+                                       Cycle 47.13 — reusedFromTitle surfaces
+                                       a "Reused from <title>" note when the
+                                       SQL was borrowed from a prior stage. */
                                     <SectionSqlPanel
                                         queries={sectionSqls}
                                         sectionTitle={s.title || ""}
+                                        reusedFromTitle={sectionSqlReusedFrom}
                                     />
                                 ) : (
                                     <div className="gn-insights-section-sql-empty">
