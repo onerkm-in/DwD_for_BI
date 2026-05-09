@@ -2619,13 +2619,18 @@ function App(props: AppProps) {
                     setSpaceInsightsResult(spaceKey, prev => {
                         if (!prev) return prev;
                         const elapsed = Math.floor((Date.now() - (insightsStartTimeRef.current[spaceKey] ?? Date.now())) / 1000);
-                        // Cycle 35 — header line format. The progress capsule already
-                        // shows "Stage X of Y" on the meta row beneath, so prefixing
-                        // the live status with "Stage X" was redundant. New format:
-                        //   <Section name> - <Ns> (<streaming info>)
-                        // — assembled by the indicator from headerLabel + liveStatus.
-                        // We just contribute the right-hand side here.
-                        const stageLabel = prompts.length > 1 ? `${elapsed}s (${label})` : label;
+                        // Cycle 35 (rev'd cycle 36) — header line format.
+                        // Original cycle 35 added "{Ns} ({label})" but the user
+                        // pointed out the timer is already shown on the meta
+                        // row beneath as "Stage X of Y | Ns". Final format
+                        // is now just:
+                        //   <Section name> (<streaming info>)
+                        // — the indicator wraps liveStatus in parens itself,
+                        // so we contribute just the polished verb here.
+                        // (elapsed kept in case we need it later for telemetry
+                        // or alternative renderings — currently unused.)
+                        void elapsed;
+                        const stageLabel = prompts.length > 1 ? label : label;
                         const steps = prev.statusSteps ?? [];
                         if (!steps.includes(stageLabel)) {
                             return { ...prev, currentStatus: stageLabel, statusSteps: [...steps, stageLabel] };

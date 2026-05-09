@@ -94,7 +94,12 @@ export function ProgressIndicator(props: ProgressIndicatorProps) {
                 <div className="gn-progress-header-text">
                     <span className="gn-progress-active-label">
                         {headerLabel}
-                        {liveStatus && <span className="gn-progress-sublabel"> - {liveStatus}</span>}
+                        {/* Cycle 36 — wrap live status in parens, drop the
+                            " - " separator. Final format:
+                              <Section name> (<streaming info>)
+                            Timer lives on the meta row beneath this line, so
+                            we don't repeat it here. */}
+                        {liveStatus && <span className="gn-progress-sublabel"> ({liveStatus})</span>}
                     </span>
                     <span className="gn-progress-meta">
                         {/* 49.14 / Session 74 — show the stage counter only for multi-stage runs.
