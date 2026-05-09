@@ -242,6 +242,12 @@ interface InsightsRenderOptions {
      *  title and raw body markdown; the App component's handler decorates
      *  with provenance and writes to navigator.clipboard. */
     onCopySection?: (title: string, body: string) => void;
+    /** Cycle 34 — set of UPPER-CASED section titles that the per-section
+     *  ↻ retry icon CAN re-run. Computed by the call site from the latest
+     *  runStage registration's titles array. Universal stages
+     *  (HEADLINE / TRENDS / RISKS / etc.) appear; author-defined custom
+     *  JSON sections do NOT (their retry semantics are full-pipeline). */
+    retriableTitles?: Set<string>;
 }
 
 interface ParsedSessionLogEntry {
@@ -4008,6 +4014,7 @@ function App(props: AppProps) {
                                                                 }),
                                                                 onRetrySection: retrySection,
                                                                 onCopySection: copySection,
+                                                                retriableTitles: new Set((runStageRef.current?.titles ?? []).map(t => (t || "").trim().toUpperCase())),
                                                             })
                                                         ) : (
                                                             <div className="gn-insights-compare-empty">
@@ -7179,16 +7186,17 @@ function InsightsSectionFooter(props: {
     showingSql: boolean;
     onToggleSql: () => void;
     onCopy: () => void;
+    onRetry?: () => void;
+    canRetry: boolean;
     showProvenanceFooter: boolean;
     sourceLabel?: string;
     generatedAt?: number;
 }): React.ReactElement | null {
     const sqlAvailable = props.canShowSql && !!props.sql;
-    if (!props.showProvenanceFooter && !sqlAvailable) {
-        // Nothing to render: provenance is off AND no SQL action available.
-        // Copy alone is not worth a dedicated footer — keep cards clean.
-        return null;
-    }
+    // Cycle 34 — footer always renders now that we have per-section
+    // actions (Copy + Retry + optional View SQL). The earlier early-return
+    // when provenance was off + SQL unavailable hid the retry button too.
+    void sqlAvailable;
     return (
         <footer className="gn-insights-provenance gn-insights-provenance--with-actions gn-export-skip">
             <div className="gn-insights-provenance-text">
@@ -7213,6 +7221,23 @@ function InsightsSectionFooter(props: {
                 >
                     <span aria-hidden="true">📋</span>
                 </button>
+                {/* Cycle 34 — per-section reload icon. Re-runs JUST this
+                    stage via the runStage closure registered by the most
+                    recent runInsights (cycle 30). Hidden for custom JSON
+                    sections that aren't in the runStage titles array — the
+                    retry would no-op there, so we don't tease an
+                    unsupported affordance. */}
+                {props.canRetry && props.onRetry && (
+                    <button
+                        type="button"
+                        className="gn-insights-provenance-action gn-insights-provenance-action--icon"
+                        onClick={props.onRetry}
+                        title={`Re-run just the ${props.title || "section"} stage`}
+                        aria-label={`Re-run just the ${props.title || "section"} stage`}
+                    >
+                        <span aria-hidden="true">↻</span>
+                    </button>
+                )}
                 {sqlAvailable && (
                     <button
                         type="button"
@@ -7350,7 +7375,10 @@ function renderInsightsSections(content: string, options?: InsightsRenderOptions
                         {/* Cycle 32 — section footer (provenance + per-section
                             actions on the right). Replaces the bare provenance
                             footer call; the actions cluster lives here so the
-                            cards are scannable for "where do I copy / inspect SQL". */}
+                            cards are scannable for "where do I copy / inspect SQL".
+                            Cycle 34 — adds per-section ↻ retry icon, gated by
+                            canRetry (false for custom JSON sections that aren't
+                            in the universal stage titles array). */}
                         <InsightsSectionFooter
                             title={s.title}
                             body={s.body}
@@ -7359,6 +7387,8 @@ function renderInsightsSections(content: string, options?: InsightsRenderOptions
                             showingSql={showingSql}
                             onToggleSql={() => options?.onToggleSectionSql?.(s.title)}
                             onCopy={() => options?.onCopySection?.(s.title, s.body)}
+                            onRetry={options?.onRetrySection ? () => options.onRetrySection?.(s.title) : undefined}
+                            canRetry={!!options?.retriableTitles?.has(upperTitle)}
                             showProvenanceFooter={!!options?.showProvenanceFooter}
                             sourceLabel={options?.sourceLabel}
                             generatedAt={options?.generatedAt}
