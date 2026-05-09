@@ -339,15 +339,15 @@ function executeSqlPreviewClient(args: {
 
 function describeInsightsBatchPlan(stageCount: number): string {
     if (stageCount <= 1) return "single call";
-    // Cycle 47.1 — replaced cycle-39's pair-batching with a 3-wide
-    // concurrency-capped worker pool. Order of completion is now data-
-    // dependent (each worker grabs the next index as it finishes), so
-    // there's no longer a static "batch plan" to render. Report the
-    // pool size + total stages instead so the log is honest about the
-    // actual dispatch model.
+    // Cycle 47.14 — stage 0 fires alone first (so the headline always
+    // paints first), then a 3-wide concurrency-capped worker pool drains
+    // stages 1+. Order of completion within the pool is data-dependent.
     const POOL_SIZE = 3;
-    const concurrency = Math.min(POOL_SIZE, stageCount);
-    return `concurrency-${concurrency} worker pool, ${stageCount} stages`;
+    const remaining = stageCount - 1;
+    const concurrency = Math.min(POOL_SIZE, remaining);
+    return remaining > 0
+        ? `stage 1 alone, then concurrency-${concurrency} worker pool for stages 2-${stageCount}`
+        : `single call`;
 }
 
 function parseSessionLogEntry(line: string, index: number): ParsedSessionLogEntry {
@@ -3158,33 +3158,39 @@ function App(props: AppProps) {
                     // Single-stage path (override prompts, chips) — no batching needed.
                     await runStage(0);
                 } else {
-                    // Cycle 47.1 — Full concurrency-capped fan-out worker pool.
-                    // Was: cycle 39 ran stages 0+1 in parallel, paused 2s, then
-                    // sequential pairs with 2s pauses between. That worked but
-                    // left ~(N-2)/2 pauses of dead time on the critical path
-                    // (≥4s of pure idle for a 6-stage pipeline).
-                    // Now: a single worker pool of size CONCURRENCY drains the
-                    // stage queue start-to-finish. As soon as any stage finishes
-                    // its worker picks up the next, eliminating inter-batch idle.
+                    // Cycle 47.14 — Stage 0 first (alone, awaited), then a
+                    // concurrency-3 worker pool drains stages 1+. Cycle 47.1
+                    // started ALL stages including 0 in the pool, which meant
+                    // the HEADLINE section's paint order was non-deterministic
+                    // (whichever of stages 0/1/2 finished first painted first).
+                    // Live test surfaced that this was disorienting — the user
+                    // expects to see the headline render BEFORE detail
+                    // sections crowd in. Serializing stage 0 first costs ~10s
+                    // wall-clock (it no longer overlaps with stages 1-2) but
+                    // guarantees the headline paints first AND, with cycle
+                    // 47.2 conversation reuse, stage 0 becomes the conversation
+                    // OPENER — so by the time the pool fires, every joiner
+                    // skips startConversation and goes straight to sendMessage.
                     // Workspace rate limit on /messages is materially higher
-                    // than on /start-conversation (cycle 47.2 reduces the latter
-                    // to ONE call per Insights run via conversation reuse), so
-                    // pool size 3 stays comfortably inside the budget for a
-                    // typical 5-6 stage pipeline.
-                    const CONCURRENCY = 3;
-                    const queue = Array.from({ length: prompts.length }, (_, i) => i);
-                    const drainWorker = async () => {
-                        while (true) {
-                            const idx = queue.shift();
-                            if (idx === undefined) return;
-                            await runStage(idx);
+                    // than on /start-conversation, so concurrency 3 for the
+                    // remaining stages stays comfortably inside budget.
+                    await runStage(0);
+                    if (prompts.length > 1) {
+                        const CONCURRENCY = 3;
+                        const queue = Array.from({ length: prompts.length - 1 }, (_, i) => i + 1);
+                        const drainWorker = async () => {
+                            while (true) {
+                                const idx = queue.shift();
+                                if (idx === undefined) return;
+                                await runStage(idx);
+                            }
+                        };
+                        const workers: Promise<void>[] = [];
+                        for (let w = 0; w < Math.min(CONCURRENCY, prompts.length - 1); w++) {
+                            workers.push(drainWorker());
                         }
-                    };
-                    const workers: Promise<void>[] = [];
-                    for (let w = 0; w < Math.min(CONCURRENCY, prompts.length); w++) {
-                        workers.push(drainWorker());
+                        await Promise.all(workers);
                     }
-                    await Promise.all(workers);
                 }
                 const generatedAt = Date.now();
                 setInsightsGeneratedAtMap(previous => ({ ...previous, [spaceKey]: generatedAt }));
